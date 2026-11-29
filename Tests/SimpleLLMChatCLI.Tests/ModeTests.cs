@@ -310,6 +310,57 @@ namespace SimpleLLMChatCLI.Tests
                     }
                 }
             });
+
+            // A chat whose mode was deleted opens in Default, and the next reply saves it
+            // as Default, so it doesn't fall back (and say so) every time it is opened.
+            TestRunner.Run("cli.mode_fallback_saved_after_reply", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Program.PackageCliWorkspace())
+                {
+                    server.StreamDelayMs = 0;
+                    server.EnqueueContent("in-research");
+                    server.EnqueueContent("after-fallback");
+                    Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
+                    Program.AppendCliIni(ws.Path, "\r\nchattitlesbymodel=0\r\n");
+                    WriteResearchMode(ws.Path);
+                    string exe = Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
+
+                    string session;
+                    using (CliProcess cli = new CliProcess(exe, "--no-banners --mode Research", ws.Path))
+                    using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
+                    {
+                        probe.Start();
+                        TestAssert.True(probe.WaitForReady(15000), "ready");
+                        cli.WriteLine("first");
+                        TestAssert.True(probe.WaitForSessions(1, 20000), "saved");
+                        session = probe.Sessions()[0];
+                        TestAssert.Equal("Research", (string)Program.WaitForSavedChat(session)["mode"], "saved in Research");
+                        cli.WriteLine("/exit");
+                        TestAssert.True(cli.WaitForExit(10000), "exit");
+                    }
+
+                    Directory.Delete(Path.Combine(ws.Path, "modes", "Research"), true);
+
+                    // As the GUI opens a chat: a new CLI, then /load.
+                    using (CliProcess cli = new CliProcess(exe, "--no-banners", ws.Path))
+                    using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
+                    {
+                        probe.Start();
+                        TestAssert.True(probe.WaitForReady(15000), "ready again");
+                        cli.WriteLine("/load \"" + session + "\"");
+                        TestAssert.True(Program.WaitStderrContains(cli, "Mode 'Research' not found", 10000), "fallback reported");
+                        cli.WriteLine("second");
+                        TestAssert.True(Program.WaitStdoutContains(cli, "after-fallback", 20000), "replied");
+                        TestAssert.True(probe.WaitForSessions(1, 10000), "saved after the reply");
+                        TestAssert.Equal(session, probe.Sessions()[0], "same file");
+                        cli.WriteLine("/exit");
+                        TestAssert.True(cli.WaitForExit(10000), "exit");
+                    }
+
+                    TestAssert.Equal("Default", ChatMode(session), "saved as Default");
+                }
+            });
         }
 
         private static void WriteResearchMode(string dataDir)

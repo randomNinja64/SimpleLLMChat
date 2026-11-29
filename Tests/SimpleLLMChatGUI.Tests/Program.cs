@@ -329,6 +329,77 @@ namespace SimpleLLMChatGUI.Tests
                 }
             });
 
+            // Opening a chat from the sidebar switches to its mode; one whose mode was deleted
+            // opens in Default, and the next reply saves it as Default.
+            TestRunner.Run("gui.chat_mode_restored_and_fallback_saved", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = PackageGuiWorkspace())
+                {
+                    server.StreamDelayMs = 0;
+                    server.EnqueueContent("research-reply");
+                    server.EnqueueContent("default-reply");
+                    server.EnqueueContent("fallback-reply");
+                    WriteGuiIni(ws.Path, server.BaseUrl + "/v1");
+                    WriteResearchMode(ws.Path);
+
+                    using (GuiDriver gui = new GuiDriver(ws.Path))
+                    {
+                        gui.WaitUntilReady(30000);
+                        gui.ToggleHistory();
+                        gui.SelectMode("Research");
+                        TestAssert.True(WaitForFileContains(Path.Combine(ws.Path, "layout.ini"), "mode=Research", 10000), "in Research");
+                        gui.SendTurn("research chat", 60000);
+                        TestAssert.True(gui.WaitForHistory("research chat*", 10000), "saved: " + gui.ReadHistory());
+
+                        // Another chat, in Default.
+                        gui.NewChat();
+                        TestAssert.True(gui.WaitForHistory("research chat", 10000), "new chat started: " + gui.ReadHistory());
+                        gui.WaitUntilReady(30000);
+                        gui.SelectMode("Default");
+                        TestAssert.True(WaitForFileContains(Path.Combine(ws.Path, "layout.ini"), "mode=Default", 10000), "in Default");
+                        gui.SendTurn("default chat", 60000);
+                        TestAssert.True(gui.WaitForHistory("default chat*|research chat", 10000), "both listed: " + gui.ReadHistory());
+
+                        // Opening the Research chat switches the dropdown to Research.
+                        gui.OpenHistory("research chat");
+                        TestAssert.True(gui.WaitForMode("Research", 20000), "opened in its mode");
+                        gui.WaitUntilReady(30000);
+
+                        // Delete Research while it is in use, then open the chat again from Default's.
+                        System.Windows.Automation.AutomationElement options = gui.OpenOptions(10000);
+                        GuiDriver.SelectTreeItem(options, "Research");
+                        GuiDriver.Click(options, "modeDelete");
+                        GuiDriver.Click(gui.WaitForDialog("Delete Mode", 10000), "Yes");
+                        GuiDriver.Click(options, "Cancel");
+                        TestAssert.True(GuiDriver.WaitForClosed(options, 10000), "Options closed");
+                        TestAssert.True(gui.WaitForMode("Default", 10000), "back in Default");
+
+                        gui.OpenHistory("default chat");
+                        TestAssert.True(gui.WaitForHistory("default chat*|research chat", 20000), "default chat open");
+                        gui.WaitUntilReady(30000);
+                        gui.OpenHistory("research chat");
+                        TestAssert.True(gui.WaitForHistory("default chat|research chat*", 20000),
+                            "research chat open: " + gui.ReadHistory());
+                        gui.WaitUntilReady(30000);
+                        TestAssert.Equal("Default", gui.ReadMode(), "its mode is gone: Default");
+
+                        gui.SendTurn("after fallback", 60000);
+                        TestAssert.True(gui.WaitForChatText("fallback-reply", 10000), "replied");
+                        string chats = Path.Combine(ws.Path, "chats");
+                        string researchChat = null;
+                        foreach (string file in Directory.GetFiles(chats, "*.json", SearchOption.AllDirectories))
+                        {
+                            if (File.ReadAllText(file).Contains("research chat"))
+                                researchChat = file;
+                        }
+                        TestAssert.True(researchChat != null, "research chat file found");
+                        TestAssert.True(WaitForFileContains(researchChat, "after fallback", 10000), "saved after the reply");
+                        TestAssert.Equal("Default", (string)JObject.Parse(File.ReadAllText(researchChat))["mode"], "saved as Default");
+                    }
+                }
+            });
+
             TestRunner.Run("gui.model_tag_text_kept", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())

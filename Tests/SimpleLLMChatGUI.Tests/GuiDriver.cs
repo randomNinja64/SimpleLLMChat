@@ -473,6 +473,30 @@ namespace SimpleLLMChatGUI.Tests
             return sb.ToString();
         }
 
+        /// <summary>Opens the sidebar chat titled <paramref name="title"/> with a mouse click, as a user would.</summary>
+        public void OpenHistory(string title)
+        {
+            AutomationElement list = FindById("historyList");
+            AutomationElement item = list == null ? null : list.FindFirst(TreeScope.Children, new AndCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
+                new PropertyCondition(AutomationElement.NameProperty, title)));
+            if (item == null)
+                throw new TestFailureException("Chat not in the sidebar: " + title);
+
+            System.Windows.Rect r = item.Current.BoundingRectangle;
+            SetProcessDPIAware();   // Bounding rectangles are in device pixels.
+            SetCursorPos((int)(r.Left + r.Width / 2), (int)(r.Top + r.Height / 2));
+            const int MOUSEEVENTF_LEFTDOWN = 0x0002, MOUSEEVENTF_LEFTUP = 0x0004;
+            mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, IntPtr.Zero);
+            mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, IntPtr.Zero);
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SetCursorPos(int x, int y);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern void mouse_event(int flags, int dx, int dy, int data, IntPtr extraInfo);
+
         public bool WaitForHistory(string expected, int timeoutMs)
         {
             Stopwatch sw = Stopwatch.StartNew();
