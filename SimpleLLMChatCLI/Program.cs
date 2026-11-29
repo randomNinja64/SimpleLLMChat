@@ -36,9 +36,19 @@ namespace SimpleLLMChatCLI
             Console.OutputEncoding = Encoding.UTF8;
             TlsConfig.EnsureModernProtocols();
 
+            // --data-dir must be applied before anything reads settings or data.
+            try
+            {
+                args = DataDirArgs.Apply(args);
+            }
+            catch (ArgumentException ex)
+            {
+                Console.Error.WriteLine("Error: " + ex.Message);
+                return;
+            }
+
             // Load configuration
-            Config = new ConfigHandler(Path.Combine(
-                AppDomain.CurrentDomain.BaseDirectory, "LLMSettings.ini"));
+            Config = new ConfigHandler(AppPaths.Combine("LLMSettings.ini"));
 
             // Always-on chat pipe for GUI (and optional external monitors)
             Pipe = new ChatPipeServer();

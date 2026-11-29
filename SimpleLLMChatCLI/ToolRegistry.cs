@@ -339,6 +339,8 @@ namespace SimpleLLMChatCLI
                 configObj[kvp.Key] = kvp.Value;
             foreach (var kvp in config.GetAllValues())
                 configObj[kvp.Key] = kvp.Value;
+            // Tools keep their default data folders (memories, skills) under the app's data folder.
+            configObj["dataDirectory"] = AppPaths.DataRoot;
             stdinPayload["config"] = configObj;
 
             return stdinPayload.ToString(Newtonsoft.Json.Formatting.None);

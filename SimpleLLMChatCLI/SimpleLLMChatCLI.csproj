@@ -78,6 +78,12 @@
     <Compile Include="..\Shared\AtomicFile.cs">
       <Link>Shared\AtomicFile.cs</Link>
     </Compile>
+    <Compile Include="..\Shared\AppPaths.cs">
+      <Link>Shared\AppPaths.cs</Link>
+    </Compile>
+    <Compile Include="..\Shared\DataDirArgs.cs">
+      <Link>Shared\DataDirArgs.cs</Link>
+    </Compile>
     <Compile Include="..\Shared\ChatWorkspace.cs">
       <Link>Shared\ChatWorkspace.cs</Link>
     </Compile>

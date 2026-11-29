@@ -13,6 +13,8 @@ namespace SimpleLLMChatCLI.Tests
     {
         static int Main(string[] args)
         {
+            // In-process code (RAG index, chats) uses the test folder, never %APPDATA%.
+            AppPaths.DataDirectoryOverride = AppDomain.CurrentDomain.BaseDirectory;
             return SuiteMain.Run("SimpleLLMChatCLI", args, Run);
         }
 
@@ -155,6 +157,30 @@ namespace SimpleLLMChatCLI.Tests
                 TestAssert.Equal("a.txt", hits[0].Chunk.File, "top file");
             });
 
+            TestRunner.Run("DataDirArgs.apply", () =>
+            {
+                string saved = AppPaths.DataDirectoryOverride;
+                try
+                {
+                    string[] rest = DataDirArgs.Apply(new[] { "-o", "--data-dir", "C:\\data one", "ping" });
+                    TestAssert.Equal("C:\\data one", AppPaths.DataDirectoryOverride, "path set");
+                    TestAssert.Equal("-o ping", string.Join(" ", rest), "flag and path removed");
+                    TestAssert.Equal("--data-dir \"C:\\data one\"", DataDirArgs.ToArgument(), "forwarded quoted");
+
+                    DataDirArgs.Apply(new[] { "--data-dir", "C:\\" });
+                    TestAssert.Equal("--data-dir \"C:\\\\\"", DataDirArgs.ToArgument(), "trailing backslash doubled");
+
+                    bool threw = false;
+                    try { DataDirArgs.Apply(new[] { "--data-dir" }); }
+                    catch (ArgumentException) { threw = true; }
+                    TestAssert.True(threw, "missing path rejected");
+                }
+                finally
+                {
+                    AppPaths.DataDirectoryOverride = saved;
+                }
+            });
+
             TestRunner.Run("Ini.ConfigHandler", () =>
             {
                 using (TempWorkspace ws = new TempWorkspace("cli-ini"))
@@ -184,7 +210,7 @@ namespace SimpleLLMChatCLI.Tests
             {
                 using (TempWorkspace ws = PackageCliWorkspace())
                 {
-                    ProcessResult r = ProcessRunner.Run(
+                    ProcessResult r = CliProcess.Run(
                         Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
                         "--reasoning-effort nope",
                         ws.Path, null, 15000);
@@ -196,7 +222,7 @@ namespace SimpleLLMChatCLI.Tests
             {
                 using (TempWorkspace ws = PackageCliWorkspace())
                 {
-                    ProcessResult r = ProcessRunner.Run(
+                    ProcessResult r = CliProcess.Run(
                         Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
                         "--image",
                         ws.Path, null, 15000);
@@ -211,7 +237,7 @@ namespace SimpleLLMChatCLI.Tests
                 {
                     server.FixedReply = "canned-reply-ok";
                     WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
-                    ProcessResult r = ProcessRunner.Run(
+                    ProcessResult r = CliProcess.Run(
                         Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
                         "-o --no-banners ping",
                         ws.Path, null, 20000);
@@ -227,7 +253,7 @@ namespace SimpleLLMChatCLI.Tests
                 {
                     server.FixedReply = "slash-reply-ok";
                     WriteCliIni(ws.Path, server.BaseUrl + "/v1/", "", "");
-                    ProcessResult r = ProcessRunner.Run(
+                    ProcessResult r = CliProcess.Run(
                         Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
                         "-o --no-banners ping",
                         ws.Path, null, 20000);
@@ -247,25 +273,25 @@ namespace SimpleLLMChatCLI.Tests
                     string exe = Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
 
                     server.EnqueueContent("error");
-                    ProcessResult word = ProcessRunner.Run(exe, "-o --no-banners ping", ws.Path, null, 20000);
+                    ProcessResult word = CliProcess.Run(exe, "-o --no-banners ping", ws.Path, null, 20000);
                     TestAssert.Equal(0, word.ExitCode, "word exit");
                     TestAssert.Contains(word.Stdout, "error", "word kept");
                     TestAssert.True(word.Stdout.IndexOf("[API Error]", StringComparison.Ordinal) < 0, "word not an api error");
 
                     server.EnqueueContent("an error occurred");
-                    ProcessResult phrase = ProcessRunner.Run(exe, "-o --no-banners ping", ws.Path, null, 20000);
+                    ProcessResult phrase = CliProcess.Run(exe, "-o --no-banners ping", ws.Path, null, 20000);
                     TestAssert.Equal(0, phrase.ExitCode, "phrase exit");
                     TestAssert.Contains(phrase.Stdout, "an error occurred", "phrase kept");
                     TestAssert.True(phrase.Stdout.IndexOf("[API Error]", StringComparison.Ordinal) < 0, "phrase not an api error");
 
                     server.EnqueueContentWithNullError("beside-null");
-                    ProcessResult nulled = ProcessRunner.Run(exe, "-o --no-banners ping", ws.Path, null, 20000);
+                    ProcessResult nulled = CliProcess.Run(exe, "-o --no-banners ping", ws.Path, null, 20000);
                     TestAssert.Equal(0, nulled.ExitCode, "null error exit");
                     TestAssert.Contains(nulled.Stdout, "beside-null", "null error still streams");
                     TestAssert.True(nulled.Stdout.IndexOf("[API Error]", StringComparison.Ordinal) < 0, "null error not an api error");
 
                     server.EnqueueApiError("nope");
-                    ProcessResult failed = ProcessRunner.Run(exe, "-o --no-banners ping", ws.Path, null, 20000);
+                    ProcessResult failed = CliProcess.Run(exe, "-o --no-banners ping", ws.Path, null, 20000);
                     TestAssert.Contains(failed.Stdout, "[API Error]", "api error shown");
                     TestAssert.Contains(failed.Stdout, "nope", "api error body");
                 }
@@ -846,7 +872,7 @@ namespace SimpleLLMChatCLI.Tests
                         "call_deny_o",
                         "{\"command\":\"echo SHOULD_NOT_RUN\"}");
                     WriteCliIni(ws.Path, server.BaseUrl + "/v1", "run_shell_command", "run_shell_command");
-                    ProcessResult r = ProcessRunner.Run(
+                    ProcessResult r = CliProcess.Run(
                         Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
                         "-o --no-banners please run a command",
                         ws.Path, null, 20000);
@@ -867,7 +893,7 @@ namespace SimpleLLMChatCLI.Tests
                         "{\"command\":\"echo DISABLED_PATH\"}");
                     server.EnqueueContent("disabled-path-final");
                     WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
-                    ProcessResult r = ProcessRunner.Run(
+                    ProcessResult r = CliProcess.Run(
                         Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
                         "--no-banners call a tool",
                         ws.Path, null, 25000);
@@ -1648,7 +1674,7 @@ namespace SimpleLLMChatCLI.Tests
                         "{\"command\":\"echo TOOL_LOOP_OK\"}");
                     server.EnqueueContent("tool-loop-final");
                     WriteCliIni(ws.Path, server.BaseUrl + "/v1", "run_shell_command", "");
-                    ProcessResult r = ProcessRunner.Run(
+                    ProcessResult r = CliProcess.Run(
                         Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
                         "--no-banners run echo",
                         ws.Path, null, 30000);
@@ -1743,7 +1769,7 @@ namespace SimpleLLMChatCLI.Tests
                         "jev-secret",
                         "");
 
-                    ProcessResult r = ProcessRunner.Run(
+                    ProcessResult r = CliProcess.Run(
                         Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
                         "--no-banners please run the command",
                         ws.Path, null, 30000);
@@ -1781,7 +1807,7 @@ namespace SimpleLLMChatCLI.Tests
                         "jev-secret",
                         "");
 
-                    ProcessResult r = ProcessRunner.Run(
+                    ProcessResult r = CliProcess.Run(
                         Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
                         "--no-banners please run the command",
                         ws.Path, null, 30000);
@@ -1825,7 +1851,7 @@ namespace SimpleLLMChatCLI.Tests
                         "",
                         false);
 
-                    ProcessResult r = ProcessRunner.Run(
+                    ProcessResult r = CliProcess.Run(
                         Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
                         "--no-banners please run the command",
                         ws.Path, null, 30000);

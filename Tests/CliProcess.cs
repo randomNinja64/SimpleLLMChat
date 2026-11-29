@@ -20,6 +20,22 @@ public sealed class CliProcess : IDisposable
 
     public int Id { get { return _process.Id; } }
 
+    /// <summary>
+    /// --data-dir pointing at the folder the test staged the CLI in, so its settings, chats
+    /// and index are the test's and never the user's %APPDATA%\SimpleLLMChat.
+    /// </summary>
+    public static string WithDataDir(string exePath, string arguments)
+    {
+        string dir = Path.GetDirectoryName(Path.GetFullPath(exePath)).TrimEnd('\\');
+        return "--data-dir \"" + dir + "\" " + (arguments ?? "");
+    }
+
+    /// <summary>Runs the CLI to completion with <see cref="WithDataDir"/>.</summary>
+    public static ProcessResult Run(string exePath, string arguments, string workingDirectory, string stdin, int timeoutMs)
+    {
+        return ProcessRunner.Run(exePath, WithDataDir(exePath, arguments), workingDirectory, stdin, timeoutMs);
+    }
+
     public CliProcess(string exePath, string arguments, string workingDirectory)
     {
         if (!File.Exists(exePath))
@@ -28,7 +44,7 @@ public sealed class CliProcess : IDisposable
         ProcessStartInfo psi = new ProcessStartInfo
         {
             FileName = exePath,
-            Arguments = arguments ?? "",
+            Arguments = WithDataDir(exePath, arguments),
             WorkingDirectory = workingDirectory ?? Path.GetDirectoryName(exePath) ?? ".",
             UseShellExecute = false,
             RedirectStandardInput = true,

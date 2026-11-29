@@ -327,7 +327,7 @@
                                 Click="EmbeddingsModelListButton_Click"/>
                     </Grid>
 
-                    <Label Content="Knowledge Folder (Default: &quot;knowledge&quot; next to EXE):"/>
+                    <Label Content="Knowledge Folder (Default: &lt;user data folder&gt;\knowledge):"/>
                     <TextBox x:Name="RagKnowledgePathTextBox"
                              Text="{Binding RagKnowledgePath, UpdateSourceTrigger=PropertyChanged}"
                              Height="23"/>

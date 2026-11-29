@@ -14,22 +14,22 @@ namespace SimpleLLMChatGUI
         public const string LayoutFileName = "layout.ini";
         public static ConfigHandler Config;
 
-        /// <summary>Absolute path to LLMSettings.ini next to the executable.</summary>
+        /// <summary>Absolute path to LLMSettings.ini in the data folder.</summary>
         public static string ConfigFilePath
         {
-            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ConfigFileName); }
+            get { return AppPaths.Combine(ConfigFileName); }
         }
 
-        /// <summary>Absolute path to colors.ini next to the executable.</summary>
+        /// <summary>Absolute path to colors.ini in the data folder.</summary>
         public static string ColorsFilePath
         {
-            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, ColorsFileName); }
+            get { return AppPaths.Combine(ColorsFileName); }
         }
 
-        /// <summary>Absolute path to layout.ini (window layout the GUI remembers) next to the executable.</summary>
+        /// <summary>Absolute path to layout.ini (window layout the GUI remembers) in the data folder.</summary>
         public static string LayoutFilePath
         {
-            get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, LayoutFileName); }
+            get { return AppPaths.Combine(LayoutFileName); }
         }
 
         /// <summary>
@@ -51,6 +51,17 @@ namespace SimpleLLMChatGUI
                 MessageBox.Show(args.Exception.Message, "Unexpected Error", MessageBoxButton.OK, MessageBoxImage.Error);
                 args.Handled = true;
             };
+            // --data-dir must be applied before settings load; the CLI is started with it too.
+            try
+            {
+                DataDirArgs.Apply(e.Args);
+            }
+            catch (ArgumentException ex)
+            {
+                MessageBox.Show(ex.Message, "SimpleLLMChat", MessageBoxButton.OK, MessageBoxImage.Error);
+                Shutdown(1);
+                return;
+            }
             LoadSettings();
         }
 

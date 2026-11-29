@@ -89,7 +89,7 @@ namespace SimpleLLMChatCLI.RAG
 
         public static string GetIndexRootDir()
         {
-            return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "rag-index");
+            return AppPaths.Combine("rag-index");
         }
 
         public static string HashMd5Hex(string value, bool lowercase)
@@ -111,7 +111,7 @@ namespace SimpleLLMChatCLI.RAG
         {
             string path = config != null ? config.Get(AppSettings.RagKnowledgePath) : null;
             if (string.IsNullOrEmpty(path))
-                return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "knowledge");
+                return AppPaths.Combine("knowledge");
             try
             {
                 // Relative paths are taken from the app folder, not the working directory.

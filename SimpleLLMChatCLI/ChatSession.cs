@@ -229,8 +229,7 @@ namespace SimpleLLMChatCLI
 
         private void Reload()
         {
-            Program.Config.LoadConfig(Path.Combine(
-                AppDomain.CurrentDomain.BaseDirectory, "LLMSettings.ini"));
+            Program.Config.LoadConfig(AppPaths.Combine("LLMSettings.ini"));
             _registry.Clear();
             _registry.LoadToolsFromDirectory(_toolsDir);
             _settings = TurnSettings.FromConfig(Program.Config, false);

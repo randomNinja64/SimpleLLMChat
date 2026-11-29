@@ -50,7 +50,7 @@ namespace SimpleLLMChatGUI
                 llmProcess.StartInfo.RedirectStandardInput = true;
                 llmProcess.StartInfo.StandardErrorEncoding = Encoding.UTF8;
                 llmProcess.StartInfo.CreateNoWindow = true;
-                llmProcess.StartInfo.Arguments = "--no-banners";
+                llmProcess.StartInfo.Arguments = "--no-banners " + DataDirArgs.ToArgument();
                 llmProcess.ErrorDataReceived += OnErrorDataReceived;
                 llmProcess.Start();
                 // The CLI reads stdin as UTF-8; Process.StandardInput would use the ANSI code page.

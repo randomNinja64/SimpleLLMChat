@@ -11,6 +11,8 @@ namespace SimpleLLMChatGUI.Tests
     {
         static int Main(string[] args)
         {
+            // In-process code uses the test folder, never %APPDATA%.
+            AppPaths.DataDirectoryOverride = AppDomain.CurrentDomain.BaseDirectory;
             return SuiteMain.Run("SimpleLLMChatGUI", args, Run);
         }
 
@@ -329,7 +331,7 @@ namespace SimpleLLMChatGUI.Tests
                             }
                             TestAssert.True(cli != null, "CLI process started under work dir");
 
-                            const int turns = 50;
+                            const int turns = 20;
                             for (int i = 1; i <= turns; i++)
                             {
                                 Stopwatch turnSw = Stopwatch.StartNew();

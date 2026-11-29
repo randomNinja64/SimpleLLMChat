@@ -29,7 +29,7 @@ namespace SimpleLLMChatCLI.Tests
                     server.EnqueueContent("payload-final");
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "run_shell_command", "");
 
-                    ProcessResult r = ProcessRunner.Run(
+                    ProcessResult r = CliProcess.Run(
                         Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
                         "--no-banners --reasoning-effort high please run",
                         ws.Path, null, 30000);
@@ -82,7 +82,7 @@ namespace SimpleLLMChatCLI.Tests
                     string imagePath = Path.Combine(ws.Path, "tiny.png");
                     File.WriteAllBytes(imagePath, new byte[] { 1, 2, 3, 4 });
 
-                    ProcessResult r = ProcessRunner.Run(
+                    ProcessResult r = CliProcess.Run(
                         Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
                         "--no-banners --image \"" + imagePath + "\" describe this",
                         ws.Path, null, 20000);
@@ -148,7 +148,7 @@ namespace SimpleLLMChatCLI.Tests
                 using (TempWorkspace ws = Program.PackageCliWorkspace())
                 {
                     Program.WriteCliIni(ws.Path, deadUrl + "/v1", "", "");
-                    ProcessResult r = ProcessRunner.Run(
+                    ProcessResult r = CliProcess.Run(
                         Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
                         "-o --no-banners ping",
                         ws.Path, null, 30000);

@@ -5,7 +5,7 @@ using System.Text;
 
 /// <summary>
 /// Chats are grouped by the working directory (workspace) they were made in:
-/// chats\&lt;folder name&gt;-&lt;hash&gt;\ beside the EXEs. The hash of the full path
+/// chats\&lt;folder name&gt;-&lt;hash&gt;\ under the data folder (see AppPaths). The hash of the full path
 /// keeps two workspaces with the same folder name apart. Shared so the CLI
 /// (which saves) and the GUI (which lists) agree on the folder.
 /// </summary>
@@ -13,7 +13,7 @@ public static class ChatWorkspace
 {
     public static string ChatsRoot
     {
-        get { return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "chats"); }
+        get { return AppPaths.Combine("chats"); }
     }
 
     /// <summary>The folder holding <paramref name="workspace"/>'s chats.</summary>

@@ -29,6 +29,8 @@ namespace SimpleLLMChatGUI.Tests
             ProcessStartInfo psi = new ProcessStartInfo
             {
                 FileName = exe,
+                // Settings, layout and chats live in the test folder; the GUI passes this on to its CLI.
+                Arguments = "--data-dir \"" + workDir.TrimEnd('\\') + "\"",
                 WorkingDirectory = workDir,
                 UseShellExecute = false
             };

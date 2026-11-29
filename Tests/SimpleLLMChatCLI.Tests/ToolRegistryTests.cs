@@ -238,6 +238,7 @@ namespace SimpleLLMChatCLI.Tests
                     TestAssert.Equal("dflt", (string)payload["config"]["fixopt"], "manifest default");
                     TestAssert.Equal("fromini", (string)payload["config"]["fixopt2"], "setting beats the default");
                     TestAssert.Equal("50", (string)payload["config"]["maxlines"], "setting forwarded");
+                    TestAssert.Equal(AppPaths.DataRoot, (string)payload["config"]["dataDirectory"], "data folder forwarded");
 
                     // No arguments from the model is an empty object, not a failure.
                     registry.ExecuteToolCall("fix_stdin", "", out content, out exitCode);
