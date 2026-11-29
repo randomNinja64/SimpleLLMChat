@@ -135,25 +135,14 @@ namespace SimpleLLMChatGUI
             if (reasoningEffortMenu == null)
                 return;
 
-            string modeEffort = ModeReasoningEffort();
             // Picking the mode's own effort shows as Default: the two behave the same.
-            bool followingMode = string.Equals(_reasoningEffort, modeEffort, StringComparison.OrdinalIgnoreCase);
+            bool followingMode = string.Equals(_reasoningEffort, ModeReasoningEffort(), StringComparison.OrdinalIgnoreCase);
             foreach (MenuItem item in reasoningEffortMenu.Items)
             {
                 string value = item.Tag as string ?? "";
-                if (value.Length == 0)
-                {
-                    // "Default (High)": what Default means for this mode.
-                    item.Header = modeEffort.Length == 0
-                        ? ReasoningEfforts.Options[0].Key
-                        : ReasoningEfforts.Options[0].Key + " (" + ReasoningEfforts.LabelFor(modeEffort) + ")";
-                    item.IsChecked = followingMode;
-                }
-                else
-                {
-                    item.IsChecked = !followingMode
-                        && string.Equals(value, _reasoningEffort, StringComparison.OrdinalIgnoreCase);
-                }
+                item.IsChecked = value.Length == 0
+                    ? followingMode
+                    : !followingMode && string.Equals(value, _reasoningEffort, StringComparison.OrdinalIgnoreCase);
             }
 
             reasoningEffortMenu.PlacementTarget = (UIElement)sender;
