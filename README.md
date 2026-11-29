@@ -134,7 +134,7 @@ Tool-specific configuration options for the included tools are available in the 
 **GUI**: To launch the GUI interface, open `SimpleLLMChatGUI.exe`.
 
 - To adjust settings, select `Options`. Global settings can be found under "Application". Mode-specific settings (model, name, prompt, RAG, tools, and tool-specific settings) are found within their respective tree branch under "Modes".
-- To select a mode/profile, use the dropdown in the lower left of the GUI or use `/mode <mode>`. A mode change will apply as soon as possible (i.e. after generation is complete).
+- To select a mode/profile, use the dropdown at the lower left. A mode change will apply as soon as possible (i.e. after generation is complete).
 - To add a custom mode, press `Add Mode...` in Options. Modes can be renamed or deleted via their page or via the context menu.
 - To attach an image, press the image attachment button (camera icon) and choose a file using the file picker.
 - To start a new chat, press `New Chat`.
