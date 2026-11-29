@@ -59,10 +59,10 @@ namespace SimpleLLMChatGUI
         {
             var sections = new List<KeyValuePair<string, List<string>>>
             {
-                new KeyValuePair<string, List<string>>(AppSettings.SectionAppearance, AppSettings.DefaultLines(AppSettings.SectionAppearance)),
-                new KeyValuePair<string, List<string>>(AppSettings.SectionRag, AppSettings.DefaultLines(AppSettings.SectionRag)),
+                new KeyValuePair<string, List<string>>(AppSettings.SectionAppearance, AppSettings.DefaultLines(AppSettings.SectionAppearance, SettingScope.Global)),
+                new KeyValuePair<string, List<string>>(AppSettings.SectionRag, AppSettings.DefaultLines(AppSettings.SectionRag, SettingScope.Global)),
                 new KeyValuePair<string, List<string>>(AppSettings.SectionSystem, GetSystemSettings(apiKey, llmServer, model, sysPrompt, contextWindowSize)),
-                new KeyValuePair<string, List<string>>(AppSettings.SectionTools, AppSettings.DefaultLines(AppSettings.SectionTools)),
+                new KeyValuePair<string, List<string>>(AppSettings.SectionTools, AppSettings.DefaultLines(AppSettings.SectionTools, SettingScope.Global)),
             };
             WriteSections(path, sections);
         }

@@ -5,73 +5,99 @@ using System.Text.RegularExpressions;
 /// <summary>
 /// Shared configuration handler for both CLI and GUI projects.
 /// Wraps IniFileHandler with typed getters for common settings.
+/// With a mode loaded (<see cref="LoadMode"/>), a typed Get reads the file its setting
+/// lives in (see <see cref="SettingScope"/>), and a lookup by key name, used for the
+/// dynamic tool keys, reads the mode's mode.ini. With no mode loaded, every lookup reads
+/// the one file, as a single-file config always has.
 /// </summary>
 public class ConfigHandler
 {
-    private Dictionary<string, string> configMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, string> globalMap;
+    private Dictionary<string, string> modeMap;
 
     public ConfigHandler(string filename)
     {
         LoadConfig(filename);
     }
 
+    public ConfigHandler(string filename, string modeFilename)
+    {
+        LoadConfig(filename);
+        LoadMode(modeFilename);
+    }
+
+    /// <summary>Loads LLMSettings.ini; a loaded mode file is kept.</summary>
     public void LoadConfig(string filename)
     {
-        configMap = IniFileHandler.LoadIni(filename);
+        globalMap = IniFileHandler.LoadIni(filename);
+    }
+
+    /// <summary>Loads a mode's mode.ini, or with null goes back to reading only LLMSettings.ini.</summary>
+    public void LoadMode(string modeFilename)
+    {
+        modeMap = modeFilename != null ? IniFileHandler.LoadIni(modeFilename) : null;
     }
 
     // Typed access to the core settings declared in AppSettings.
-    public string Get(Setting<string> setting) { return GetConfigValue(setting.Key, setting.Default); }
-    public int Get(Setting<int> setting) { return GetConfigInt(setting.Key, setting.Default); }
-    public bool Get(Setting<bool> setting) { return GetConfigBool(setting.Key, setting.Default); }
-    public ChatBlockDisplayMode Get(Setting<ChatBlockDisplayMode> setting) { return GetChatBlockDisplayMode(setting.Key, setting.Default); }
-    public List<string> GetList(Setting<string> setting) { return GetConfigList(setting.Key); }
+    public string Get(Setting<string> setting) { return Value(MapFor(setting), setting.Key, setting.Default); }
+    public int Get(Setting<int> setting) { return Int(MapFor(setting), setting.Key, setting.Default); }
+    public bool Get(Setting<bool> setting) { return Bool(MapFor(setting), setting.Key, setting.Default); }
+    public ChatBlockDisplayMode Get(Setting<ChatBlockDisplayMode> setting) { return DisplayMode(MapFor(setting), setting.Key, setting.Default); }
+    public List<string> GetList(Setting<string> setting) { return List(MapFor(setting), setting.Key); }
 
-    public string GetConfigValue(string key, string defaultValue = "")
+    // Access by key name, for the dynamic per-mode keys (tool options, tooltimeout.<tool>).
+    // Read declared settings with Get, which knows their scope.
+    public string GetConfigValue(string key, string defaultValue = "") { return Value(MapFor(key), key, defaultValue); }
+    public int GetConfigInt(string key, int defaultValue) { return Int(MapFor(key), key, defaultValue); }
+    public bool GetConfigBool(string key, bool defaultValue = false) { return Bool(MapFor(key), key, defaultValue); }
+    public List<string> GetConfigList(string key) { return List(MapFor(key), key); }
+    public ChatBlockDisplayMode GetChatBlockDisplayMode(string key, ChatBlockDisplayMode defaultValue) { return DisplayMode(MapFor(key), key, defaultValue); }
+
+    private Dictionary<string, string> MapFor(Setting setting)
     {
-        return configMap.ContainsKey(key) ? configMap[key] : defaultValue;
+        return modeMap != null && setting.Scope == SettingScope.Mode ? modeMap : globalMap;
     }
 
-    public int GetConfigInt(string key, int defaultValue)
+    private Dictionary<string, string> MapFor(string key)
     {
-        if (configMap.ContainsKey(key) && int.TryParse(configMap[key], out int result))
-            return result;
-        return defaultValue;
+        return modeMap ?? globalMap;
     }
 
-    public bool GetConfigBool(string key, bool defaultValue = false)
+    private static string Value(Dictionary<string, string> map, string key, string defaultValue)
     {
-        if (configMap.ContainsKey(key) && int.TryParse(configMap[key], out int result))
-            return result == 1;
-        return defaultValue;
+        return key != null && map.TryGetValue(key, out string value) ? value : defaultValue;
     }
 
-    public List<string> GetConfigList(string key)
+    private static int Int(Dictionary<string, string> map, string key, int defaultValue)
+    {
+        return int.TryParse(Value(map, key, null), out int result) ? result : defaultValue;
+    }
+
+    private static bool Bool(Dictionary<string, string> map, string key, bool defaultValue)
+    {
+        return int.TryParse(Value(map, key, null), out int result) ? result == 1 : defaultValue;
+    }
+
+    private static List<string> List(Dictionary<string, string> map, string key)
     {
         var list = new List<string>();
-
-        if (!configMap.ContainsKey(key))
+        string value = Value(map, key, null);
+        if (value == null)
             return list;
 
-        string value = configMap[key];
-        var tokens = value.Split(',');
-
-        foreach (var token in tokens)
+        foreach (var token in value.Split(','))
         {
             string trimmed = token.Trim();
             if (!string.IsNullOrEmpty(trimmed))
                 list.Add(trimmed);
         }
-
         return list;
     }
 
-    public ChatBlockDisplayMode GetChatBlockDisplayMode(string key, ChatBlockDisplayMode defaultValue)
+    private static ChatBlockDisplayMode DisplayMode(Dictionary<string, string> map, string key, ChatBlockDisplayMode defaultValue)
     {
-        ChatBlockDisplayMode result;
-        if (configMap.ContainsKey(key) && Enum.TryParse(configMap[key], true, out result))
-            return result;
-        return defaultValue;
+        string value = Value(map, key, null);
+        return value != null && Enum.TryParse(value, true, out ChatBlockDisplayMode result) ? result : defaultValue;
     }
 
     /// <summary>
@@ -94,10 +120,25 @@ public class ConfigHandler
     }
 
     /// <summary>
-    /// Returns all config key-value pairs. Used by ToolRegistry to forward config to tool processes.
+    /// Returns all config key-value pairs, each from the file it lives in. Used by
+    /// ToolRegistry to forward config to tool processes.
     /// </summary>
     public Dictionary<string, string> GetAllValues()
     {
-        return new Dictionary<string, string>(configMap, StringComparer.OrdinalIgnoreCase);
+        if (modeMap == null)
+            return new Dictionary<string, string>(globalMap, StringComparer.OrdinalIgnoreCase);
+
+        // The mode's keys, then each global setting from LLMSettings.ini over them.
+        var all = new Dictionary<string, string>(modeMap, StringComparer.OrdinalIgnoreCase);
+        foreach (Setting setting in AppSettings.All)
+        {
+            if (setting.Scope != SettingScope.Global)
+                continue;
+            if (globalMap.TryGetValue(setting.Key, out string value))
+                all[setting.Key] = value;
+            else
+                all.Remove(setting.Key);
+        }
+        return all;
     }
 }

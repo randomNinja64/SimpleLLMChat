@@ -24,6 +24,7 @@ namespace SimpleLLMChatCLI.Tests
             StreamingTests.Run();
             ToolRegistryTests.Run();
             RagTests.Run();
+            ModeTests.Run();
 
             TestRunner.Run("TokenEstimator.basic", () =>
             {

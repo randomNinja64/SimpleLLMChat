@@ -46,6 +46,7 @@
     <Compile Include="ToolRegistryTests.cs" />
     <Compile Include="RagTests.cs" />
     <Compile Include="CliHttpTests.cs" />
+    <Compile Include="ModeTests.cs" />
     <Compile Include="..\TestLog.cs">
       <Link>TestLog.cs</Link>
     </Compile>
@@ -102,6 +103,9 @@
     </Compile>
     <Compile Include="..\..\Shared\AppPaths.cs">
       <Link>Shared\AppPaths.cs</Link>
+    </Compile>
+    <Compile Include="..\..\Shared\ModeRegistry.cs">
+      <Link>Shared\ModeRegistry.cs</Link>
     </Compile>
     <Compile Include="..\..\Shared\DataDirArgs.cs">
       <Link>Shared\DataDirArgs.cs</Link>
