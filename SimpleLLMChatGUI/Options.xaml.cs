@@ -172,7 +172,7 @@ namespace SimpleLLMChatGUI
         }
 
         /// <summary>
-        /// Shows Options as the first-run setup wizard when LLMSettings.ini does not exist.
+        /// Shows Options as the first-run setup wizard when globalsettings.ini does not exist.
         /// Returns true when the user finished setup and the settings were written.
         /// </summary>
         public static bool ShowSetupIfNeeded(Window owner)

@@ -186,7 +186,7 @@ namespace SimpleLLMChatCLI.Tests
             {
                 using (TempWorkspace ws = new TempWorkspace("cli-ini"))
                 {
-                    string path = ws.Combine("LLMSettings.ini");
+                    string path = ws.Combine("globalsettings.ini");
                     File.WriteAllText(path,
                         "[System]\r\napikey=k\r\nllmserver=http://127.0.0.1\r\nmodel=m\r\n",
                         Encoding.UTF8);
@@ -1734,7 +1734,7 @@ namespace SimpleLLMChatCLI.Tests
             {
                 using (TempWorkspace ws = new TempWorkspace("approval-ini"))
                 {
-                    string path = ws.Combine("LLMSettings.ini");
+                    string path = ws.Combine("globalsettings.ini");
 
                     File.WriteAllText(path, "[Tools]\r\nautoapprovaltools=read_file\r\ntoolsrequiringapproval=run_shell_command\r\n");
                     TurnSettings perTool = TurnSettings.FromConfig(new ConfigHandler(path, path), false);
@@ -2278,12 +2278,12 @@ namespace SimpleLLMChatCLI.Tests
         }
 
         /// <summary>
-        /// Writes the same settings to LLMSettings.ini and Default's mode.ini: each lookup
+        /// Writes the same settings to globalsettings.ini and Default's mode.ini: each lookup
         /// reads the file its setting lives in, so the test needn't split them.
         /// </summary>
         internal static void WriteBothInis(string dir, string text)
         {
-            File.WriteAllText(Path.Combine(dir, "LLMSettings.ini"), text, Encoding.UTF8);
+            File.WriteAllText(Path.Combine(dir, "globalsettings.ini"), text, Encoding.UTF8);
             string mode = Path.Combine(dir, "modes", "Default");
             Directory.CreateDirectory(mode);
             File.WriteAllText(Path.Combine(mode, "mode.ini"), text, Encoding.UTF8);
@@ -2292,7 +2292,7 @@ namespace SimpleLLMChatCLI.Tests
         /// <summary>Appends to both files <see cref="WriteBothInis"/> wrote: later keys win.</summary>
         internal static void AppendCliIni(string dir, string text)
         {
-            File.AppendAllText(Path.Combine(dir, "LLMSettings.ini"), text);
+            File.AppendAllText(Path.Combine(dir, "globalsettings.ini"), text);
             File.AppendAllText(Path.Combine(dir, "modes", "Default", "mode.ini"), text);
         }
 
@@ -2389,7 +2389,7 @@ namespace SimpleLLMChatCLI.Tests
         /// <summary>Adds a key=value line to the [System] section of both files <see cref="WriteBothInis"/> wrote.</summary>
         internal static void SetSystemIniValue(string dir, string line)
         {
-            foreach (string path in new[] { Path.Combine(dir, "LLMSettings.ini"), Path.Combine(dir, "modes", "Default", "mode.ini") })
+            foreach (string path in new[] { Path.Combine(dir, "globalsettings.ini"), Path.Combine(dir, "modes", "Default", "mode.ini") })
                 File.WriteAllText(path, File.ReadAllText(path).Replace("[System]\r\n", "[System]\r\n" + line + "\r\n"));
         }
 

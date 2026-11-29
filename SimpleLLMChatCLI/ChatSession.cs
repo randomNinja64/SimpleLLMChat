@@ -229,12 +229,12 @@ namespace SimpleLLMChatCLI
         }
 
         /// <summary>
-        /// Rereads LLMSettings.ini and the mode's mode.ini. A mode that was renamed or
+        /// Rereads globalsettings.ini and the mode's mode.ini. A mode that was renamed or
         /// deleted meanwhile falls back to Default.
         /// </summary>
         private void Reload()
         {
-            Program.Config.LoadConfig(AppPaths.Combine("LLMSettings.ini"));
+            Program.Config.LoadConfig(AppPaths.GlobalSettingsPath);
             SwitchMode(ModeRegistry.Resolve(Program.Mode) ?? ModeRegistry.DefaultName);
 
             if (_showBanners)

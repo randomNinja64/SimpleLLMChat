@@ -39,7 +39,7 @@ SimpleLLMChat is a lightweight C# CLI and GUI application that makes LLMs access
 
 To use the application, download and extract the appropriate build for your system from the Releases page (builds ending in -XP are recommended for Windows XP systems).
 
-On first launch of `SimpleLLMChatGUI.exe`, if `LLMSettings.ini` does not exist in the user data folder, a setup wizard walks through all available settings. Settings can also be changed later via Options.
+On first launch of `SimpleLLMChatGUI.exe`, if `globalsettings.ini` does not exist in the user data folder, a setup wizard walks through all available settings. Settings can also be changed later via Options.
 
 By default, user data is stored in `%APPDATA%\SimpleLLMChat`. To change the folder user data is stored in, launch `SimpleLLMChatCLI.exe` or `SimpleLLMChatGUI.exe` with `--data-dir "<path>"`.
 
@@ -70,13 +70,13 @@ run-tests.bat
 
 ## Configuration
 
-On first use, if `LLMSettings.ini` does not exist, the GUI setup wizard creates it. Settings can be changed later via Options or by editing the INI manually in the user data folder.
+On first use, if `globalsettings.ini` does not exist, the GUI setup wizard creates it. Settings can be changed later via Options or by editing the INI manually in the user data folder.
 
 ### Modes
 
 SimpleLLMChat can be set up with multiple independent agent modes. Modes are stored as subfolders of `<user data folder>\modes\`; a mode's name is the same as the subfolder's name. Each mode has a `mode.ini` file and its own data folders (knowledge, skills, and memory (as applicable)). One mode is created upon first launch, Default. This mode cannot be deleted and stores the default settings used either for chat or for creating other modes.
 
-Below is a reference of the available INI keys within the application's setting files. Settings marked *(mode)* are referenced from an individual mode's `mode.ini` file. Other settings are read from `LLMSettings.ini`. Additionally, all tool-specific configuration options are read from a mode's `mode.ini`.
+Below is a reference of the available INI keys within the application's setting files. Settings marked *(mode)* are referenced from an individual mode's `mode.ini` file. Other settings are read from `globalsettings.ini`. Additionally, all tool-specific configuration options are read from a mode's `mode.ini`.
 
 The options available within the INI files are as follows:
 

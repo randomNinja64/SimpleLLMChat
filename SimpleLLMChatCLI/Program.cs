@@ -50,12 +50,12 @@ namespace SimpleLLMChatCLI
                 return;
             }
 
-            // Load configuration: LLMSettings.ini and the mode's mode.ini.
+            // Load configuration: globalsettings.ini and the mode's mode.ini.
             try
             {
                 ModeRegistry.EnsureDefault();
                 args = TakeModeArg(args, out Mode);
-                Config = new ConfigHandler(AppPaths.Combine("LLMSettings.ini"), ModeRegistry.IniPathFor(Mode));
+                Config = new ConfigHandler(AppPaths.GlobalSettingsPath, ModeRegistry.IniPathFor(Mode));
             }
             catch (Exception ex)
             {

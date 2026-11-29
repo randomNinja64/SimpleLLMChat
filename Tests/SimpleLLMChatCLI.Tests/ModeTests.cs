@@ -106,7 +106,7 @@ namespace SimpleLLMChatCLI.Tests
             {
                 using (TempWorkspace ws = new TempWorkspace("cli-scope"))
                 {
-                    string global = ws.Combine("LLMSettings.ini");
+                    string global = ws.Combine("globalsettings.ini");
                     string mode = ws.Combine("mode.ini");
                     File.WriteAllText(global,
                         "[System]\r\nllmserver=http://g\r\nmodel=global-model\r\n[Tools]\r\ntools=a\r\njevmodel=jev\r\nfiletool.limit=1\r\n",
@@ -116,12 +116,12 @@ namespace SimpleLLMChatCLI.Tests
                         Encoding.UTF8);
 
                     ConfigHandler cfg = new ConfigHandler(global, mode);
-                    TestAssert.Equal("http://g", cfg.Get(AppSettings.LlmServer), "global setting from LLMSettings.ini");
+                    TestAssert.Equal("http://g", cfg.Get(AppSettings.LlmServer), "global setting from globalsettings.ini");
                     TestAssert.Equal("jev", cfg.Get(AppSettings.JevModel), "Jev stays global");
                     TestAssert.Equal("mode-model", cfg.Get(AppSettings.Model), "model from mode.ini");
                     TestAssert.Equal("b,c", string.Join(",", cfg.GetList(AppSettings.EnabledTools)), "tools from mode.ini");
                     TestAssert.Equal("k", cfg.GetConfigValue("webtool.key"), "dynamic key from mode.ini");
-                    TestAssert.Equal("", cfg.GetConfigValue("filetool.limit"), "dynamic key not read from LLMSettings.ini");
+                    TestAssert.Equal("", cfg.GetConfigValue("filetool.limit"), "dynamic key not read from globalsettings.ini");
 
                     Dictionary<string, string> all = cfg.GetAllValues();
                     TestAssert.Equal("http://g", all["llmserver"], "all: global wins over a copy in mode.ini");
@@ -142,7 +142,7 @@ namespace SimpleLLMChatCLI.Tests
                 InDataDir(ws =>
                 {
                     ModeRegistry.Create("Research");
-                    ConfigHandler cfg = new ConfigHandler(AppPaths.Combine("LLMSettings.ini"), ModeRegistry.IniPathFor("Research"));
+                    ConfigHandler cfg = new ConfigHandler(AppPaths.GlobalSettingsPath, ModeRegistry.IniPathFor("Research"));
                     TestAssert.Equal(ModeRegistry.DirectoryFor("Research"), cfg.DataDirectory, "mode folder");
                     TestAssert.Equal(Path.Combine(ModeRegistry.DirectoryFor("Research"), "knowledge"),
                         DocumentIndex.ResolveKnowledgePath(cfg), "knowledge in the mode folder");

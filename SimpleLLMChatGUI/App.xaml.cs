@@ -9,15 +9,14 @@ namespace SimpleLLMChatGUI
     /// </summary>
     public partial class App : Application
     {
-        public const string ConfigFileName = "LLMSettings.ini";
         public const string ColorsFileName = "colors.ini";
         public const string LayoutFileName = "layout.ini";
         public static ConfigHandler Config;
 
-        /// <summary>Absolute path to LLMSettings.ini in the data folder.</summary>
+        /// <summary>Absolute path to globalsettings.ini in the data folder.</summary>
         public static string ConfigFilePath
         {
-            get { return AppPaths.Combine(ConfigFileName); }
+            get { return AppPaths.GlobalSettingsPath; }
         }
 
         /// <summary>Absolute path to colors.ini in the data folder.</summary>
@@ -39,7 +38,7 @@ namespace SimpleLLMChatGUI
         /// </summary>
         public static readonly string StartDirectory = Environment.CurrentDirectory;
 
-        /// <summary>True when LLMSettings.ini does not exist yet (first-run setup needed).</summary>
+        /// <summary>True when globalsettings.ini does not exist yet (first-run setup needed).</summary>
         public static bool NeedsOnboarding { get; private set; }
 
         protected override void OnStartup(StartupEventArgs e)

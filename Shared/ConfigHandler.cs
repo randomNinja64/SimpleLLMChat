@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 /// <summary>
 /// Shared configuration handler for both CLI and GUI projects.
 /// Wraps IniFileHandler with typed getters for common settings.
-/// A config is always LLMSettings.ini plus one mode's mode.ini: a typed Get reads the file
+/// A config is always globalsettings.ini plus one mode's mode.ini: a typed Get reads the file
 /// its setting lives in (see <see cref="SettingScope"/>), and a lookup by key name, used
 /// for the dynamic tool keys, reads the mode's.
 /// </summary>
@@ -28,13 +28,13 @@ public class ConfigHandler
         LoadMode(modeFilename);
     }
 
-    /// <summary>Loads LLMSettings.ini; a loaded mode file is kept.</summary>
+    /// <summary>Loads globalsettings.ini; a loaded mode file is kept.</summary>
     public void LoadConfig(string filename)
     {
         globalMap = IniFileHandler.LoadIni(filename);
     }
 
-    /// <summary>Loads a mode's mode.ini in place of the current one; LLMSettings.ini is kept.</summary>
+    /// <summary>Loads a mode's mode.ini in place of the current one; globalsettings.ini is kept.</summary>
     public void LoadMode(string modeFilename)
     {
         if (modeFilename == null)
@@ -125,7 +125,7 @@ public class ConfigHandler
     /// </summary>
     public Dictionary<string, string> GetAllValues()
     {
-        // The mode's keys, then each global setting from LLMSettings.ini over them.
+        // The mode's keys, then each global setting from globalsettings.ini over them.
         var all = new Dictionary<string, string>(modeMap, StringComparer.OrdinalIgnoreCase);
         foreach (Setting setting in AppSettings.All)
         {

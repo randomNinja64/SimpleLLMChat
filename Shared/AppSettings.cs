@@ -4,7 +4,7 @@ using System.Globalization;
 /// <summary>Which file a setting lives in.</summary>
 public enum SettingScope
 {
-    /// <summary>LLMSettings.ini: shared by every mode.</summary>
+    /// <summary>globalsettings.ini: shared by every mode.</summary>
     Global,
     /// <summary>modes\&lt;name&gt;\mode.ini: each mode has its own.</summary>
     Mode

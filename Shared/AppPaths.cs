@@ -28,6 +28,12 @@ public static class AppPaths
         }
     }
 
+    /// <summary>The settings every mode shares (see SettingScope.Global); each mode has its own mode.ini.</summary>
+    public static string GlobalSettingsPath
+    {
+        get { return Combine("globalsettings.ini"); }
+    }
+
     /// <summary>A file or folder directly under <see cref="DataRoot"/>.</summary>
     public static string Combine(string name)
     {

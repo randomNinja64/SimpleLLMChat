@@ -5,7 +5,7 @@ using System.IO;
 namespace SimpleLLMChatGUI
 {
     /// <summary>
-    /// Shared LLMSettings.ini writer for Options (including first-run setup mode).
+    /// Shared globalsettings.ini writer for Options (including first-run setup mode).
     /// </summary>
     public static class SettingsIniWriter
     {
@@ -35,7 +35,7 @@ namespace SimpleLLMChatGUI
 
         /// <summary>
         /// Writes an INI file from an ordered list of (section name, lines) pairs.
-        /// This is the single place that touches disk for LLMSettings.ini.
+        /// This is the single place that touches disk for globalsettings.ini.
         /// </summary>
         public static void WriteSections(string path, IEnumerable<KeyValuePair<string, List<string>>> sections)
         {
@@ -46,7 +46,7 @@ namespace SimpleLLMChatGUI
         }
 
         /// <summary>
-        /// Writes a complete LLMSettings.ini with the given System values
+        /// Writes a complete globalsettings.ini with the given System values
         /// and defaults for Appearance, RAG, and Tools.
         /// </summary>
         public static void WriteInitialConfig(

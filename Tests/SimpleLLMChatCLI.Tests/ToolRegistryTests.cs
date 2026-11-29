@@ -106,7 +106,7 @@ namespace SimpleLLMChatCLI.Tests
         private static ToolRegistry LoadFixture(TempWorkspace ws)
         {
             string toolsDir = WriteFixturePackage(ws);
-            string ini = ws.Combine("LLMSettings.ini");
+            string ini = ws.Combine("globalsettings.ini");
             File.WriteAllText(ini,
                 "[Tools]\r\nmaxlines=50\r\nfixopt2=fromini\r\ntooltimeout.fix_hang=1\r\n",
                 Encoding.UTF8);
@@ -274,7 +274,7 @@ namespace SimpleLLMChatCLI.Tests
                     string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
                     string startDir = ToolRegistry.DefaultWorkingDirectory(
                         Environment.CurrentDirectory, AppDomain.CurrentDomain.BaseDirectory, profile);
-                    string ini = ws.Combine("LLMSettings.ini");
+                    string ini = ws.Combine("globalsettings.ini");
 
                     // Started in the app folder (Explorer, default shortcut): the profile folder.
                     TestAssert.Equal(profile, ToolRegistry.DefaultWorkingDirectory(ws.Path, ws.Path + "\\", profile), "app folder -> profile");

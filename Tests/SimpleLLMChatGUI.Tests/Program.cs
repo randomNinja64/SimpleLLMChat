@@ -30,7 +30,7 @@ namespace SimpleLLMChatGUI.Tests
             {
                 using (TempWorkspace ws = new TempWorkspace("gui-ini"))
                 {
-                    string path = ws.Combine("LLMSettings.ini");
+                    string path = ws.Combine("globalsettings.ini");
                     SettingsIniWriter.WriteInitialConfig(
                         path, "key", "http://127.0.0.1:9", "test-model", "Hello", 4096);
                     TestAssert.True(File.Exists(path), "exists");
@@ -410,7 +410,7 @@ namespace SimpleLLMChatGUI.Tests
 
         static void WriteGuiIni(string dir, string llmServer)
         {
-            string path = Path.Combine(dir, "LLMSettings.ini");
+            string path = Path.Combine(dir, "globalsettings.ini");
             SettingsIniWriter.WriteInitialConfig(
                 path,
                 "test-key",

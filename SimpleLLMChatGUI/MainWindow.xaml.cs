@@ -632,7 +632,7 @@ namespace SimpleLLMChatGUI
             }
         }
 
-        /// <summary>Reloads LLMSettings.ini after Options or setup saved it and re-applies appearance.</summary>
+        /// <summary>Reloads globalsettings.ini after Options or setup saved it and re-applies appearance.</summary>
         private void ApplySavedSettings()
         {
             App.LoadSettings();
