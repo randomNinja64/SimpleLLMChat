@@ -15,6 +15,7 @@ namespace SimpleLLMChatGUI
         private string _name;
         private string _assistantName;
         private string _model;
+        private string _reasoningEffort;
         private string _sysPrompt;
         private int _contextWindowSize;
         private bool _ragEnabled;
@@ -79,6 +80,7 @@ namespace SimpleLLMChatGUI
             string assistantName = config.Get(AppSettings.AssistantName);
             AssistantName = string.IsNullOrWhiteSpace(assistantName) ? AppConstants.DefaultAssistantName : assistantName;
             Model = config.Get(AppSettings.Model);
+            ReasoningEffort = ReasoningEfforts.FromConfig(config);
             SysPrompt = ConfigHandler.DecodeStoredPrompt(config.Get(AppSettings.SysPrompt));
             ContextWindowSize = config.Get(AppSettings.ContextWindowSize);
 
@@ -99,6 +101,7 @@ namespace SimpleLLMChatGUI
             string assistantName = (AssistantName ?? string.Empty).Trim();
             values[AppSettings.AssistantName.Key] = assistantName.Length == 0 ? AppConstants.DefaultAssistantName : assistantName;
             values[AppSettings.Model.Key] = (Model ?? string.Empty).Trim();
+            values[AppSettings.ReasoningEffort.Key] = ReasoningEfforts.Parse(ReasoningEffort) ?? string.Empty;
             values[AppSettings.SysPrompt.Key] = SettingsIniWriter.StoredPrompt(SysPrompt);
             values[AppSettings.ContextWindowSize.Key] = Number(ContextWindowSize);
 
