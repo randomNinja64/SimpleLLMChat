@@ -135,14 +135,10 @@ namespace SimpleLLMChatGUI
             if (reasoningEffortMenu == null)
                 return;
 
-            // Picking the mode's own effort shows as Default: the two behave the same.
-            bool followingMode = string.Equals(_reasoningEffort, ModeReasoningEffort(), StringComparison.OrdinalIgnoreCase);
             foreach (MenuItem item in reasoningEffortMenu.Items)
             {
                 string value = item.Tag as string ?? "";
-                item.IsChecked = value.Length == 0
-                    ? followingMode
-                    : !followingMode && string.Equals(value, _reasoningEffort, StringComparison.OrdinalIgnoreCase);
+                item.IsChecked = string.Equals(value, _reasoningEffort, StringComparison.OrdinalIgnoreCase);
             }
 
             reasoningEffortMenu.PlacementTarget = (UIElement)sender;
