@@ -110,7 +110,7 @@ namespace SimpleLLMChatCLI.Tests
             File.WriteAllText(ini,
                 "[Tools]\r\nmaxlines=50\r\nfixopt2=fromini\r\ntooltimeout.fix_hang=1\r\n",
                 Encoding.UTF8);
-            ToolRegistry registry = new ToolRegistry(new ConfigHandler(ini));
+            ToolRegistry registry = new ToolRegistry(new ConfigHandler(ini, ini));
             registry.LoadToolsFromDirectory(toolsDir);
             return registry;
         }
@@ -164,7 +164,7 @@ namespace SimpleLLMChatCLI.Tests
                     Directory.CreateDirectory(Path.Combine(toolsDir, "NoTools"));
                     File.WriteAllText(Path.Combine(toolsDir, "NoTools", "NoTools.json"), "{\"executable\":\"x.exe\"}");
 
-                    ToolRegistry registry = new ToolRegistry(new ConfigHandler(ws.Combine("missing.ini")));
+                    ToolRegistry registry = new ToolRegistry(new ConfigHandler(ws.Combine("missing.ini"), ws.Combine("missing.ini")));
                     TextWriter originalError = Console.Error;
                     StringWriter error = new StringWriter();
                     Console.SetError(error);
@@ -238,7 +238,7 @@ namespace SimpleLLMChatCLI.Tests
                     TestAssert.Equal("dflt", (string)payload["config"]["fixopt"], "manifest default");
                     TestAssert.Equal("fromini", (string)payload["config"]["fixopt2"], "setting beats the default");
                     TestAssert.Equal("50", (string)payload["config"]["maxlines"], "setting forwarded");
-                    TestAssert.Equal(AppPaths.DataRoot, (string)payload["config"]["dataDirectory"], "data folder forwarded");
+                    TestAssert.Equal(ws.Path, (string)payload["config"]["dataDirectory"], "mode folder forwarded");
 
                     // No arguments from the model is an empty object, not a failure.
                     registry.ExecuteToolCall("fix_stdin", "", out content, out exitCode);
@@ -282,7 +282,7 @@ namespace SimpleLLMChatCLI.Tests
                     TestAssert.Equal(ws.Path, ToolRegistry.DefaultWorkingDirectory(ws.Path, ws.Path, ws.Combine("no-profile")), "missing profile -> start folder");
 
                     File.WriteAllText(ini, "[System]\r\n", Encoding.UTF8);
-                    ToolRegistry registry = new ToolRegistry(new ConfigHandler(ini));
+                    ToolRegistry registry = new ToolRegistry(new ConfigHandler(ini, ini));
                     registry.LoadToolsFromDirectory(toolsDir);
                     Func<string> runCwd = () =>
                     {

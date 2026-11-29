@@ -200,7 +200,7 @@ namespace SimpleLLMChatCLI.RAG
                         File = file,
                         StartLine = chunk.Start,
                         EndLine = chunk.End,
-                        Hash = DocumentIndex.HashMd5Hex(chunk.Text, lowercase: false)
+                        Hash = RagIndexPaths.HashMd5Hex(chunk.Text, lowercase: false)
                     };
                     float[] embedding;
                     if (previous.TryGetValue(vector.Hash, out embedding))
@@ -287,7 +287,7 @@ namespace SimpleLLMChatCLI.RAG
                 if (DocumentScanFilter.LooksBinary(bytes, DocumentScanFilter.BinarySampleBytes))
                     return false;
                 content = DecodeText(bytes);
-                hash = DocumentIndex.HashMd5Hex(content, lowercase: false);
+                hash = RagIndexPaths.HashMd5Hex(content, lowercase: false);
                 return true;
             }
             catch

@@ -1,23 +1,25 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Text.RegularExpressions;
 
 /// <summary>
 /// Shared configuration handler for both CLI and GUI projects.
 /// Wraps IniFileHandler with typed getters for common settings.
-/// With a mode loaded (<see cref="LoadMode"/>), a typed Get reads the file its setting
-/// lives in (see <see cref="SettingScope"/>), and a lookup by key name, used for the
-/// dynamic tool keys, reads the mode's mode.ini. With no mode loaded, every lookup reads
-/// the one file, as a single-file config always has.
+/// A config is always LLMSettings.ini plus one mode's mode.ini: a typed Get reads the file
+/// its setting lives in (see <see cref="SettingScope"/>), and a lookup by key name, used
+/// for the dynamic tool keys, reads the mode's.
 /// </summary>
 public class ConfigHandler
 {
     private Dictionary<string, string> globalMap;
     private Dictionary<string, string> modeMap;
+    private string modeDirectory;
 
-    public ConfigHandler(string filename)
+    /// <summary>The folder for this config's own data (knowledge, skills, memory): the mode's folder.</summary>
+    public string DataDirectory
     {
-        LoadConfig(filename);
+        get { return modeDirectory; }
     }
 
     public ConfigHandler(string filename, string modeFilename)
@@ -32,10 +34,13 @@ public class ConfigHandler
         globalMap = IniFileHandler.LoadIni(filename);
     }
 
-    /// <summary>Loads a mode's mode.ini, or with null goes back to reading only LLMSettings.ini.</summary>
+    /// <summary>Loads a mode's mode.ini in place of the current one; LLMSettings.ini is kept.</summary>
     public void LoadMode(string modeFilename)
     {
-        modeMap = modeFilename != null ? IniFileHandler.LoadIni(modeFilename) : null;
+        if (modeFilename == null)
+            throw new ArgumentNullException("modeFilename");
+        modeMap = IniFileHandler.LoadIni(modeFilename);
+        modeDirectory = Path.GetDirectoryName(Path.GetFullPath(modeFilename));
     }
 
     // Typed access to the core settings declared in AppSettings.
@@ -47,20 +52,15 @@ public class ConfigHandler
 
     // Access by key name, for the dynamic per-mode keys (tool options, tooltimeout.<tool>).
     // Read declared settings with Get, which knows their scope.
-    public string GetConfigValue(string key, string defaultValue = "") { return Value(MapFor(key), key, defaultValue); }
-    public int GetConfigInt(string key, int defaultValue) { return Int(MapFor(key), key, defaultValue); }
-    public bool GetConfigBool(string key, bool defaultValue = false) { return Bool(MapFor(key), key, defaultValue); }
-    public List<string> GetConfigList(string key) { return List(MapFor(key), key); }
-    public ChatBlockDisplayMode GetChatBlockDisplayMode(string key, ChatBlockDisplayMode defaultValue) { return DisplayMode(MapFor(key), key, defaultValue); }
+    public string GetConfigValue(string key, string defaultValue = "") { return Value(modeMap, key, defaultValue); }
+    public int GetConfigInt(string key, int defaultValue) { return Int(modeMap, key, defaultValue); }
+    public bool GetConfigBool(string key, bool defaultValue = false) { return Bool(modeMap, key, defaultValue); }
+    public List<string> GetConfigList(string key) { return List(modeMap, key); }
+    public ChatBlockDisplayMode GetChatBlockDisplayMode(string key, ChatBlockDisplayMode defaultValue) { return DisplayMode(modeMap, key, defaultValue); }
 
     private Dictionary<string, string> MapFor(Setting setting)
     {
-        return modeMap != null && setting.Scope == SettingScope.Mode ? modeMap : globalMap;
-    }
-
-    private Dictionary<string, string> MapFor(string key)
-    {
-        return modeMap ?? globalMap;
+        return setting.Scope == SettingScope.Mode ? modeMap : globalMap;
     }
 
     private static string Value(Dictionary<string, string> map, string key, string defaultValue)
@@ -125,9 +125,6 @@ public class ConfigHandler
     /// </summary>
     public Dictionary<string, string> GetAllValues()
     {
-        if (modeMap == null)
-            return new Dictionary<string, string>(globalMap, StringComparer.OrdinalIgnoreCase);
-
         // The mode's keys, then each global setting from LLMSettings.ini over them.
         var all = new Dictionary<string, string>(modeMap, StringComparer.OrdinalIgnoreCase);
         foreach (Setting setting in AppSettings.All)

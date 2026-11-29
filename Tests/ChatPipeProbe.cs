@@ -202,6 +202,29 @@ public sealed class ChatPipeProbe : IDisposable
         return false;
     }
 
+    /// <summary>Waits until the latest mode line names <paramref name="mode"/>.</summary>
+    public bool WaitForMode(string mode, int timeoutMs)
+    {
+        DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (DateTime.UtcNow < deadline)
+        {
+            string last = null;
+            lock (_gate)
+            {
+                foreach (string line in _lines)
+                {
+                    string named;
+                    if (ChatPipe.TryParseModeLine(line, out named))
+                        last = named;
+                }
+            }
+            if (string.Equals(last, mode, StringComparison.Ordinal))
+                return true;
+            Thread.Sleep(25);
+        }
+        return false;
+    }
+
     public bool WaitForReady(int timeoutMs)
     {
         return WaitFor(line => ChatPipe.TryParseReadyLine(line), timeoutMs);

@@ -190,7 +190,7 @@ namespace SimpleLLMChatCLI.Tests
                     File.WriteAllText(path,
                         "[System]\r\napikey=k\r\nllmserver=http://127.0.0.1\r\nmodel=m\r\n",
                         Encoding.UTF8);
-                    ConfigHandler cfg = new ConfigHandler(path);
+                    ConfigHandler cfg = new ConfigHandler(path, path);
                     TestAssert.Equal("k", cfg.GetConfigValue("apikey"), "apikey");
                     TestAssert.Equal("m", cfg.GetConfigValue("model"), "model");
                 }
@@ -749,16 +749,15 @@ namespace SimpleLLMChatCLI.Tests
                     server.EnqueueContent("rag-reply-ok");
                     WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
                     // Later keys win: turn RAG on, embeddings on the same fake server.
-                    File.AppendAllText(
-                        Path.Combine(ws.Path, "LLMSettings.ini"),
-                        "ragenabled=1\r\nembeddingsmodel=test-embed\r\n");
+                    AppendCliIni(ws.Path, "ragenabled=1\r\nembeddingsmodel=test-embed\r\n");
 
                     // One 30-line file is a single chunk under the default 60-line chunk size.
                     StringBuilder notes = new StringBuilder();
                     for (int i = 1; i <= 30; i++)
                         notes.Append("RAGLINE-" + i.ToString("00", CultureInfo.InvariantCulture) + "\r\n");
-                    Directory.CreateDirectory(Path.Combine(ws.Path, "knowledge"));
-                    File.WriteAllText(Path.Combine(ws.Path, "knowledge", "notes.txt"), notes.ToString(), Encoding.UTF8);
+                    string knowledge = Path.Combine(ws.Path, "modes", "Default", "knowledge");
+                    Directory.CreateDirectory(knowledge);
+                    File.WriteAllText(Path.Combine(knowledge, "notes.txt"), notes.ToString(), Encoding.UTF8);
 
                     using (CliProcess cli = new CliProcess(
                         Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
@@ -1459,10 +1458,11 @@ namespace SimpleLLMChatCLI.Tests
                     WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
                     // Both sources on (appended: later keys win over the ini's ragenabled=0);
                     // only the chat recall line hidden.
-                    File.AppendAllText(Path.Combine(ws.Path, "LLMSettings.ini"),
+                    AppendCliIni(ws.Path,
                         "ragenabled=1\r\nragchathistory=1\r\nembeddingsmodel=test-embed\r\nshowchatstatus=0\r\n");
-                    Directory.CreateDirectory(Path.Combine(ws.Path, "knowledge"));
-                    File.WriteAllText(Path.Combine(ws.Path, "knowledge", "notes.txt"), "DOC-LINE\r\n", Encoding.UTF8);
+                    string knowledge = Path.Combine(ws.Path, "modes", "Default", "knowledge");
+                    Directory.CreateDirectory(knowledge);
+                    File.WriteAllText(Path.Combine(knowledge, "notes.txt"), "DOC-LINE\r\n", Encoding.UTF8);
                     string project = UseProjectWorkspace(ws.Path, "project");
                     string chats = Path.Combine(ws.Path, "chats", ChatWorkspace.FolderName(project));
                     Directory.CreateDirectory(chats);
@@ -1737,7 +1737,7 @@ namespace SimpleLLMChatCLI.Tests
                     string path = ws.Combine("LLMSettings.ini");
 
                     File.WriteAllText(path, "[Tools]\r\nautoapprovaltools=read_file\r\ntoolsrequiringapproval=run_shell_command\r\n");
-                    TurnSettings perTool = TurnSettings.FromConfig(new ConfigHandler(path), false);
+                    TurnSettings perTool = TurnSettings.FromConfig(new ConfigHandler(path, path), false);
                     TestAssert.True(perTool.AutoApprovalSet.Contains("READ_FILE"), "listed tool is auto");
                     TestAssert.True(!perTool.AutoApprovalSet.Contains("run_shell_command"), "unlisted tool is not auto");
                 }
@@ -2068,9 +2068,7 @@ namespace SimpleLLMChatCLI.Tests
                             "call_pipe_approve",
                             "{\"command\":\"echo PIPE_APPROVE_OK\"}");
                         server.EnqueueContent("pipe-approve-final");
-                        File.AppendAllText(
-                            Path.Combine(ws.Path, "LLMSettings.ini"),
-                            "\r\ntoolsrequiringapproval=run_shell_command\r\n");
+                        AppendCliIni(ws.Path, "\r\ntoolsrequiringapproval=run_shell_command\r\n");
                         cli.WriteLine("/reload");
                         cli.WriteLine("again please");
                         string tool, args;
@@ -2167,6 +2165,7 @@ namespace SimpleLLMChatCLI.Tests
 
             // More black-box tests against the packaged CLI.
             CliHttpTests.Run();
+            ModeTests.RunCli();
         }
 
         internal static TempWorkspace PackageCliWorkspace()
@@ -2256,8 +2255,7 @@ namespace SimpleLLMChatCLI.Tests
             string confidenceLine = showJevConfidence.HasValue
                 ? "showjevconfidence=" + (showJevConfidence.Value ? "1" : "0") + "\r\n"
                 : "";
-            string path = Path.Combine(dir, "LLMSettings.ini");
-            File.WriteAllText(path,
+            WriteBothInis(dir,
                 "[System]\r\n" +
                 "apikey=test-key\r\n" +
                 "llmserver=" + llmServer + "\r\n" +
@@ -2276,8 +2274,26 @@ namespace SimpleLLMChatCLI.Tests
                 "assistantname=LLM\r\n" +
                 "markdownparsing=0\r\n" +
                 "[RAG]\r\n" +
-                "ragenabled=0\r\n",
-                Encoding.UTF8);
+                "ragenabled=0\r\n");
+        }
+
+        /// <summary>
+        /// Writes the same settings to LLMSettings.ini and Default's mode.ini: each lookup
+        /// reads the file its setting lives in, so the test needn't split them.
+        /// </summary>
+        internal static void WriteBothInis(string dir, string text)
+        {
+            File.WriteAllText(Path.Combine(dir, "LLMSettings.ini"), text, Encoding.UTF8);
+            string mode = Path.Combine(dir, "modes", "Default");
+            Directory.CreateDirectory(mode);
+            File.WriteAllText(Path.Combine(mode, "mode.ini"), text, Encoding.UTF8);
+        }
+
+        /// <summary>Appends to both files <see cref="WriteBothInis"/> wrote: later keys win.</summary>
+        internal static void AppendCliIni(string dir, string text)
+        {
+            File.AppendAllText(Path.Combine(dir, "LLMSettings.ini"), text);
+            File.AppendAllText(Path.Combine(dir, "modes", "Default", "mode.ini"), text);
         }
 
         internal static bool WaitStderrContains(CliProcess cli, string needle, int timeoutMs)
@@ -2340,7 +2356,7 @@ namespace SimpleLLMChatCLI.Tests
                 conversation.Add(new LLMClient.ChatMessage("tool", ToolRegistry.FormatCommandResult(t[1], t[3], 0)) { ToolCallId = t[2] });
                 conversation.Add(new LLMClient.ChatMessage("assistant", t[4]));
             }
-            ChatTranscript.Save(path, "tool chat", workingDirectory, conversation);
+            ChatTranscript.Save(path, "tool chat", workingDirectory, null, conversation);
         }
 
         /// <summary>
@@ -2370,11 +2386,11 @@ namespace SimpleLLMChatCLI.Tests
             return path;
         }
 
-        /// <summary>Adds a key=value line to the [System] section of the workspace's LLMSettings.ini.</summary>
+        /// <summary>Adds a key=value line to the [System] section of both files <see cref="WriteBothInis"/> wrote.</summary>
         internal static void SetSystemIniValue(string dir, string line)
         {
-            string path = Path.Combine(dir, "LLMSettings.ini");
-            File.WriteAllText(path, File.ReadAllText(path).Replace("[System]\r\n", "[System]\r\n" + line + "\r\n"));
+            foreach (string path in new[] { Path.Combine(dir, "LLMSettings.ini"), Path.Combine(dir, "modes", "Default", "mode.ini") })
+                File.WriteAllText(path, File.ReadAllText(path).Replace("[System]\r\n", "[System]\r\n" + line + "\r\n"));
         }
 
         // Retries the parse: the CLI may still be writing the file.

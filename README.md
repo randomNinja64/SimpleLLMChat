@@ -23,10 +23,10 @@ SimpleLLMChat is a lightweight C# CLI and GUI application that makes LLMs access
 - **GUI/CLI Modes** - The software can be used either via its REPL CLI or a GUI wrapper.
 - **Image Support** - Images can be passed to supported models via both the CLI and GUI.
 - **Markdown Rendering** - The GUI can render Markdown formatting for easier reading.
+- **Multiple Agents/Profiles** - Multiple agents/profiles can be created, each with their own system prompt, tool settings, and data folders. For more information, see [Modes](#modes).
 - **OpenAI-Compatible Endpoint Support** - In addition to OpenAI, any service/server offering the OpenAI v1 chat endpoint can be used, including [llama.cpp](https://github.com/ggerganov/llama.cpp) and [LM Studio](https://lmstudio.ai/).
 - **Retrieval Augmented Generation (RAG)** - Retrieve information from documents via a local knowledge folder (see [RAG](#rag)).
 - **Script-Friendly** - Output without tool calls, tool outputs, and reasoning can be piped out of the CLI using the `-o` or `--output-only` flag. **Note**: Tool calls requiring manual approval will automatically be denied.
-- **Streaming Responses** - Responses are streamed from the LLM server in real-time.
 - **Tools** - A modular, extensible tool system is available. For information about the included tools, see [Tools](#tools).
 
 ## Requirements
@@ -72,10 +72,16 @@ run-tests.bat
 
 On first use, if `LLMSettings.ini` does not exist, the GUI setup wizard creates it. Settings can be changed later via Options or by editing the INI manually in the user data folder.
 
-The options available within the INI file are as follows:
+### Modes
+
+SimpleLLMChat can be set up with multiple independent agent modes. Modes are stored as subfolders of `<user data folder>\modes\`; a mode's name is the same as the subfolder's name. Each mode has a `mode.ini` file and its own data folders (knowledge, skills, and memory (as applicable)). One mode is created upon first launch, Default. This mode cannot be deleted and stores the default settings used either for chat or for creating other modes.
+
+Below is a reference of the available INI keys within the application's setting files. Settings marked *(mode)* are referenced from an individual mode's `mode.ini` file. Other settings are read from `LLMSettings.ini`. Additionally, all tool-specific configuration options are read from a mode's `mode.ini`.
+
+The options available within the INI files are as follows:
 
 **Appearance**
-- `assistantname`: Display name for assistant responses (default `LLM`)
+- `assistantname` *(mode)*: Display name for assistant responses (default `LLM`)
 - `codeblockfontfamily`: Font used for rendering code blocks in the GUI
 - `customfontfamily`: Font used for all non-code block text in the GUI
 - `fontsize`: Font size for chat and input text
@@ -88,38 +94,38 @@ The options available within the INI file are as follows:
 - `tooloutputdisplay`: Tool result appearance (`shown`, `collapsed`, or `hidden`; default `shown`). Hidden shows `[tool output]` with the exit code only.
 
 **RAG**
-- `ragchathistory`: Enables retrieving context from previous chat sessions within the current directory (`1` or `0`, default off).
-- `ragenabled`: Enables RAG (`1` or `0`, default off)
-- `ragallowedextensions`: Comma-separated file extensions to index (blank = built-in defaults, provided below)
+- `ragchathistory` *(mode)*: Enables retrieving context from previous chat sessions within the current directory (`1` or `0`, default off).
+- `ragenabled` *(mode)*: Enables RAG (`1` or `0`, default off)
+- `ragallowedextensions` *(mode)*: Comma-separated file extensions to index (blank = built-in defaults, provided below)
   - Allowed formats: `.md`, `.markdown`, `.txt`, `.rst`, `.csv`, `.json`, `.xml`, `.yaml`, `.yml`, `.toml`, `.ini`, `.html`, `.htm`, `.css`, `.cs`, `.py`, `.js`, `.ts`, `.tsx`, `.jsx`, `.java`, `.go`, `.rs`, `.c`, `.h`, `.cpp`, `.hpp`, `.rb`, `.php`, `.sql`, `.sh`, `.ps1`, `.bat`
 - `indexchunkoverlap`: Chunk overlap in lines (default `10`)
 - `indexchunklines`: Chunk size in lines (default `60`)
 - `embeddingsapikey`: Embeddings API key (`apikey` if blank)
 - `embeddingsendpoint`: Embeddings API base URL (`llmserver` if blank)
 - `embeddingsmodel`: Embeddings model name (required)
-- `ragknowledgepath`: Knowledge folder path (`<user data folder>\knowledge` by default)
+- `ragknowledgepath` *(mode)*: Knowledge folder path (`<mode folder>\knowledge` by default)
 - `ragmaxsnippetlength`: Max characters per chunk for embedding/injection (default `2000`)
-- `ragmaxresults`: Number of chunks to retrieve per search. Applies per category (`ragmaxresults` document chunks and `ragmaxresults` previous chat chunks, if enabled) (default `5`)
-- `ragretrievemode`: When to retrieve information from knowledge (`everyturn` or `newchat`) (default: `newchat`)
+- `ragmaxresults` *(mode)*: Number of chunks to retrieve per search. Applies per category (`ragmaxresults` document chunks and `ragmaxresults` previous chat chunks, if enabled) (default `5`)
+- `ragretrievemode` *(mode)*: When to retrieve information from knowledge (`everyturn` or `newchat`) (default: `newchat`)
 
 **System**
 - `apikey`: API key (if required by model provider)
 - `chathistorylimit`: Number of previous chat sessions to keep (per working directory); oldest chats deleted first; stored in `<user data folder>\chats` by default.
-- `contextWindowSize`: If known, can be set here to enable automatic context summarization when context fills (default `0`; off)
+- `contextWindowSize` *(mode)*: If known, can be set here to enable automatic context summarization when context fills (default `0`; off)
 - `chattitlesbymodel`: If enabled, titles are generated by your LLM. Otherwise, titles are generated by your first message. (`1` or `0`, default on)
 - `llmserver`: Base URL of the OpenAI-compatible endpoint (e.g `http://127.0.0.1:8080/v1`)
-- `model`: Model name to use for text generation (if supported by the endpoint)
-- `sysprompt`: System prompt for the LLM
+- `model` *(mode)*: Model name to use for text generation (if supported by the endpoint)
+- `sysprompt` *(mode)*: System prompt for the LLM
 
 **Tools**
-- `autoapprovaltools`: Comma-separated list of tools that request approval from a Jev-compatible endpoint before running
+- `autoapprovaltools` *(mode)*: Comma-separated list of tools that request approval from a Jev-compatible endpoint before running
 - `jevapikey`: API key if required for your Jev-compatible server
 - `jevbaseurl`: Full URL for a Jev-compatible server (e.g. `http://127.0.0.1:8080/v1/systemone` if you're using llama.cpp)
 - `jevmodel`: Model to use (if supported by your endpoint)
-- `maxconsecutivefailedtoolcalls`: Maximum number of tool calls that can fail in a row before a session is halted (default `10`; `0` = off)
-- `tools`: Comma-separated list of tools the AI is allowed to use
-- `toolsrequiringapproval`: Comma-separated list of tools that require manual approval for the AI to use.
-- `tooltimeout.<toolname>`: Timeout for that tool call, in seconds; `0` means no timeout.
+- `maxconsecutivefailedtoolcalls` *(mode)*: Maximum number of tool calls that can fail in a row before a session is halted (default `10`; `0` = off)
+- `tools` *(mode)*: Comma-separated list of tools the AI is allowed to use
+- `toolsrequiringapproval` *(mode)*: Comma-separated list of tools that require manual approval for the AI to use.
+- `tooltimeout.<toolname>` *(mode)*: Timeout for that tool call, in seconds; `0` means no timeout.
 
 Tool-specific configuration options for the included tools are available in the [Tools](#tools) section.
 
@@ -146,7 +152,8 @@ Interactive mode provides the following commands:
 - `/exit`: Exits the application
 - `/image`: Sends an image to the model alongside the next message, used as `/image "path" prompt`
 - `/import <path>`: Loads a chat, copying it into your current working directory.
-- `/load <path>`: Loads a chat, changing your working directory to its working directory.
+- `/load <path>`: Loads a chat, changes your working directory to its working directory, and sets the mode to its mode.
+- `/mode [name]`: Switches to the named mode (see [Modes](#modes)); `/mode` alone switches to `Default`.
 - `/reasoning`: Sets reasoning effort for supported models (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`); `/reasoning` alone uses the API default
 - `/reload`: Reloads configuration in place (doesn't clear chat)
 - `/save <path>`: Saves the chat as JSON
@@ -161,6 +168,7 @@ To pass in an image alongside a prompt, use `SimpleLLMChatCLI.exe --image <path>
 CLI mode provides the following additional flags:
 - `--no-banners`: Suppresses instructional prompts
 - `-o`, `--output-only`: Outputs only the model's response text (no thinking, tool-call, or tool-output UI). Tools that do not require approval still run silently. If the model calls a tool that requires approval, the session ends with `Error: Model called <tool> which requires approval`.
+- `--mode <name>`: Sets the mode used to start the session (default `Default`)
 - `--reasoning-effort`: Sets initial reasoning effort for supported models (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`)
 
 To manually set the user data folder for both GUI and CLI modes, run the appropriate executable with `--data-dir "<path>"`.

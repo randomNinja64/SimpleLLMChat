@@ -404,7 +404,7 @@ namespace SimpleLLMChatGUI.Tests
         static void RequireApprovalForShell(TempWorkspace ws)
         {
             File.AppendAllText(
-                Path.Combine(ws.Path, "LLMSettings.ini"),
+                DefaultModeIni(ws.Path),
                 "\r\ntools=run_shell_command\r\ntoolsrequiringapproval=run_shell_command\r\n");
         }
 
@@ -418,6 +418,15 @@ namespace SimpleLLMChatGUI.Tests
                 "test-model",
                 "You are a test assistant.",
                 8192);
+            // The CLI reads model, prompt and tools from the mode; until the GUI writes
+            // modes itself, Default gets a copy (each lookup reads its own file).
+            Directory.CreateDirectory(Path.GetDirectoryName(DefaultModeIni(dir)));
+            File.Copy(path, DefaultModeIni(dir), true);
+        }
+
+        static string DefaultModeIni(string dir)
+        {
+            return Path.Combine(dir, "modes", "Default", "mode.ini");
         }
     }
 }

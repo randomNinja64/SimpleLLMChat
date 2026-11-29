@@ -9,7 +9,7 @@ using Newtonsoft.Json.Linq;
 namespace SimpleLLMChatCLI
 {
     /// <summary>
-    /// The saved-chat file format: { "title": ..., "workingDirectory": ..., "messages": [...] }. The
+    /// The saved-chat file format: { "title": ..., "workingDirectory": ..., "mode": ..., "messages": [...] }. The
     /// messages record the conversation exactly as it is sent to the model
     /// (roles, tool calls, tool results, images), so a later loader can rebuild
     /// the ChatMessage list and continue the session.
@@ -18,7 +18,7 @@ namespace SimpleLLMChatCLI
     {
         private const int TitleMaxLength = 60;
 
-        public static void Save(string path, string title, string workingDirectory, List<LLMClient.ChatMessage> conversation)
+        public static void Save(string path, string title, string workingDirectory, string mode, List<LLMClient.ChatMessage> conversation)
         {
             JArray messages = new JArray();
             foreach (LLMClient.ChatMessage message in conversation)
@@ -30,16 +30,20 @@ namespace SimpleLLMChatCLI
                 root["title"] = title;
             if (!string.IsNullOrEmpty(workingDirectory))
                 root["workingDirectory"] = workingDirectory;
+            if (!string.IsNullOrEmpty(mode))
+                root["mode"] = mode;
             root["messages"] = messages;
 
             AtomicFile.WriteAllBytes(path, new UTF8Encoding(false).GetBytes(root.ToString(Formatting.Indented) + "\n"));
         }
 
-        public static List<LLMClient.ChatMessage> Load(string path, out string title, out string workingDirectory)
+        /// <summary>Reads a saved chat. <paramref name="mode"/> is null when the file names none.</summary>
+        public static List<LLMClient.ChatMessage> Load(string path, out string title, out string workingDirectory, out string mode)
         {
             JObject root = JObject.Parse(File.ReadAllText(path, Encoding.UTF8));
             title = (string)root["title"];
             workingDirectory = (string)root["workingDirectory"];
+            mode = (string)root["mode"];
             JArray messages = root["messages"] as JArray ?? new JArray();
 
             List<LLMClient.ChatMessage> conversation = new List<LLMClient.ChatMessage>();

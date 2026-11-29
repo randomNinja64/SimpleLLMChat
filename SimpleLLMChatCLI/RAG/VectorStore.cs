@@ -159,7 +159,11 @@ namespace SimpleLLMChatCLI.RAG
             return sum;
         }
 
-        public void Save(string path)
+        /// <summary>
+        /// Writes the store; <paramref name="storedFile"/>, when given, maps each chunk's
+        /// file to what is written (DocumentIndex stores paths relative to its folder).
+        /// </summary>
+        public void Save(string path, Func<string, string> storedFile = null)
         {
             string dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
@@ -174,7 +178,8 @@ namespace SimpleLLMChatCLI.RAG
 
                 foreach (ChunkVector v in _vectors)
                 {
-                    writer.Write(v.File ?? string.Empty);
+                    string file = v.File ?? string.Empty;
+                    writer.Write(storedFile != null ? storedFile(file) : file);
                     writer.Write(v.StartLine);
                     writer.Write(v.EndLine);
                     writer.Write(v.Hash ?? string.Empty);
@@ -187,7 +192,11 @@ namespace SimpleLLMChatCLI.RAG
             });
         }
 
-        public static VectorStore Load(string path)
+        /// <summary>
+        /// Reads a store; <paramref name="loadedFile"/>, when given, maps each stored file
+        /// back to the path the chunks carry in memory.
+        /// </summary>
+        public static VectorStore Load(string path, Func<string, string> loadedFile = null)
         {
             VectorStore store = new VectorStore();
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
@@ -206,6 +215,8 @@ namespace SimpleLLMChatCLI.RAG
                     {
                         ChunkVector v = new ChunkVector();
                         v.File = reader.ReadString();
+                        if (loadedFile != null)
+                            v.File = loadedFile(v.File);
                         v.StartLine = reader.ReadInt32();
                         v.EndLine = reader.ReadInt32();
                         v.Hash = reader.ReadString();

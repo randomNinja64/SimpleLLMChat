@@ -1,6 +1,9 @@
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Text;
 
 /// <summary>
 /// Modes (agents) live in modes\&lt;name&gt;\ under the data folder (see AppPaths). Each
@@ -123,8 +126,9 @@ public static class ModeRegistry
     }
 
     /// <summary>
-    /// Renames a mode's folder, data and all. A change of case alone goes through a
-    /// temporary name, since Directory.Move refuses paths that differ only in case.
+    /// Renames a mode's folder, data and all, and points the saved chats that used it at
+    /// the new name. A change of case alone goes through a temporary name, since
+    /// Directory.Move refuses paths that differ only in case.
     /// </summary>
     public static void Rename(string oldName, string newName)
     {
@@ -137,15 +141,33 @@ public static class ModeRegistry
         if (string.Equals(current, newName, StringComparison.Ordinal))
             return;
 
-        string from = DirectoryFor(current);
-        string to = DirectoryFor(newName);
-        if (!string.Equals(current, newName, StringComparison.OrdinalIgnoreCase))
+        MoveFolder(DirectoryFor(current), DirectoryFor(newName),
+            string.Equals(current, newName, StringComparison.OrdinalIgnoreCase));
+        MoveKnowledgeIndex(current, newName);
+        RenameInChats(current, newName);
+    }
+
+    /// <summary>Deletes a mode, everything in its folder, and its knowledge index.</summary>
+    public static void Delete(string name)
+    {
+        string current = Resolve(name);
+        if (current == null)
+            throw new ArgumentException("There is no mode named \"" + name + "\".");
+        if (IsDefault(current))
+            throw new InvalidOperationException("Default can't be deleted.");
+        Directory.Delete(DirectoryFor(current), true);
+        RemoveKnowledgeIndex(current);
+    }
+
+    private static void MoveFolder(string from, string to, bool caseOnly)
+    {
+        if (!caseOnly)
         {
             Directory.Move(from, to);
             return;
         }
 
-        string temp = DirectoryFor(current + ".renaming-" + Guid.NewGuid().ToString("N"));
+        string temp = from + ".renaming-" + Guid.NewGuid().ToString("N");
         Directory.Move(from, temp);
         try
         {
@@ -158,15 +180,81 @@ public static class ModeRegistry
         }
     }
 
-    /// <summary>Deletes a mode and everything in its folder.</summary>
-    public static void Delete(string name)
+    /// <summary>The index of the mode's own knowledge folder (the default, knowledge\ in its folder).</summary>
+    private static string KnowledgeIndexFor(string name)
     {
-        string current = Resolve(name);
-        if (current == null)
-            throw new ArgumentException("There is no mode named \"" + name + "\".");
-        if (IsDefault(current))
-            throw new InvalidOperationException("Default can't be deleted.");
-        Directory.Delete(DirectoryFor(current), true);
+        return RagIndexPaths.DirectoryFor(Path.Combine(DirectoryFor(name), "knowledge"));
+    }
+
+    /// <summary>
+    /// Moves the knowledge index to where the renamed folder's index is looked for, so it
+    /// isn't rebuilt. If it can't be moved, it is removed: the next reconcile rebuilds it.
+    /// </summary>
+    private static void MoveKnowledgeIndex(string oldName, string newName)
+    {
+        string from = KnowledgeIndexFor(oldName);
+        string to = KnowledgeIndexFor(newName);
+        if (string.Equals(from, to, StringComparison.OrdinalIgnoreCase) || !Directory.Exists(from))
+            return;   // A change of case: the index name ignores case.
+        try
+        {
+            if (!Directory.Exists(to))
+            {
+                Directory.Move(from, to);
+                return;
+            }
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+        RemoveKnowledgeIndex(oldName);
+    }
+
+    /// <summary>Removes the mode's knowledge index; one left behind would only take up space.</summary>
+    private static void RemoveKnowledgeIndex(string name)
+    {
+        try
+        {
+            string index = KnowledgeIndexFor(name);
+            if (Directory.Exists(index))
+                Directory.Delete(index, true);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    /// <summary>
+    /// Rewrites the "mode" of every saved chat under the chats folder that used
+    /// <paramref name="oldName"/>. Each file keeps its modified time, which orders the
+    /// history list and decides which chats are pruned first. A chat that can't be read
+    /// or written keeps the old name, and opens in Default.
+    /// </summary>
+    private static void RenameInChats(string oldName, string newName)
+    {
+        if (!Directory.Exists(ChatWorkspace.ChatsRoot))
+            return;
+
+        foreach (string path in Directory.GetFiles(ChatWorkspace.ChatsRoot, "*.json", SearchOption.AllDirectories))
+        {
+            try
+            {
+                string text = File.ReadAllText(path, Encoding.UTF8);
+                if (text.IndexOf(oldName, StringComparison.OrdinalIgnoreCase) < 0)
+                    continue;   // Skips parsing nearly every chat.
+
+                JObject root = JObject.Parse(text);
+                string mode = (root["mode"] as JValue)?.Value as string;
+                if (!string.Equals(mode, oldName, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                root["mode"] = newName;
+                DateTime modified = File.GetLastWriteTimeUtc(path);
+                File.WriteAllText(path, root.ToString(Formatting.Indented) + "\n", new UTF8Encoding(false));
+                File.SetLastWriteTimeUtc(path, modified);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (JsonException) { }
+        }
     }
 
     /// <summary>A new mode.ini: every mode setting at its default, by section.</summary>

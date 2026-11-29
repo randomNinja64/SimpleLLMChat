@@ -37,7 +37,7 @@ namespace SimpleLLMChatCLI.Tests
                 "apikey=k\r\n" +
                 extraLines,
                 Encoding.UTF8);
-            return new ConfigHandler(path);
+            return new ConfigHandler(path, path);
         }
 
         public string WriteFile(string relativePath, string content)
@@ -95,7 +95,7 @@ namespace SimpleLLMChatCLI.Tests
                 string indexDir = OnDisk().IndexDir;
                 if (Directory.Exists(indexDir))
                     Directory.Delete(indexDir, true);
-                string root = DocumentIndex.GetIndexRootDir();
+                string root = RagIndexPaths.Root;
                 if (Directory.Exists(root) && Directory.GetFileSystemEntries(root).Length == 0)
                     Directory.Delete(root);
             }
@@ -135,7 +135,7 @@ namespace SimpleLLMChatCLI.Tests
                 conversation.Add(new SimpleLLMChatCLI.LLMClient.ChatMessage("user", followUp));
                 conversation.Add(new SimpleLLMChatCLI.LLMClient.ChatMessage("assistant", followUpAnswer));
             }
-            SimpleLLMChatCLI.ChatTranscript.Save(path, title, workingDirectory, conversation);
+            SimpleLLMChatCLI.ChatTranscript.Save(path, title, workingDirectory, null, conversation);
         }
 
         public static void Run()
@@ -247,7 +247,7 @@ namespace SimpleLLMChatCLI.Tests
                 {
                     string ini = ws.Combine("scan.ini");
                     File.WriteAllText(ini, "ragallowedextensions=md, .TXT,,\r\n");
-                    HashSet<string> configured = DocumentScanFilter.GetAllowedExtensions(new ConfigHandler(ini));
+                    HashSet<string> configured = DocumentScanFilter.GetAllowedExtensions(new ConfigHandler(ini, ini));
                     TestAssert.Equal(2, configured.Count, "configured count");
                     TestAssert.True(configured.Contains(".md") && configured.Contains(".txt"), "normalized");
 
@@ -306,7 +306,7 @@ namespace SimpleLLMChatCLI.Tests
                     TestAssert.Contains(EmbedFailure(client), "Embeddings request failed", "http failure");
 
                     TestAssert.True(
-                        EmbeddingsClient.CreateFromConfig(new ConfigHandler(rag.Ws.Combine("missing.ini"))) == null,
+                        EmbeddingsClient.CreateFromConfig(new ConfigHandler(rag.Ws.Combine("missing.ini"), rag.Ws.Combine("missing.ini"))) == null,
                         "no endpoint or model means no client");
                 }
             });

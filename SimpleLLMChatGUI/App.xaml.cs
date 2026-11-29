@@ -68,7 +68,7 @@ namespace SimpleLLMChatGUI
         public static void LoadSettings()
         {
             NeedsOnboarding = !File.Exists(ConfigFilePath);
-            Config = new ConfigHandler(ConfigFilePath);
+            Config = new ConfigHandler(ConfigFilePath, ModeRegistry.IniPathFor(ModeRegistry.DefaultName));
         }
     }
 }

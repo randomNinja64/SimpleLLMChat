@@ -11,6 +11,9 @@ namespace SimpleLLMChatCLI
         public static ConfigHandler Config;
         public static ChatPipeServer Pipe;
 
+        /// <summary>The mode in use (see ModeRegistry): --mode, else Default; /mode and /load change it.</summary>
+        public static string Mode;
+
         // Commands that arrived on stdin while a tool approval was waiting for Y/N.
         // The main loop runs them once the turn ends.
         public static readonly Queue<string> DeferredInput = new Queue<string>();
@@ -47,8 +50,18 @@ namespace SimpleLLMChatCLI
                 return;
             }
 
-            // Load configuration
-            Config = new ConfigHandler(AppPaths.Combine("LLMSettings.ini"));
+            // Load configuration: LLMSettings.ini and the mode's mode.ini.
+            try
+            {
+                ModeRegistry.EnsureDefault();
+                args = TakeModeArg(args, out Mode);
+                Config = new ConfigHandler(AppPaths.Combine("LLMSettings.ini"), ModeRegistry.IniPathFor(Mode));
+            }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine("Error: " + ex.Message);
+                return;
+            }
 
             // Always-on chat pipe for GUI (and optional external monitors)
             Pipe = new ChatPipeServer();
@@ -67,6 +80,40 @@ namespace SimpleLLMChatCLI
                     Pipe = null;
                 }
             }
+        }
+
+        /// <summary>
+        /// Takes --mode &lt;name&gt; out of <paramref name="args"/> and returns the rest;
+        /// <paramref name="mode"/> is that mode's name as stored, or Default without the flag.
+        /// Throws ArgumentException when the name is missing or names no mode.
+        /// </summary>
+        private static string[] TakeModeArg(string[] args, out string mode)
+        {
+            mode = ModeRegistry.DefaultName;
+            List<string> rest = new List<string>();
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i] != "--mode")
+                {
+                    rest.Add(args[i]);
+                    continue;
+                }
+
+                if (i + 1 >= args.Length || string.IsNullOrWhiteSpace(args[i + 1]))
+                    throw new ArgumentException("--mode requires a mode name.");
+                string name = args[++i];
+                mode = ModeRegistry.Resolve(name);
+                if (mode == null)
+                    throw new ArgumentException("There is no mode named \"" + name.Trim() + "\".");
+            }
+            return rest.ToArray();
+        }
+
+        /// <summary>Reads settings from <paramref name="mode"/>'s mode.ini from now on.</summary>
+        public static void ApplyMode(string mode)
+        {
+            Mode = mode;
+            Config.LoadMode(ModeRegistry.IniPathFor(mode));
         }
 
         static void Run(string[] args)

@@ -1,8 +1,8 @@
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Security.Cryptography;
 using System.Text;
 
 namespace SimpleLLMChatCLI.RAG
@@ -29,7 +29,10 @@ namespace SimpleLLMChatCLI.RAG
     }
 
     /// <summary>
-    /// On-disk document index: manifest.json + vectors.bin under rag-index/{md5(path)}/.
+    /// On-disk document index: manifest.json + vectors.bin under rag-index/{md5(path)}/
+    /// (see RagIndexPaths). In memory, files are full paths; on disk they are stored
+    /// relative to the indexed folder, so moving the folder (a renamed mode, a moved data
+    /// folder) keeps the index. Full paths written by older versions still load.
     /// Holds a process-wide cache so retrieval does not re-read vectors.bin every turn.
     /// </summary>
     public class DocumentIndex
@@ -87,31 +90,12 @@ namespace SimpleLLMChatCLI.RAG
             lock (CurrentGate) { _current = null; }
         }
 
-        public static string GetIndexRootDir()
-        {
-            return AppPaths.Combine("rag-index");
-        }
-
-        public static string HashMd5Hex(string value, bool lowercase)
-        {
-            string input = value ?? string.Empty;
-            if (lowercase)
-                input = input.ToLowerInvariant();
-            using (MD5 md5 = MD5.Create())
-            {
-                byte[] hash = md5.ComputeHash(Encoding.UTF8.GetBytes(input));
-                StringBuilder sb = new StringBuilder(hash.Length * 2);
-                for (int i = 0; i < hash.Length; i++)
-                    sb.Append(hash[i].ToString("x2"));
-                return sb.ToString();
-            }
-        }
-
+        /// <summary>The configured knowledge folder, else knowledge\ in the mode's folder.</summary>
         public static string ResolveKnowledgePath(ConfigHandler config)
         {
             string path = config != null ? config.Get(AppSettings.RagKnowledgePath) : null;
             if (string.IsNullOrEmpty(path))
-                return AppPaths.Combine("knowledge");
+                return Path.Combine(config != null ? config.DataDirectory : AppPaths.DataRoot, "knowledge");
             try
             {
                 // Relative paths are taken from the app folder, not the working directory.
@@ -128,11 +112,10 @@ namespace SimpleLLMChatCLI.RAG
         {
             DocumentIndex index = new DocumentIndex();
             index.KnowledgePath = knowledgePath;
-            index.IndexDir = Path.Combine(GetIndexRootDir(), HashMd5Hex(knowledgePath, true));
+            index.IndexDir = RagIndexPaths.DirectoryFor(knowledgePath);
             index.Manifest = LoadManifest(index.ManifestPath) ?? new IndexManifest();
-            if (index.Manifest.Files == null)
-                index.Manifest.Files = new Dictionary<string, IndexFileEntry>(StringComparer.OrdinalIgnoreCase);
-            index.Vectors = VectorStore.Load(index.VectorsPath);
+            index.Manifest.Files = MapFiles(index.Manifest.Files, index.FromStored);
+            index.Vectors = VectorStore.Load(index.VectorsPath, index.FromStored);
             return index;
         }
 
@@ -146,9 +129,30 @@ namespace SimpleLLMChatCLI.RAG
             // Each file is swapped in whole, vectors first: if the manifest write then fails,
             // the old manifest only makes the next reconcile re-embed what changed, whereas
             // a new manifest over old vectors would mark files indexed that have no vectors.
-            Vectors.Save(VectorsPath);
-            string json = JsonConvert.SerializeObject(Manifest, Formatting.Indented);
-            AtomicFile.WriteAllBytes(ManifestPath, new UTF8Encoding(false).GetBytes(json));
+            Vectors.Save(VectorsPath, ToDisplayPath);
+            JObject json = JObject.FromObject(Manifest);
+            json["Files"] = JObject.FromObject(MapFiles(Manifest.Files, ToDisplayPath));
+            AtomicFile.WriteAllBytes(ManifestPath, new UTF8Encoding(false).GetBytes(json.ToString(Formatting.Indented)));
+        }
+
+        /// <summary>A stored file as a full path: relative ones are under the indexed folder.</summary>
+        private string FromStored(string file)
+        {
+            if (string.IsNullOrEmpty(file))
+                return file;
+            try { return DocumentScanFilter.NormalizePath(Path.Combine(KnowledgePath, file)); }
+            catch (ArgumentException) { return file; }
+        }
+
+        private static Dictionary<string, IndexFileEntry> MapFiles(Dictionary<string, IndexFileEntry> files, Func<string, string> map)
+        {
+            var mapped = new Dictionary<string, IndexFileEntry>(StringComparer.OrdinalIgnoreCase);
+            if (files != null)
+            {
+                foreach (var kvp in files)
+                    mapped[map(kvp.Key)] = kvp.Value;
+            }
+            return mapped;
         }
 
         public void Clear()
@@ -177,6 +181,7 @@ namespace SimpleLLMChatCLI.RAG
             Manifest.Files.Remove(key);
         }
 
+        /// <summary>The path relative to the indexed folder, or as given when it is outside it.</summary>
         public string ToDisplayPath(string absolutePath)
         {
             try

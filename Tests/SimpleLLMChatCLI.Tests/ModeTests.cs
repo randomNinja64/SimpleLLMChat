@@ -1,3 +1,5 @@
+using Newtonsoft.Json.Linq;
+using SimpleLLMChatCLI.RAG;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -113,11 +115,6 @@ namespace SimpleLLMChatCLI.Tests
                         "[System]\r\nllmserver=http://m\r\nmodel=mode-model\r\n[Tools]\r\ntools=b,c\r\njevmodel=wrong\r\nwebtool.key=k\r\n",
                         Encoding.UTF8);
 
-                    // No mode: one file, as before.
-                    ConfigHandler single = new ConfigHandler(global);
-                    TestAssert.Equal("global-model", single.Get(AppSettings.Model), "single-file model");
-                    TestAssert.Equal("a", string.Join(",", single.GetList(AppSettings.EnabledTools)), "single-file tools");
-
                     ConfigHandler cfg = new ConfigHandler(global, mode);
                     TestAssert.Equal("http://g", cfg.Get(AppSettings.LlmServer), "global setting from LLMSettings.ini");
                     TestAssert.Equal("jev", cfg.Get(AppSettings.JevModel), "Jev stays global");
@@ -132,10 +129,208 @@ namespace SimpleLLMChatCLI.Tests
                     TestAssert.Equal("jev", all["jevmodel"], "all: Jev global");
                     TestAssert.True(all.ContainsKey("webtool.key") && !all.ContainsKey("filetool.limit"), "all: dynamic keys from mode");
 
-                    cfg.LoadMode(null);
-                    TestAssert.Equal("global-model", cfg.Get(AppSettings.Model), "mode unloaded");
+                    TestAssert.True(Throws(() => cfg.LoadMode(null)), "a mode is required");
                 }
             });
+        }
+
+        /// <summary>The CLI with modes: settings, data folders, /mode, --mode, and saved chats.</summary>
+        public static void RunCli()
+        {
+            TestRunner.Run("Modes.data_directory_and_knowledge", () =>
+            {
+                InDataDir(ws =>
+                {
+                    ModeRegistry.Create("Research");
+                    ConfigHandler cfg = new ConfigHandler(AppPaths.Combine("LLMSettings.ini"), ModeRegistry.IniPathFor("Research"));
+                    TestAssert.Equal(ModeRegistry.DirectoryFor("Research"), cfg.DataDirectory, "mode folder");
+                    TestAssert.Equal(Path.Combine(ModeRegistry.DirectoryFor("Research"), "knowledge"),
+                        DocumentIndex.ResolveKnowledgePath(cfg), "knowledge in the mode folder");
+                });
+            });
+
+            TestRunner.Run("Modes.transcript_mode", () =>
+            {
+                InDataDir(ws =>
+                {
+                    string path = ws.Combine("chat.json");
+                    var conversation = new List<LLMClient.ChatMessage> { new LLMClient.ChatMessage("user", "hi") };
+                    ChatTranscript.Save(path, "t", ws.Path, "Research", conversation);
+                    string title, workspace, mode;
+                    ChatTranscript.Load(path, out title, out workspace, out mode);
+                    TestAssert.Equal("Research", mode, "mode saved");
+
+                    ChatTranscript.Save(path, "t", ws.Path, null, conversation);
+                    ChatTranscript.Load(path, out title, out workspace, out mode);
+                    TestAssert.True(mode == null, "no mode");
+                });
+            });
+
+            TestRunner.Run("Modes.rename_updates_chats_and_index", () =>
+            {
+                InDataDir(ws =>
+                {
+                    ModeRegistry.Create("Research");
+                    string chats = Path.Combine(ChatWorkspace.ChatsRoot, "project-1234");
+                    Directory.CreateDirectory(chats);
+                    var conversation = new List<LLMClient.ChatMessage> { new LLMClient.ChatMessage("user", "Research notes") };
+                    string mine = Path.Combine(chats, "mine.json");
+                    string other = Path.Combine(chats, "other.json");
+                    string none = Path.Combine(chats, "none.json");
+                    ChatTranscript.Save(mine, "Research chat", ws.Path, "research", conversation);
+                    ChatTranscript.Save(other, "Research elsewhere", ws.Path, "Other", conversation);
+                    ChatTranscript.Save(none, "Research", ws.Path, null, conversation);
+                    DateTime modified = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+                    File.SetLastWriteTimeUtc(mine, modified);
+
+                    string index = RagIndexPaths.DirectoryFor(Path.Combine(ModeRegistry.DirectoryFor("Research"), "knowledge"));
+                    Directory.CreateDirectory(index);
+                    File.WriteAllText(Path.Combine(index, "manifest.json"), "{}");
+
+                    ModeRegistry.Rename("Research", "Writer");
+                    TestAssert.Equal("Writer", ChatMode(mine), "chat renamed (matched ignoring case)");
+                    TestAssert.True(File.GetLastWriteTimeUtc(mine) == modified, "modified time kept");
+                    TestAssert.Equal("Other", ChatMode(other), "other mode's chat untouched");
+                    TestAssert.True(ChatMode(none) == null, "chat without a mode untouched");
+                    string writerIndex = RagIndexPaths.DirectoryFor(Path.Combine(ModeRegistry.DirectoryFor("Writer"), "knowledge"));
+                    TestAssert.True(!Directory.Exists(index), "old index name gone");
+                    TestAssert.True(File.Exists(Path.Combine(writerIndex, "manifest.json")), "index moved with the mode");
+
+                    ModeRegistry.Rename("Writer", "WRITER");
+                    TestAssert.True(File.Exists(Path.Combine(writerIndex, "manifest.json")), "case-only rename keeps the index");
+
+                    ModeRegistry.Delete("Writer");
+                    TestAssert.True(!Directory.Exists(writerIndex), "index removed on delete");
+                });
+            });
+
+            TestRunner.Run("Index.relative_paths", () =>
+            {
+                InDataDir(ws =>
+                {
+                    string before = ws.Combine("modes", "A", "knowledge");
+                    string after = ws.Combine("modes", "B", "knowledge");
+                    Directory.CreateDirectory(Path.Combine(before, "sub"));
+                    string file = Path.Combine(before, "sub", "notes.txt");
+                    File.WriteAllText(file, "hello");
+
+                    DocumentIndex index = DocumentIndex.LoadFor(before);
+                    index.Manifest.Files[file] = new IndexFileEntry { Hash = "h", Mtime = 1 };
+                    index.Vectors.Add(new ChunkVector { File = file, StartLine = 1, EndLine = 1, Hash = "c", Embedding = new[] { 1f, 0f } });
+                    index.Save();
+
+                    JObject stored = (JObject)JObject.Parse(File.ReadAllText(index.ManifestPath))["Files"];
+                    TestAssert.Equal("sub\\notes.txt", string.Join("|", new List<string>(PropertyNames(stored))), "relative key stored");
+
+                    // The folder and its index move together (as a mode rename does).
+                    Directory.Move(ws.Combine("modes", "A"), ws.Combine("modes", "B"));
+                    Directory.Move(index.IndexDir, RagIndexPaths.DirectoryFor(after));
+                    DocumentIndex moved = DocumentIndex.LoadFor(after);
+                    string movedFile = Path.Combine(after, "sub", "notes.txt");
+                    TestAssert.True(moved.Manifest.Files.ContainsKey(movedFile), "manifest key under the new folder");
+                    TestAssert.Equal(1, moved.GetFileVectors(movedFile).Count, "vectors under the new folder");
+
+                    // An older index with full paths still loads.
+                    string full = ws.Combine("elsewhere", "x.txt");
+                    File.WriteAllText(moved.ManifestPath,
+                        "{\"Files\":{\"" + full.Replace("\\", "\\\\") + "\":{\"Hash\":\"h\",\"Mtime\":1}}}");
+                    TestAssert.True(DocumentIndex.LoadFor(after).Manifest.Files.ContainsKey(full), "full path kept");
+                });
+            });
+
+            TestRunner.Run("cli.mode_flag", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Program.PackageCliWorkspace())
+                {
+                    server.StreamDelayMs = 0;
+                    server.EnqueueContent("research-reply");
+                    Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
+                    WriteResearchMode(ws.Path);
+                    string exe = Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
+
+                    ProcessResult r = CliProcess.Run(exe, "--no-banners --mode research hello", ws.Path, null, 30000);
+                    TestAssert.Contains(r.Stdout, "research-reply", "reply");
+                    JObject body = JObject.Parse(server.ChatBodies[0]);
+                    TestAssert.Equal("research-model", (string)body["model"], "mode's model");
+                    TestAssert.Contains((string)body["messages"][0]["content"], "You are the researcher.", "mode's prompt");
+                    TestAssert.True(File.Exists(Path.Combine(ws.Path, "modes", "Default", "mode.ini")), "Default kept");
+
+                    r = CliProcess.Run(exe, "--no-banners --mode Nope hello", ws.Path, null, 30000);
+                    TestAssert.Contains(r.Stderr, "There is no mode named \"Nope\"", "unknown mode");
+                    TestAssert.Equal(1, server.ChatBodies.Count, "nothing sent for an unknown mode");
+                }
+            });
+
+            TestRunner.Run("cli.mode_command_and_chats", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Program.PackageCliWorkspace())
+                {
+                    server.StreamDelayMs = 0;
+                    server.EnqueueContent("reply-one");
+                    server.EnqueueContent("reply-two");
+                    Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
+                    Program.AppendCliIni(ws.Path, "\r\nchattitlesbymodel=0\r\n");
+                    WriteResearchMode(ws.Path);
+
+                    using (CliProcess cli = new CliProcess(Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", ws.Path))
+                    using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
+                    {
+                        probe.Start();
+                        TestAssert.True(probe.WaitForReady(15000), "ready");
+
+                        cli.WriteLine("/mode research");
+                        TestAssert.True(probe.WaitForMode("Research", 10000), "switched (name as stored)");
+                        cli.WriteLine("first");
+                        TestAssert.True(Program.WaitStdoutContains(cli, "reply-one", 20000), "first reply");
+                        TestAssert.Contains(cli.Stdout, "RES:", "mode's assistant name");
+                        TestAssert.Equal("research-model", (string)JObject.Parse(server.ChatBodies[0])["model"], "mode's model");
+                        TestAssert.True(probe.WaitForSessions(1, 10000), "saved");
+                        string session = probe.Sessions()[0];
+                        TestAssert.Equal("Research", (string)Program.WaitForSavedChat(session)["mode"], "mode saved");
+
+                        cli.WriteLine("/mode bogus");
+                        TestAssert.True(Program.WaitStderrContains(cli, "There is no mode named \"bogus\"", 10000), "unknown mode");
+
+                        cli.WriteLine("/mode");
+                        TestAssert.True(probe.WaitForMode("Default", 10000), "no name: Default");
+                        cli.WriteLine("second");
+                        TestAssert.True(Program.WaitStdoutContains(cli, "reply-two", 20000), "second reply");
+                        TestAssert.Equal("test-model", (string)JObject.Parse(server.ChatBodies[1])["model"], "Default's model");
+                        TestAssert.True(probe.WaitForSessions(2, 10000), "saved again");
+                        TestAssert.Equal("Default", (string)Program.WaitForSavedChat(session)["mode"], "switching mode updates the chat");
+
+                        cli.WriteLine("/mode Research");
+                        TestAssert.True(probe.WaitForMode("Research", 10000), "switched back");
+                        cli.WriteLine("/load \"" + session + "\"");
+                        TestAssert.True(probe.WaitForMode("Default", 10000), "loading switches to the chat's mode");
+                        cli.WriteLine("/exit");
+                        TestAssert.True(cli.WaitForExit(10000), "exit");
+                    }
+                }
+            });
+        }
+
+        private static void WriteResearchMode(string dataDir)
+        {
+            string dir = Path.Combine(dataDir, "modes", "Research");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "mode.ini"),
+                "[Appearance]\r\nassistantname=RES\r\n" +
+                "[System]\r\nmodel=research-model\r\nsysprompt=\"You are the researcher.\"\r\n",
+                Encoding.UTF8);
+        }
+
+        private static IEnumerable<string> PropertyNames(JObject obj)
+        {
+            foreach (JProperty property in obj.Properties())
+                yield return property.Name;
+        }
+
+        private static string ChatMode(string path)
+        {
+            return (string)JObject.Parse(File.ReadAllText(path))["mode"];
         }
 
         /// <summary>Runs <paramref name="body"/> with the data folder pointed at a fresh temp folder.</summary>

@@ -76,6 +76,9 @@
     <Compile Include="..\Shared\AppPaths.cs">
       <Link>Shared\AppPaths.cs</Link>
     </Compile>
+    <Compile Include="..\Shared\RagIndexPaths.cs">
+      <Link>Shared\RagIndexPaths.cs</Link>
+    </Compile>
     <Compile Include="..\Shared\ModeRegistry.cs">
       <Link>Shared\ModeRegistry.cs</Link>
     </Compile>
@@ -132,6 +135,9 @@
     </Compile>
     <Compile Include="..\Shared\ChatPipe\ChatPipe.Session.cs">
       <Link>Shared\ChatPipe\ChatPipe.Session.cs</Link>
+    </Compile>
+    <Compile Include="..\Shared\ChatPipe\ChatPipe.Mode.cs">
+      <Link>Shared\ChatPipe\ChatPipe.Mode.cs</Link>
     </Compile>
     <Compile Include="..\Shared\ChatPipe\ChatPipe.Ready.cs">
       <Link>Shared\ChatPipe\ChatPipe.Ready.cs</Link>

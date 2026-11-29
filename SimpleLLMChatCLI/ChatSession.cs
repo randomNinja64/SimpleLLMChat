@@ -49,6 +49,7 @@ namespace SimpleLLMChatCLI
             _commands["/load"] = Load;
             _commands["/import"] = Import;
             _commands["/reasoning"] = SetReasoning;
+            _commands["/mode"] = SetMode;
         }
 
         public void Run()
@@ -188,7 +189,7 @@ namespace SimpleLLMChatCLI
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_sessionPath));
-                ChatTranscript.Save(_sessionPath, _title, _registry.ResolveWorkingDirectory(), _conversation);
+                ChatTranscript.Save(_sessionPath, _title, _registry.ResolveWorkingDirectory(), Program.Mode, _conversation);
                 ChatHistory.Prune(historyLimit, _sessionPath);
                 Program.Pipe.PublishDiscrete(ChatPipe.FormatSession(_sessionPath));
             }
@@ -227,9 +228,45 @@ namespace SimpleLLMChatCLI
                 AutoSave(Program.Config.Get(AppSettings.ChatHistoryLimit));
         }
 
+        /// <summary>
+        /// Rereads LLMSettings.ini and the mode's mode.ini. A mode that was renamed or
+        /// deleted meanwhile falls back to Default.
+        /// </summary>
         private void Reload()
         {
             Program.Config.LoadConfig(AppPaths.Combine("LLMSettings.ini"));
+            SwitchMode(ModeRegistry.Resolve(Program.Mode) ?? ModeRegistry.DefaultName);
+
+            if (_showBanners)
+                ChatOutput.WriteLine("Config reloaded.\n");
+            else
+                ChatOutput.MarkSeparated();
+        }
+
+        /// <summary>
+        /// /mode [name]: switches to the named mode, or to Default without a name.
+        /// Silent like /reasoning; only an unknown name prints an error.
+        /// </summary>
+        private bool SetMode(string arguments)
+        {
+            string name = (arguments ?? string.Empty).Trim();
+            string mode = name.Length == 0 ? ModeRegistry.DefaultName : ModeRegistry.Resolve(name);
+            if (mode == null)
+                Console.Error.WriteLine("Error: There is no mode named \"" + name + "\".");
+            else
+                SwitchMode(mode);
+
+            ChatOutput.MarkSeparated();
+            return true;
+        }
+
+        /// <summary>
+        /// Loads <paramref name="mode"/>'s settings and applies them: tools, turn settings,
+        /// RAG, and the token overhead its prompt and tools add. The conversation is kept.
+        /// </summary>
+        private void SwitchMode(string mode)
+        {
+            Program.ApplyMode(mode);
             _registry.Clear();
             _registry.LoadToolsFromDirectory(_toolsDir);
             _settings = TurnSettings.FromConfig(Program.Config, false);
@@ -238,11 +275,22 @@ namespace SimpleLLMChatCLI
             _client.RefreshBaseCharacterOverhead(_settings.EnabledTools);
             _client.PublishStatusTokens(
                 LLMClient.GetConversationCharacterCount(_conversation) + _client.GetBaseCharacterOverhead());
+            Program.Pipe.PublishDiscrete(ChatPipe.FormatMode(mode));
+        }
 
-            if (_showBanners)
-                ChatOutput.WriteLine("Config reloaded.\n");
-            else
-                ChatOutput.MarkSeparated();
+        /// <summary>
+        /// Switches to the mode a loaded chat was saved in; a chat without one, or one
+        /// whose mode is gone, continues in Default.
+        /// </summary>
+        private void SwitchToChatMode(string mode)
+        {
+            string resolved = string.IsNullOrEmpty(mode) ? ModeRegistry.DefaultName : ModeRegistry.Resolve(mode);
+            if (resolved == null)
+            {
+                Console.Error.WriteLine("Mode '" + mode + "' not found; using " + ModeRegistry.DefaultName);
+                resolved = ModeRegistry.DefaultName;
+            }
+            SwitchMode(resolved);
         }
 
         private bool Save(string arguments)
@@ -252,7 +300,7 @@ namespace SimpleLLMChatCLI
 
             try
             {
-                ChatTranscript.Save(arguments.Trim().Trim('"'), _title, _registry.ResolveWorkingDirectory(), _conversation);
+                ChatTranscript.Save(arguments.Trim().Trim('"'), _title, _registry.ResolveWorkingDirectory(), Program.Mode, _conversation);
             }
             catch (Exception ex)
             {
@@ -272,11 +320,12 @@ namespace SimpleLLMChatCLI
             if (arguments == null)
                 return false;
 
-            string path, title, workspace;
+            string path, title, workspace, mode;
             List<LLMClient.ChatMessage> loaded;
-            if (!TryReadChat(arguments, out path, out loaded, out title, out workspace))
+            if (!TryReadChat(arguments, out path, out loaded, out title, out workspace, out mode))
                 return true;
 
+            SwitchToChatMode(mode);
             _registry.WorkingDirectoryOverride = null;
             if (!string.IsNullOrEmpty(workspace) && Directory.Exists(workspace))
             {
@@ -317,11 +366,12 @@ namespace SimpleLLMChatCLI
                 return true;
             }
 
-            string path, title, workspace;
+            string path, title, workspace, mode;
             List<LLMClient.ChatMessage> loaded;
-            if (!TryReadChat(arguments, out path, out loaded, out title, out workspace))
+            if (!TryReadChat(arguments, out path, out loaded, out title, out workspace, out mode))
                 return true;
 
+            SwitchToChatMode(mode);
             ImportLoaded(loaded, title, historyLimit);
             return true;
         }
@@ -334,16 +384,17 @@ namespace SimpleLLMChatCLI
         }
 
         private static bool TryReadChat(string arguments, out string path,
-            out List<LLMClient.ChatMessage> loaded, out string title, out string workspace)
+            out List<LLMClient.ChatMessage> loaded, out string title, out string workspace, out string mode)
         {
             path = null;
             loaded = null;
             title = null;
             workspace = null;
+            mode = null;
             try
             {
                 path = Path.GetFullPath(arguments.Trim().Trim('"'));
-                loaded = ChatTranscript.Load(path, out title, out workspace);
+                loaded = ChatTranscript.Load(path, out title, out workspace, out mode);
                 return true;
             }
             catch (Exception ex)
@@ -476,6 +527,7 @@ namespace SimpleLLMChatCLI
             ChatOutput.WriteLine("| /image \"path\" prompt: Send an image             |");
             ChatOutput.WriteLine("| /import <path>: Copy a chat into this workspace |");
             ChatOutput.WriteLine("| /load <path>: Load a saved chat                 |");
+            ChatOutput.WriteLine("| /mode [name]: Set mode for session              |");
             ChatOutput.WriteLine("| /reasoning [effort]: Set reasoning effort       |");
             ChatOutput.WriteLine("| /reload: Reload configuration                   |");
             ChatOutput.WriteLine("| /save <path>: Save chat as JSON                 |");
