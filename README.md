@@ -157,7 +157,7 @@ Interactive mode provides the following commands:
 - `/import <path>`: Loads a chat, copying it into your current working directory.
 - `/load <path>`: Loads a chat, changes your working directory to its working directory, and sets the mode to its mode.
 - `/mode [name]`: Switches to the named mode (see [Modes](#modes)); `/mode` alone switches to `Default`.
-- `/reasoning`: Sets reasoning effort for supported models (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`); `/reasoning` alone uses the mode's effort
+- `/reasoning`: Sets reasoning effort for supported models (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`); `/reasoning` alone uses the API default
 - `/reload`: Reloads configuration in place (doesn't clear chat)
 - `/save <path>`: Saves the chat as JSON
 - `Ctrl+C` - Stop the currently generating response

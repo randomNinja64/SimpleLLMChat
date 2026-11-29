@@ -160,16 +160,14 @@ namespace SimpleLLMChatCLI
                             return;
                         }
 
-                        // "default" keeps the mode's effort.
                         string effort = ReasoningEfforts.Parse(args[++i]);
-                        if (effort == null)
+                        if (string.IsNullOrEmpty(effort))
                         {
-                            Console.Error.WriteLine("Error: Invalid reasoning effort. Valid values: " + ReasoningEfforts.ValidValuesText + ", default.");
+                            Console.Error.WriteLine("Error: Invalid reasoning effort. Valid values: " + ReasoningEfforts.ValidValuesText + ".");
                             return;
                         }
 
-                        if (effort.Length > 0)
-                            client.ReasoningEffort = effort;
+                        client.ReasoningEffort = effort;
                         continue;
                     }
 

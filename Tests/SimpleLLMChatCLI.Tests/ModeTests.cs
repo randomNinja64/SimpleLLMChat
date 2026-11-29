@@ -106,7 +106,7 @@ namespace SimpleLLMChatCLI.Tests
             {
                 TestAssert.Equal("high", ReasoningEfforts.Parse(" HIGH "), "valid, any case");
                 TestAssert.Equal("", ReasoningEfforts.Parse(""), "blank: API default");
-                TestAssert.Equal("", ReasoningEfforts.Parse("Default"), "default: API default");
+                TestAssert.True(ReasoningEfforts.Parse("default") == null, "the word default is not a value");
                 TestAssert.True(ReasoningEfforts.Parse("extreme") == null, "invalid");
                 TestAssert.Equal("Extra High", ReasoningEfforts.LabelFor("xhigh"), "label");
                 TestAssert.Equal("Default", ReasoningEfforts.LabelFor(""), "API default label");
@@ -289,7 +289,6 @@ namespace SimpleLLMChatCLI.Tests
                     server.StreamDelayMs = 0;
                     server.EnqueueContent("one");
                     server.EnqueueContent("two");
-                    server.EnqueueContent("three");
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
                     WriteResearchMode(ws.Path, "high");
                     string exe = Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
@@ -299,9 +298,6 @@ namespace SimpleLLMChatCLI.Tests
 
                     CliProcess.Run(exe, "--no-banners --mode Research --reasoning-effort low hello", ws.Path, null, 30000);
                     TestAssert.Equal("low", SentEffort(server, 1), "flag overrides the mode");
-
-                    CliProcess.Run(exe, "--no-banners --mode Research --reasoning-effort default hello", ws.Path, null, 30000);
-                    TestAssert.Equal("high", SentEffort(server, 2), "default: the mode's effort");
                 }
             });
 
@@ -311,7 +307,7 @@ namespace SimpleLLMChatCLI.Tests
                 using (TempWorkspace ws = Program.PackageCliWorkspace())
                 {
                     server.StreamDelayMs = 0;
-                    for (int i = 1; i <= 8; i++)
+                    for (int i = 1; i <= 7; i++)
                         server.EnqueueContent("reply-" + i);
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
                     Program.AppendCliIni(ws.Path, "\r\nchattitlesbymodel=0\r\nreasoningeffort=medium\r\n");
@@ -327,13 +323,12 @@ namespace SimpleLLMChatCLI.Tests
                         {
                             null,                   // 1: Default's medium
                             "/reasoning high",      // 2: override
-                            "/reasoning default",   // 3: back to the mode's
-                            "/reasoning low|/reasoning",       // 4: bare: back to the mode's
-                            "/reasoning low|/mode Research",   // 5: mode switch drops the override
-                            "/reasoning low|/clear",           // 6: /clear drops it too
-                            "/reasoning low|/reload",          // 7: and /reload
+                            "/reasoning",           // 3: bare: API default
+                            "/reasoning low|/mode Research",   // 4: mode switch drops the override
+                            "/reasoning low|/clear",           // 5: /clear drops it too
+                            "/reasoning low|/reload",          // 6: and /reload
                         };
-                        string[] expected = { "medium", "high", "medium", "medium", "high", "high", "high" };
+                        string[] expected = { "medium", "high", null, "high", "high", "high" };
 
                         for (int i = 0; i < steps.Length; i++)
                         {
@@ -349,9 +344,9 @@ namespace SimpleLLMChatCLI.Tests
                         // Options saved a new effort for the mode in use: /reload picks it up.
                         WriteResearchMode(ws.Path, "low");
                         cli.WriteLine("/reload");
-                        cli.WriteLine("message 8");
-                        TestAssert.True(Program.WaitStdoutContains(cli, "reply-8", 20000), "reply 8");
-                        TestAssert.Equal("low", SentEffort(server, 7), "reloaded mode's effort");
+                        cli.WriteLine("message 7");
+                        TestAssert.True(Program.WaitStdoutContains(cli, "reply-7", 20000), "reply 7");
+                        TestAssert.Equal("low", SentEffort(server, 6), "reloaded mode's effort");
 
                         cli.WriteLine("/exit");
                         TestAssert.True(cli.WaitForExit(10000), "exit");

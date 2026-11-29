@@ -483,17 +483,15 @@ namespace SimpleLLMChatCLI
 
         /// <summary>
         /// /reasoning [effort]: overrides the mode's effort until the mode changes or the chat
-        /// is cleared. Without a value, or with "default", it goes back to the mode's.
+        /// is cleared. Without a value it is the API default.
         /// </summary>
         private bool SetReasoning(string arguments)
         {
             string effort = ReasoningEfforts.Parse(arguments);
-            if (effort == string.Empty)
-                _client.ReasoningEffort = ReasoningEfforts.FromConfig(Program.Config);
-            else if (effort != null)
+            if (effort != null)
                 _client.ReasoningEffort = effort;
             else
-                Console.Error.WriteLine("Error: Invalid reasoning effort. Valid values: " + ReasoningEfforts.ValidValuesText + ", default.");
+                Console.Error.WriteLine("Error: Invalid reasoning effort. Valid values: " + ReasoningEfforts.ValidValuesText + ".");
 
             // Silent command (the GUI sends this programmatically): produce no
             // stdout, and don't pad the re-prompt with a separator newline.

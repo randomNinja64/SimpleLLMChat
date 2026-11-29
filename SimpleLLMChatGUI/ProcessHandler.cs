@@ -222,6 +222,7 @@ namespace SimpleLLMChatGUI
         {
             return SendInput("/mode " + mode);
         }
+
         public bool SendReasoningEffort(string effort)
         {
             return SendInput(string.IsNullOrEmpty(effort) ? "/reasoning" : "/reasoning " + effort);

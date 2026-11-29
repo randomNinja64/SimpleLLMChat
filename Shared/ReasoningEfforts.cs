@@ -3,14 +3,11 @@ using System.Collections.Generic;
 
 /// <summary>
 /// Reasoning effort values, shared so the CLI (--reasoning-effort, /reasoning, mode.ini)
-/// and the GUI (status bar, Options) accept the same ones. A mode's "" is the API default:
-/// the request sends no reasoning_effort. Where an effort overrides the mode's (status bar,
-/// /reasoning, --reasoning-effort), "" and "default" mean the mode's effort.
+/// and the GUI (status bar, Options) accept the same ones. "" (Default) is the API default:
+/// the request sends no reasoning_effort.
 /// </summary>
 public static class ReasoningEfforts
 {
-    public const string DefaultWord = "default";
-
     public const string ValidValuesText = "none, minimal, low, medium, high, xhigh";
 
     /// <summary>Display label and stored value, in menu order (Default first, value "").</summary>
@@ -27,17 +24,14 @@ public static class ReasoningEfforts
 
     /// <summary>
     /// The stored value for <paramref name="text"/> (any case): a valid effort in lower case,
-    /// "" for blank or "default", or null when it is not a reasoning effort.
+    /// "" for blank, or null when it is not a reasoning effort.
     /// </summary>
     public static string Parse(string text)
     {
         string trimmed = (text ?? string.Empty).Trim();
-        if (trimmed.Length == 0 || string.Equals(trimmed, DefaultWord, StringComparison.OrdinalIgnoreCase))
-            return string.Empty;
-
         foreach (KeyValuePair<string, string> option in Options)
         {
-            if (option.Value.Length > 0 && string.Equals(option.Value, trimmed, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(option.Value, trimmed, StringComparison.OrdinalIgnoreCase))
                 return option.Value;
         }
         return null;
