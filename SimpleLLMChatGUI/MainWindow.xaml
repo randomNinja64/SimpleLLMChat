@@ -308,7 +308,7 @@
                           AutomationProperties.Name="Mode"
                           ToolTip="Mode"
                           Width="{Binding ActualWidth, ElementName=sendButton}"
-                          Padding="3,3,0,3"
+                          Padding="3,2,0,2"
                           VerticalContentAlignment="Center"
                           SelectionChanged="modeSelector_SelectionChanged" />
             </StackPanel>
@@ -328,7 +328,7 @@
                     AutomationProperties.AutomationId="sendButton"
                     Grid.Column="2"
                     Content="Send"
-                    MinWidth="60"
+                    MinWidth="70"
                     MinHeight="40"
                     VerticalAlignment="Stretch"
                     Click="sendButton_Click" />
