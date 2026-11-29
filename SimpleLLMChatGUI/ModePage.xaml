@@ -1,0 +1,72 @@
+<UserControl x:Class="SimpleLLMChatGUI.ModePage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- A mode's own page in Options. DataContext: its ModeSettings. -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="8,0,8,0">
+
+            <Label Content="{Binding ModeHeading}" FontWeight="Bold" FontSize="14"/>
+
+            <!-- Default has no Rename or Delete; setup hides the whole row (it is always Default). -->
+            <StackPanel x:Name="NameSection">
+                <Label Content="Mode Name:"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBox Text="{Binding Name, Mode=OneWay}"
+                             AutomationProperties.AutomationId="modePageName"
+                             IsReadOnly="True"
+                             Height="23"/>
+                    <Button x:Name="RenameButton"
+                            AutomationProperties.AutomationId="modeRename"
+                            Grid.Column="1"
+                            Content="Rename..."
+                            Width="80" Height="23"
+                            Margin="6,0,0,0"/>
+                    <Button x:Name="DeleteButton"
+                            AutomationProperties.AutomationId="modeDelete"
+                            Grid.Column="2"
+                            Content="Delete"
+                            Width="80" Height="23"
+                            Margin="6,0,0,0"/>
+                </Grid>
+            </StackPanel>
+
+            <Label Content="Assistant Name (in chat):"/>
+            <TextBox Text="{Binding AssistantName, UpdateSourceTrigger=PropertyChanged}"
+                     Height="23"/>
+
+            <Label Content="Model:"/>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBox Text="{Binding Model, UpdateSourceTrigger=PropertyChanged}"
+                         Height="23"
+                         Margin="0,0,6,0"/>
+                <Button x:Name="ModelListButton"
+                        Grid.Column="1"
+                        Content="Model List"
+                        Width="80"
+                        Height="23"/>
+            </Grid>
+
+            <Label Content="System Prompt:"/>
+            <TextBox Text="{Binding SysPrompt, UpdateSourceTrigger=PropertyChanged}"
+                     Height="80"
+                     AcceptsReturn="True"
+                     TextWrapping="Wrap"
+                     VerticalScrollBarVisibility="Auto"/>
+
+            <Label Content="Context Window Size (tokens):"/>
+            <TextBox x:Name="ContextWindowSizeTextBox"
+                     Text="{Binding ContextWindowSize, UpdateSourceTrigger=PropertyChanged}"
+                     Height="23"/>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

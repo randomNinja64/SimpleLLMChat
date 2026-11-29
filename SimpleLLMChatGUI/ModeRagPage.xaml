@@ -1,0 +1,47 @@
+<UserControl x:Class="SimpleLLMChatGUI.ModeRagPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- A mode's RAG page in Options. DataContext: its ModeSettings. -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="8,0,8,0">
+
+            <Label Content="{Binding RagHeading}" FontWeight="Bold" FontSize="14"/>
+
+            <Label Content="Auto-RAG:"/>
+            <CheckBox Content="Enable Auto-RAG"
+                      IsChecked="{Binding RagEnabled, UpdateSourceTrigger=PropertyChanged}"
+                      Margin="0,4,0,4"/>
+
+            <Label Content="Reference Previous Chats:"/>
+            <CheckBox Content="Enable Context Retrieval from Previous Chats"
+                      IsChecked="{Binding RagChatHistory, UpdateSourceTrigger=PropertyChanged}"
+                      Margin="0,4,0,4"/>
+
+            <Label Content="Allowed File Extensions (comma-separated):"/>
+            <TextBox Text="{Binding RagAllowedExtensions, UpdateSourceTrigger=PropertyChanged}"
+                     Height="60"
+                     TextWrapping="Wrap"
+                     AcceptsReturn="True"
+                     VerticalScrollBarVisibility="Auto"/>
+
+            <Label Content="Knowledge Folder (Default: &lt;mode folder&gt;\knowledge):"/>
+            <TextBox Text="{Binding RagKnowledgePath, UpdateSourceTrigger=PropertyChanged}"
+                     Height="23"/>
+
+            <Label Content="Results per Retrieve:"/>
+            <TextBox x:Name="RagMaxResultsTextBox"
+                     Text="{Binding RagMaxResults, UpdateSourceTrigger=PropertyChanged}"
+                     Height="23"/>
+
+            <Label Content="Retrieve For:"/>
+            <ComboBox SelectedIndex="{Binding RagRetrieveModeIndex}" Height="23">
+                <ComboBoxItem Content="New Chat"/>
+                <ComboBoxItem Content="Every Turn"/>
+            </ComboBox>
+
+            <!-- Options moves the index status here when this is the mode the CLI is in. -->
+            <StackPanel x:Name="IndexHost"/>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

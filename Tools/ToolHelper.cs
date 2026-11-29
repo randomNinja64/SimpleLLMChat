@@ -165,8 +165,8 @@ public static class ToolHelper
 
     /// <summary>
     /// Resolves a data directory from config, or <paramref name="defaultFolderName"/> in the
-    /// app's data folder when the key is empty: the "dataDirectory" the CLI sends (its
-    /// AppPaths.DataRoot), else %APPDATA%\SimpleLLMChat. A relative configured path is taken
+    /// mode's folder when the key is empty: the "dataDirectory" the CLI sends (the folder of
+    /// the mode it is in), else %APPDATA%\SimpleLLMChat. A relative configured path is taken
     /// from the tool EXE's folder, not the working directory, so it stays put whichever
     /// folder the chat was started in.
     /// </summary>

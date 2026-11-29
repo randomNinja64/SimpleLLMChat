@@ -1,0 +1,37 @@
+<UserControl x:Class="SimpleLLMChatGUI.ModeToolsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- A mode's Tools page in Options. DataContext: its ModeSettings. The rows, one per
+         installed tool, are built by ModeEditor. -->
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <StackPanel Margin="8,0,8,0">
+            <Label Content="{Binding ToolsHeading}" FontWeight="Bold" FontSize="14"/>
+
+            <Label Content="Max consecutive tool failures (0 = off):"/>
+            <TextBox x:Name="MaxConsecutiveFailedToolCallsTextBox"
+                     Text="{Binding MaxConsecutiveFailedToolCalls, UpdateSourceTrigger=PropertyChanged}"
+                     Height="23"/>
+
+            <Label Content="Tools:"/>
+            <WrapPanel Orientation="Horizontal" Margin="0,0,0,5">
+                <Button x:Name="AllAlwaysRunButton" Content="All always run" Height="23" Padding="6,0" Margin="0,0,6,0"/>
+                <Button x:Name="AllAutoButton" Content="All auto" Height="23" Padding="6,0" Margin="0,0,6,0"/>
+                <Button x:Name="AllAskMeButton" Content="All ask me" Height="23" Padding="6,0" Margin="0,0,6,0"/>
+                <Button x:Name="AllOffButton" Content="All off" Height="23" Padding="6,0"/>
+            </WrapPanel>
+        </StackPanel>
+
+        <!-- Always Run / Auto / Ask Me / Off per tool; fills the remaining height. -->
+        <Border Grid.Row="1" Margin="8,0,8,0"
+                BorderThickness="1" BorderBrush="{x:Static SystemColors.ControlDarkBrush}">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel x:Name="ToolRows" Margin="4,2,4,2"/>
+            </ScrollViewer>
+        </Border>
+    </Grid>
+</UserControl>

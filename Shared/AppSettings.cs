@@ -75,6 +75,7 @@ public static class AppSettings
     public static readonly Setting<int> FontSize = Def(SectionAppearance, "fontsize", Global, AppConstants.DefaultChatFontSize);
     public static readonly Setting<bool> MarkdownParsing = Def(SectionAppearance, "markdownparsing", Global, true);
     public static readonly Setting<bool> ShowDocStatus = Def(SectionAppearance, "showdocstatus", Global, true);
+    public static readonly Setting<bool> ShowJevConfidence = Def(SectionAppearance, "showjevconfidence", Global, true);
     public static readonly Setting<bool> ShowChatStatus = Def(SectionAppearance, "showchatstatus", Global, true);
     public static readonly Setting<ChatBlockDisplayMode> ThinkingDisplay = Def(SectionAppearance, "thinkingdisplay", Global, ChatBlockDisplayMode.Collapsed);
     public static readonly Setting<ChatBlockDisplayMode> ToolCallDisplay = Def(SectionAppearance, "toolcalldisplay", Global, ChatBlockDisplayMode.Collapsed);
@@ -109,7 +110,6 @@ public static class AppSettings
     public static readonly Setting<string> JevBaseUrl = Def(SectionTools, "jevbaseurl", Global, "");
     public static readonly Setting<string> JevApiKey = Def(SectionTools, "jevapikey", Global, "");
     public static readonly Setting<string> JevModel = Def(SectionTools, "jevmodel", Global, "");
-    public static readonly Setting<bool> ShowJevConfidence = Def(SectionTools, "showjevconfidence", Global, true);
     public static readonly Setting<int> MaxConsecutiveFailedToolCalls = Def(SectionTools, "maxconsecutivefailedtoolcalls", Mode, 10);
 
     /// <summary>The <c>key=default</c> lines of one section and scope, for a new settings file.</summary>

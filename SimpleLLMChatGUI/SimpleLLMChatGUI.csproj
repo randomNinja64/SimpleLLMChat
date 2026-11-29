@@ -148,6 +148,18 @@
     <Compile Include="ChatPipeClient.cs" />
     <Compile Include="IndexingStatusHub.cs" />
     <Compile Include="ToolOptionsRegistry.cs" />
+    <Compile Include="ModeEditor.cs" />
+    <Compile Include="ModeSettings.cs" />
+    <Compile Include="ModePage.xaml.cs">
+      <DependentUpon>ModePage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="ModeRagPage.xaml.cs">
+      <DependentUpon>ModeRagPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="ModeToolsPage.xaml.cs">
+      <DependentUpon>ModeToolsPage.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="NamePrompt.cs" />
     <Compile Include="TokenTracker.cs" />
     <Compile Include="MainWindow.xaml.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
@@ -161,6 +173,18 @@
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
     <Page Include="Options.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="ModePage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="ModeRagPage.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="ModeToolsPage.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
@@ -189,9 +213,7 @@
     <Compile Include="Options.Settings.cs">
       <DependentUpon>Options.xaml</DependentUpon>
     </Compile>
-    <Compile Include="Options.ToolsUi.cs">
-      <DependentUpon>Options.xaml</DependentUpon>
-    </Compile>
+
     <Compile Include="ColorsForm.xaml.cs">
       <DependentUpon>ColorsForm.xaml</DependentUpon>
     </Compile>

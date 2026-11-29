@@ -25,7 +25,7 @@ SimpleLLMChat is a lightweight C# CLI and GUI application that makes LLMs access
 - **Markdown Rendering** - The GUI can render Markdown formatting for easier reading.
 - **Multiple Agents/Profiles** - Multiple agents/profiles can be created, each with their own system prompt, tool settings, and data folders. For more information, see [Modes](#modes).
 - **OpenAI-Compatible Endpoint Support** - In addition to OpenAI, any service/server offering the OpenAI v1 chat endpoint can be used, including [llama.cpp](https://github.com/ggerganov/llama.cpp) and [LM Studio](https://lmstudio.ai/).
-- **Retrieval Augmented Generation (RAG)** - Retrieve information from documents via a local knowledge folder (see [RAG](#rag)).
+- **Retrieval Augmented Generation (RAG)** - Retrieve information from documents via a local knowledge folder (see [Configuration](#configuration)).
 - **Script-Friendly** - Output without tool calls, tool outputs, and reasoning can be piped out of the CLI using the `-o` or `--output-only` flag. **Note**: Tool calls requiring manual approval will automatically be denied.
 - **Tools** - A modular, extensible tool system is available. For information about the included tools, see [Tools](#tools).
 
@@ -74,7 +74,7 @@ On first use, if `globalsettings.ini` does not exist, the GUI setup wizard creat
 
 ### Modes
 
-SimpleLLMChat can be set up with multiple independent agent modes. Modes are stored as subfolders of `<user data folder>\modes\`; a mode's name is the same as the subfolder's name. Each mode has a `mode.ini` file and its own data folders (knowledge, skills, and memory (as applicable)). One mode is created upon first launch, Default. This mode cannot be deleted and stores the default settings used either for chat or for creating other modes.
+SimpleLLMChat can be set up with multiple independent agent modes. Modes are stored as subfolders of `<user data folder>\modes\`; a mode's name is the same as the subfolder's name. Each mode has a `mode.ini` file and its own data folders (knowledge, skills, and memory (as applicable)). One mode is created upon first launch, Default. This mode cannot be renamed or deleted and stores the default settings used either for chat or for creating other modes.
 
 Below is a reference of the available INI keys within the application's setting files. Settings marked *(mode)* are referenced from an individual mode's `mode.ini` file. Other settings are read from `globalsettings.ini`. Additionally, all tool-specific configuration options are read from a mode's `mode.ini`.
 
@@ -133,7 +133,9 @@ Tool-specific configuration options for the included tools are available in the 
 
 **GUI**: To launch the GUI interface, open `SimpleLLMChatGUI.exe`.
 
-- To adjust application settings, select `Options`.
+- To adjust settings, select `Options`. Global settings can be found under "Application". Mode-specific settings (model, name, prompt, RAG, tools, and tool-specific settings) are found within their respective tree branch under "Modes".
+- To select a mode/profile, use the dropdown in the lower left of the GUI or use `/mode <mode>`. A mode change will apply as soon as possible (i.e. after generation is complete).
+- To add a custom mode, press `Add Mode...` in Options. Modes can be renamed or deleted via their page or via the context menu.
 - To attach an image, press the image attachment button (camera icon) and choose a file using the file picker.
 - To start a new chat, press `New Chat`.
 - To open a previous chat, press the history button icon in the upper left and select a chat in the sidebar.
@@ -204,7 +206,7 @@ Context injectors run once when a chat starts (and again after it is cleared, lo
     - `save_memory`: Saves or updates a memory entry
     - `search_memories`: Searches all memory entries by keyword
   - Configuration Options
-    - `memoriesDirectory`: Directory for memory `.md` files (default: `<user data folder>\memories`)
+    - `memoriesDirectory`: Directory for memory `.md` files (default: `<mode folder>\memories`)
     - `maxContentLength`: Maximum length of a memory entry (in characters) (default: `2000`)
     - `maxMemories`: Maximum number of memories to store (default: `50`)
   - Context Injector
@@ -238,7 +240,7 @@ Context injectors run once when a chat starts (and again after it is cleared, lo
     - `remove_skill`: Deletes an agent skill
     - `view_skill`: Loads a skill's full `SKILL.md`, absolute path to the skill folder, and relative paths for linked files (optional `relative_path` loads one relative file)
   - Configuration Options
-    - `skillsDirectory`: Directory to scan recursively for skill folders (folders containing 'SKILL.md') (default: `<user data folder>\skills`)
+    - `skillsDirectory`: Directory to scan recursively for skill folders (folders containing 'SKILL.md') (default: `<mode folder>\skills`)
     - `selfImprovement`: Enables/disables automatic skill creation/updates for non-trivial procedures (default: `1`)
   - Context Injector
     - `get_skills_context`: Injects the skills directory path, skill names and descriptions, and instructions to load matching skills via `view_skill`, run scripts as shell commands under the skill root, and author skills with `create_skill` / `edit_skill` / `edit_skill_file` / `remove_skill`. When self-improvement is enabled, instructions are injected to tell the agent to create/update skills when non-trivial procedures are completed successfully.

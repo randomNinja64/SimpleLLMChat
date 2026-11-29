@@ -32,18 +32,22 @@
                            Foreground="{DynamicResource LabelTextColorBrush}"/>            </StackPanel>
         </Border>
 
-        <!-- Category ListBox; each item's Tag is the page it shows (set in code) -->
-        <ListBox x:Name="CategoryListBox"
-                 Grid.Row="1" Grid.Column="0"
-                 Margin="0,0,8,10"
-                 SelectedIndex="0"
-                 Foreground="{x:Static SystemColors.ControlTextBrush}"
-                 SelectionChanged="CategoryListBox_SelectionChanged">
-            <ListBoxItem x:Name="AppearanceItem" Content="Appearance"/>
-            <ListBoxItem x:Name="RagItem" Content="RAG"/>
-            <ListBoxItem x:Name="SystemItem" Content="System"/>
-            <ListBoxItem x:Name="ToolsItem" Content="Tools"/>
-        </ListBox>
+        <!-- Categories: Application's pages, then Modes with a branch per mode (added in
+             code). Each item's Tag is the page it shows (set in code). -->
+        <TreeView x:Name="CategoryTree"
+                  AutomationProperties.AutomationId="CategoryTree"
+                  Grid.Row="1" Grid.Column="0"
+                  Margin="0,0,8,10"
+                  Foreground="{x:Static SystemColors.ControlTextBrush}"
+                  SelectedItemChanged="CategoryTree_SelectedItemChanged">
+            <TreeViewItem x:Name="ApplicationItem" Header="Application" IsExpanded="True">
+                <TreeViewItem x:Name="AppearanceItem" Header="Appearance"/>
+                <TreeViewItem x:Name="RagItem" Header="RAG"/>
+                <TreeViewItem x:Name="SystemItem" Header="System"/>
+                <TreeViewItem x:Name="ToolsItem" Header="Tool Approvals"/>
+            </TreeViewItem>
+            <TreeViewItem x:Name="ModesItem" Header="Modes" IsExpanded="True"/>
+        </TreeView>
 
         <!-- Right side: page panels stacked in same cell, shown by category selection -->
         <Grid x:Name="ContentGrid" Grid.Row="1" Grid.Column="1">
@@ -53,12 +57,6 @@
                 <StackPanel Margin="8,0,8,0">
 
                     <Label Content="Appearance" FontWeight="Bold" FontSize="14" Margin="0,0,0,0"/>
-
-                    <!-- Assistant Name -->
-                    <Label Content="Assistant Name:"/>
-                    <TextBox x:Name="AssistantNameTextBox"
-                             Text="{Binding AssistantName, UpdateSourceTrigger=PropertyChanged}"
-                             Height="23"/>
 
                     <!-- Code Block Font -->
                     <Label Content="Code Block Font:"/>
@@ -154,40 +152,6 @@
                              Text="{Binding ServerURL, UpdateSourceTrigger=PropertyChanged}"
                              Height="23"/>
 
-                    <!-- Model -->
-                    <Label Content="Model:"/>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBox x:Name="ModelTextBox"
-                                 Grid.Column="0"
-                                 Text="{Binding Model, UpdateSourceTrigger=PropertyChanged}"
-                                 Height="23"
-                                 Margin="0,0,6,0"/>
-                        <Button Grid.Column="1"
-                                Content="Model List"
-                                Width="80"
-                                Height="23"
-                                Click="ModelListButton_Click"/>
-                    </Grid>
-
-                    <!-- System Prompt -->
-                    <Label Content="System Prompt:"/>
-                    <TextBox x:Name="SysPromptTextBox"
-                             Text="{Binding SysPrompt, UpdateSourceTrigger=PropertyChanged}"
-                             Height="80"
-                             AcceptsReturn="True"
-                             TextWrapping="Wrap"
-                             VerticalScrollBarVisibility="Auto"/>
-
-                    <!-- Context Window Size -->
-                    <Label Content="Context Window Size (tokens):"/>
-                    <TextBox x:Name="ContextWindowSizeTextBox"
-                             Text="{Binding ContextWindowSize, UpdateSourceTrigger=PropertyChanged}"
-                             Height="23"/>
-
                     <!-- Chat History -->
                     <Label Content="Chat History (sessions to keep, 0 = off):"/>
                     <TextBox x:Name="ChatHistoryLimitTextBox"
@@ -204,19 +168,11 @@
                 </StackPanel>
             </ScrollViewer>
 
-            <!-- Tools page: Jev endpoint (used for tools set to Auto), then per-tool mode -->
-            <Grid x:Name="ToolsPage" Margin="0,0,0,10" Visibility="Collapsed">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*"/>
-                </Grid.RowDefinitions>
-                <StackPanel Grid.Row="0" Margin="8,0,8,0">
-                    <Label Content="Tools" FontWeight="Bold" FontSize="14" Margin="0,0,0,0"/>
-
-                    <Label Content="Max consecutive tool failures (0 = off):"/>
-                    <TextBox x:Name="MaxConsecutiveFailedToolCallsTextBox"
-                             Text="{Binding MaxConsecutiveFailedToolCalls, UpdateSourceTrigger=PropertyChanged}"
-                             Height="23"/>
+            <!-- Tool Approvals page: the Jev endpoint, which every mode's tools set to Auto
+                 use. Each mode picks its tools on its own Tools page. -->
+            <ScrollViewer x:Name="ToolsPage" Margin="0,0,0,10" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="8,0,8,0">
+                    <Label Content="Tool Approvals" FontWeight="Bold" FontSize="14" Margin="0,0,0,0"/>
 
                     <Label Content="Jev-Compatible URL (for Auto):"/>
                     <TextBox x:Name="JevBaseUrlTextBox"
@@ -243,53 +199,14 @@
                                 Height="23"
                                 Click="JevModelListButton_Click"/>
                     </Grid>
-
-                    <Label Content="Tools:"/>
-                    <WrapPanel Orientation="Horizontal" Margin="0,0,0,5">
-                        <Button Content="All always run" Height="23" Padding="6,0" Margin="0,0,6,0"
-                                Tag="alwaysrun" Click="SetAllToolModes_Click"/>
-                        <Button Content="All auto" Height="23" Padding="6,0" Margin="0,0,6,0"
-                                Tag="auto" Click="SetAllToolModes_Click"/>
-                        <Button Content="All ask me" Height="23" Padding="6,0" Margin="0,0,6,0"
-                                Tag="manual" Click="SetAllToolModes_Click"/>
-                        <Button Content="All off" Height="23" Padding="6,0"
-                                Tag="off" Click="SetAllToolModes_Click"/>
-                    </WrapPanel>
                 </StackPanel>
-                <!-- Always Run / Auto / Manual / Off per tool (rows built in code); fills the remaining height -->
-                <Border Grid.Row="1" Margin="8,0,8,0"
-                        BorderThickness="1" BorderBrush="{x:Static SystemColors.ControlDarkBrush}">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto">
-                        <StackPanel x:Name="ToolModeRowsStack" Margin="4,2,4,2"/>
-                    </ScrollViewer>
-                </Border>
-            </Grid>
+            </ScrollViewer>
 
             <!-- RAG page -->
             <ScrollViewer x:Name="RagPage" Margin="0,0,0,10" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
                 <StackPanel Margin="8,0,8,0">
 
                     <Label Content="RAG" FontWeight="Bold" FontSize="14" Margin="0,0,0,0"/>
-
-                    <Label Content="Auto-RAG:"/>
-                    <CheckBox x:Name="RagEnabledCheckBox"
-                              Content="Enable Auto-RAG"
-                              IsChecked="{Binding RagEnabled, UpdateSourceTrigger=PropertyChanged}"
-                              Margin="0,4,0,4"/>
-
-                    <Label Content="Reference Previous Chats:"/>
-                    <CheckBox x:Name="RagChatHistoryCheckBox"
-                              Content="Enable Context Retrieval from Previous Chats"
-                              IsChecked="{Binding RagChatHistory, UpdateSourceTrigger=PropertyChanged}"
-                              Margin="0,4,0,4"/>
-
-                    <Label Content="Allowed File Extensions (comma-separated):"/>
-                    <TextBox x:Name="RagAllowedExtensionsTextBox"
-                             Text="{Binding RagAllowedExtensions, UpdateSourceTrigger=PropertyChanged}"
-                             Height="60"
-                             TextWrapping="Wrap"
-                             AcceptsReturn="True"
-                             VerticalScrollBarVisibility="Auto"/>
 
                     <Label Content="Chunk Overlap (lines):"/>
                     <TextBox x:Name="IndexChunkOverlapTextBox"
@@ -327,54 +244,46 @@
                                 Click="EmbeddingsModelListButton_Click"/>
                     </Grid>
 
-                    <Label Content="Knowledge Folder (Default: &lt;user data folder&gt;\knowledge):"/>
-                    <TextBox x:Name="RagKnowledgePathTextBox"
-                             Text="{Binding RagKnowledgePath, UpdateSourceTrigger=PropertyChanged}"
-                             Height="23"/>
-
                     <Label Content="Max Snippet Length (chars):"/>
                     <TextBox x:Name="RagMaxSnippetLengthTextBox"
                              Text="{Binding RagMaxSnippetLength, UpdateSourceTrigger=PropertyChanged}"
                              Height="23"/>
 
-                    <Label Content="Results per Retrieve:"/>
-                    <TextBox x:Name="RagMaxResultsTextBox"
-                             Text="{Binding RagMaxResults, UpdateSourceTrigger=PropertyChanged}"
-                             Height="23"/>
-
-                    <Label Content="Retrieve For:"/>
-                    <ComboBox x:Name="RagRetrieveModeComboBox" Height="23">
-                        <ComboBoxItem Content="New Chat"/>
-                        <ComboBoxItem Content="Every Turn"/>
-                    </ComboBox>
-
-                    <StackPanel x:Name="RagIndexPanel">
-                    <Label Content="Status:" FontWeight="Bold" Margin="0,14,0,4"/>
-                    <TextBlock x:Name="IndexingStatusBrief"
-                               FontWeight="Bold"
-                               TextWrapping="Wrap"
-                               Foreground="{DynamicResource LabelTextColorBrush}"
-                               Text="Index: (unknown)"/>
-                    <TextBlock x:Name="IndexingStatusDetail"
-                               TextWrapping="Wrap"
-                               Margin="0,4,0,8"
-                               Foreground="{DynamicResource LabelTextColorBrush}"
-                               Text=""/>
-
-                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                        <Button x:Name="BuildIndexButton" Content="Index Now" Width="90" Height="23"
-                                Margin="0,0,8,0" Click="BuildIndexButton_Click"/>
-                        <Button x:Name="ClearIndexButton" Content="Clear Index" Width="90" Height="23"
-                                Click="ClearIndexButton_Click"/>
-                    </StackPanel>
-                    </StackPanel>
-
                 </StackPanel>
             </ScrollViewer>
 
+            <!-- Index status and actions: moved in code onto the RAG page of the mode the
+                 CLI is in, whose knowledge folder is the one indexed. -->
+            <StackPanel x:Name="RagIndexPanel" Visibility="Collapsed">
+                <Label Content="Status:" FontWeight="Bold" Margin="0,14,0,4"/>
+                <TextBlock x:Name="IndexingStatusBrief"
+                           FontWeight="Bold"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource LabelTextColorBrush}"
+                           Text="Index: (unknown)"/>
+                <TextBlock x:Name="IndexingStatusDetail"
+                           TextWrapping="Wrap"
+                           Margin="0,4,0,8"
+                           Foreground="{DynamicResource LabelTextColorBrush}"
+                           Text=""/>
+
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <Button x:Name="BuildIndexButton" Content="Index Now" Width="90" Height="23"
+                            Margin="0,0,8,0" Click="BuildIndexButton_Click"/>
+                    <Button x:Name="ClearIndexButton" Content="Clear Index" Width="90" Height="23"
+                            Click="ClearIndexButton_Click"/>
+                </StackPanel>
+            </StackPanel>
+
         </Grid>
 
-        <!-- Buttons -->
+        <!-- Buttons: Add Mode on the left (it takes effect at once); OK / Cancel / Apply on the right -->
+        <Button x:Name="AddModeButton"
+                AutomationProperties.AutomationId="AddModeButton"
+                Grid.Row="2" Grid.Column="0"
+                Content="Add Mode..." Height="23" Padding="8,0"
+                HorizontalAlignment="Left"
+                Click="AddModeButton_Click"/>
         <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right">
             <Button x:Name="BackButton" Content="&lt; Back" Width="75" Height="23"
                         Margin="0,0,2,0" Click="BackButton_Click" Visibility="Collapsed"/>
@@ -383,7 +292,10 @@
             <Button x:Name="SaveButton" Content="OK" Width="75" Height="23"
                         Margin="0,0,8,0" Click="SaveButton_Click" IsDefault="True"/>
             <Button x:Name="CancelButton" Content="Cancel" Width="75" Height="23"
-                        Click="CancelButton_Click" IsCancel="True"/>
+                        Margin="0,0,8,0" Click="CancelButton_Click" IsCancel="True"/>
+            <Button x:Name="ApplyButton" Content="Apply" Width="75" Height="23"
+                        AutomationProperties.AutomationId="ApplyButton"
+                        Click="ApplyButton_Click"/>
         </StackPanel>
     </Grid>
 </Window>

@@ -9,36 +9,60 @@ using System.Windows.Media;
 
 namespace SimpleLLMChatGUI
 {
+    /// <summary>
+    /// Options: Application's pages (globalsettings.ini), then a branch per mode (its
+    /// mode.ini; see <see cref="ModeEditor"/>). OK and Apply save both. Adding, renaming
+    /// and deleting a mode take effect at once, whatever button closes the window.
+    /// </summary>
     public partial class Options : Window, INotifyPropertyChanged
     {
-        private readonly ProcessHandler _processHandler;
-        private readonly string _toolsDir;
+        private readonly Func<ProcessHandler> _processHandler;
         private readonly bool _setupMode;
+        private readonly List<string> _availableTools;
+        private readonly List<ToolOptionDefinition> _toolOptions;
+        private readonly List<string> _systemFonts;
+        private readonly List<ModeEditor> _modes = new List<ModeEditor>();
+
+        // Setup: the page shown (its tree item; the tree itself is hidden).
+        private TreeViewItem _setupStep;
 
         public event PropertyChangedEventHandler PropertyChanged;
 
+        /// <summary>Settings were saved (OK, Apply, Index Now): reload them.</summary>
+        public event Action Applied;
+
+        /// <summary>A mode was renamed (old name, new name); its folder has already moved.</summary>
+        public event Action<string, string> ModeRenamed;
+
+        /// <summary>A mode was deleted.</summary>
+        public event Action<string> ModeDeleted;
+
+        /// <summary>Whether a reply is generating: the mode in use can't be renamed or deleted until it ends.</summary>
+        public Func<bool> IsGenerating { get; set; }
+
         public Options()
-            : this(null)
+            : this((Func<ProcessHandler>)null)
         {
         }
 
-        public Options(ProcessHandler processHandler)
+        /// <param name="processHandler">The CLI process, for Index Now and Clear Index (it is replaced when the chat restarts).</param>
+        public Options(Func<ProcessHandler> processHandler)
             : this(processHandler, false)
         {
         }
 
         /// <param name="setupMode">
-        /// First-run setup: pages are stepped through with Back/Next, System comes first,
-        /// and tool pages are left out when no tools are installed.
+        /// First-run setup: pages are stepped through with Back/Next, the connection comes
+        /// first, and tool pages are left out when no tools are installed.
         /// </param>
-        private Options(ProcessHandler processHandler, bool setupMode)
+        private Options(Func<ProcessHandler> processHandler, bool setupMode)
         {
             _processHandler = processHandler;
             _setupMode = setupMode;
             InitializeComponent();
             DataContext = this;
 
-            // Setup hides the category list, so it does not need the extra width.
+            // Setup hides the tree, so it does not need the extra width.
             // Set before the window is shown so it is centered at this size.
             if (setupMode)
             {
@@ -52,9 +76,9 @@ namespace SimpleLLMChatGUI
             SystemItem.Tag = SystemPage;
             ToolsItem.Tag = ToolsPage;
 
-            _toolsDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tools");
-            _availableTools = ToolOptionsRegistry.LoadToolDisplayNames(_toolsDir);
-            _toolOptions = ToolOptionsRegistry.LoadOptionsFromDirectory(_toolsDir);
+            string toolsDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tools");
+            _availableTools = ToolOptionsRegistry.LoadToolDisplayNames(toolsDir);
+            _toolOptions = ToolOptionsRegistry.LoadOptionsFromDirectory(toolsDir);
 
             _systemFonts = Fonts.SystemFontFamilies
                 .Select(f => f.Source)
@@ -65,17 +89,79 @@ namespace SimpleLLMChatGUI
             InitializeDefaults();
         }
 
+        private void Window_Loaded(object sender, RoutedEventArgs e)
+        {
+            FontHandler.ApplyFontToWindow(this);
+
+            LoadSettings(App.Config);
+            RestrictToDigits(ChatHistoryLimitTextBox);
+
+            List<string> modes;
+            try
+            {
+                modes = ModeRegistry.List();
+            }
+            catch (Exception ex)
+            {
+                ShowError("Failed to read the modes folder: " + ex.Message);
+                modes = new List<string>();
+            }
+            foreach (string mode in modes)
+                AddEditor(mode);
+            PlaceIndexPanel();
+
+            // Modes start collapsed, but a lone Default has nothing to tell apart from:
+            // its pages (model, prompt, tools) are shown.
+            if (_modes.Count == 1)
+                _modes[0].Node.IsExpanded = true;
+
+            if (_setupMode)
+                EnterSetupMode();
+            else
+                AppearanceItem.IsSelected = true;
+
+            IndexingStatusHub.Updated += OnIndexingStatusUpdated;
+            RefreshIndexingStatusUi();
+            Closed += Options_Closed;
+        }
+
+        // --- Buttons ---
+
         private void SaveButton_Click(object sender, RoutedEventArgs e)
         {
-            SaveCurrentSettings();
-            DialogResult = true;
-            Close();
+            if (ApplyChanges())
+                DialogResult = true;
+        }
+
+        private void ApplyButton_Click(object sender, RoutedEventArgs e)
+        {
+            ApplyChanges();
         }
 
         private void CancelButton_Click(object sender, RoutedEventArgs e)
         {
             DialogResult = false;
-            Close();
+        }
+
+        /// <summary>Writes globalsettings.ini and every mode's mode.ini, then raises <see cref="Applied"/>.</summary>
+        private bool ApplyChanges()
+        {
+            try
+            {
+                SaveGlobalSettings();
+                ModeRegistry.EnsureDefault();
+                foreach (ModeEditor mode in _modes)
+                    mode.Save();
+            }
+            catch (Exception ex)
+            {
+                ShowError("Failed to save settings: " + ex.Message);
+                return false;
+            }
+
+            if (Applied != null)
+                Applied();
+            return true;
         }
 
         private void ChooseColorsButton_Click(object sender, RoutedEventArgs e)
@@ -87,17 +173,16 @@ namespace SimpleLLMChatGUI
             colorsForm.ShowDialog();
         }
 
-        private void ModelListButton_Click(object sender, RoutedEventArgs e)
+        /// <summary>A model from the LLM server on the System page (a mode's Model List).</summary>
+        internal string PickModel(string current)
         {
             string baseUrl = ServerURL != null ? ServerURL.Trim() : string.Empty;
-            string picked = ModelChooserDialog.Pick(
+            return ModelChooserDialog.Pick(
                 this,
                 baseUrl,
                 ApiKeyPasswordBox.Password,
-                Model,
+                current,
                 "Enter an LLM server URL before listing models.");
-            if (picked != null)
-                Model = picked;
         }
 
         private void JevModelListButton_Click(object sender, RoutedEventArgs e)
@@ -135,41 +220,243 @@ namespace SimpleLLMChatGUI
                 EmbeddingsModel = picked;
         }
 
-        private void CategoryListBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        // --- The tree ---
+
+        /// <summary>
+        /// Shows the selected item's page. Application and Modes have no pages of their own:
+        /// they open their first item (Appearance, Default). Picking a mode expands it.
+        /// </summary>
+        private void CategoryTree_SelectedItemChanged(object sender, RoutedPropertyChangedEventArgs<object> e)
         {
             // Fires during InitializeComponent, before the pages exist.
-            if (ContentGrid == null) return;
+            if (ContentGrid == null || _setupMode)
+                return;
 
-            foreach (UIElement page in ContentGrid.Children)
-                page.Visibility = Visibility.Collapsed;
+            var item = CategoryTree.SelectedItem as TreeViewItem;
+            if (item == ApplicationItem || item == ModesItem)
+            {
+                TreeViewItem first = item == ApplicationItem ? AppearanceItem
+                    : DefaultEditor != null ? DefaultEditor.Node : null;
+                if (first != null)
+                {
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        item.IsExpanded = true;
+                        first.IsSelected = true;
+                    }));
+                }
+                return;
+            }
 
-            var item = CategoryListBox.SelectedItem as ListBoxItem;
-            var selectedPage = item != null ? item.Tag as UIElement : null;
-            if (selectedPage != null)
-                selectedPage.Visibility = Visibility.Visible;
+            ShowPage(item != null ? item.Tag as UIElement : null);
 
-            if (_setupMode)
-                UpdateSetupButtons();
+            // A mode opens when picked and stays open; modes start collapsed.
+            ModeEditor owner = EditorFor(item);
+            if (owner != null)
+                owner.Node.IsExpanded = true;
         }
 
-        private void Window_Loaded(object sender, RoutedEventArgs e)
+        private void ShowPage(UIElement page)
         {
-            FontHandler.ApplyFontToWindow(this);
-
-            var config = App.Config;
-            LoadSettings(config);
-            BuildToolOptionsUI(config);
-            BuildToolModesUI(config);
-            RestrictToDigits(MaxConsecutiveFailedToolCallsTextBox);
-            RestrictToDigits(ChatHistoryLimitTextBox);
-
-            if (_setupMode)
-                EnterSetupMode();
-
-            IndexingStatusHub.Updated += OnIndexingStatusUpdated;
-            RefreshIndexingStatusUi();
-            Closed += Options_Closed;
+            foreach (UIElement child in ContentGrid.Children)
+                child.Visibility = Visibility.Collapsed;
+            if (page != null)
+                page.Visibility = Visibility.Visible;
         }
+
+        /// <summary>The mode whose branch <paramref name="item"/> is in, or null.</summary>
+        private ModeEditor EditorFor(TreeViewItem item)
+        {
+            if (item == null)
+                return null;
+            foreach (ModeEditor mode in _modes)
+            {
+                if (item == mode.Node || mode.Node.Items.Contains(item))
+                    return mode;
+            }
+            return null;
+        }
+
+        private ModeEditor DefaultEditor
+        {
+            get { return _modes.FirstOrDefault(m => m.IsDefault); }
+        }
+
+        private ModeEditor AddEditor(string name)
+        {
+            var mode = new ModeEditor(this, name, _availableTools, _toolOptions);
+            foreach (FrameworkElement page in mode.Pages)
+                ContentGrid.Children.Add(page);
+            if (!mode.IsDefault)
+                AttachModeMenu(mode);
+            _modes.Add(mode);
+            PlaceInTree(mode);
+            return mode;
+        }
+
+        /// <summary>Puts the mode's branch in order under Modes: Default, then by name.</summary>
+        private void PlaceInTree(ModeEditor mode)
+        {
+            var selected = CategoryTree.SelectedItem as TreeViewItem;
+            ModesItem.Items.Remove(mode.Node);
+
+            int index = 0;
+            foreach (ModeEditor other in _modes)
+            {
+                if (other != mode && (other.IsDefault
+                    || (!mode.IsDefault && string.Compare(other.Name, mode.Name, StringComparison.OrdinalIgnoreCase) < 0)))
+                    index++;
+            }
+            ModesItem.Items.Insert(index, mode.Node);
+
+            // Removing the branch dropped the tree's selection if it was in it.
+            if (selected != null && EditorFor(selected) == mode)
+            {
+                selected.IsSelected = false;
+                selected.IsSelected = true;
+            }
+        }
+
+        // Rename and Delete on the mode's own item; its pages' items have no menu.
+        private void AttachModeMenu(ModeEditor mode)
+        {
+            var rename = new MenuItem { Header = "Rename..." };
+            rename.Click += (s, e) => RenameMode(mode);
+            var delete = new MenuItem { Header = "Delete" };
+            delete.Click += (s, e) => DeleteMode(mode);
+
+            mode.Node.ContextMenu = new ContextMenu();
+            mode.Node.ContextMenu.Items.Add(rename);
+            mode.Node.ContextMenu.Items.Add(delete);
+            mode.Node.ContextMenuOpening += (s, e) =>
+            {
+                if (ItemFrom(e.OriginalSource as DependencyObject) != mode.Node)
+                    e.Handled = true;
+            };
+        }
+
+        private static TreeViewItem ItemFrom(DependencyObject node)
+        {
+            while (node != null && !(node is TreeViewItem))
+                node = node is Visual ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
+            return node as TreeViewItem;
+        }
+
+        // --- Modes ---
+
+        private void AddModeButton_Click(object sender, RoutedEventArgs e)
+        {
+            string name = NamePrompt.Show(this, "Add Mode", "Name:", string.Empty, n => ModeRegistry.ValidateName(n));
+            if (name == null)
+                return;
+
+            try
+            {
+                ModeRegistry.Create(name);
+            }
+            catch (Exception ex)
+            {
+                ShowError("Failed to add the mode: " + ex.Message);
+                return;
+            }
+            AddEditor(name).Node.IsSelected = true;
+        }
+
+        internal void RenameMode(ModeEditor mode)
+        {
+            if (mode.IsDefault || BlockedWhileGenerating(mode, "renaming"))
+                return;
+
+            string oldName = mode.Name;
+            string name = NamePrompt.Show(this, "Rename Mode", "Name:", oldName, n => ModeRegistry.ValidateName(n, oldName));
+            if (name == null || string.Equals(name, oldName, StringComparison.Ordinal))
+                return;
+
+            try
+            {
+                ModeRegistry.Rename(oldName, name);
+            }
+            catch (Exception ex)
+            {
+                ShowError("Failed to rename the mode: " + ex.Message);
+                return;
+            }
+
+            mode.SetName(name);
+            PlaceInTree(mode);
+            if (ModeRenamed != null)
+                ModeRenamed(oldName, name);
+        }
+
+        internal void DeleteMode(ModeEditor mode)
+        {
+            if (mode.IsDefault || BlockedWhileGenerating(mode, "deleting"))
+                return;
+
+            MessageBoxResult answer = MessageBox.Show(this,
+                "Delete \"" + mode.Name + "\"? Deleting a mode will permanently delete all of its settings and data.",
+                "Delete Mode", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            if (answer != MessageBoxResult.Yes)
+                return;
+
+            try
+            {
+                ModeRegistry.Delete(mode.Name);
+            }
+            catch (Exception ex)
+            {
+                ShowError("Failed to delete the mode: " + ex.Message);
+                // Partly deleted: without its mode.ini, it is no longer a mode.
+                if (File.Exists(ModeRegistry.IniPathFor(mode.Name)))
+                    return;
+            }
+
+            bool wasSelected = EditorFor(CategoryTree.SelectedItem as TreeViewItem) == mode;
+            ModesItem.Items.Remove(mode.Node);
+            foreach (FrameworkElement page in mode.Pages)
+                ContentGrid.Children.Remove(page);
+            _modes.Remove(mode);
+
+            if (ModeDeleted != null)
+                ModeDeleted(mode.Name);
+            PlaceIndexPanel();   // It was on this mode's page if the CLI was in it.
+            if (wasSelected && DefaultEditor != null)
+                DefaultEditor.Node.IsSelected = true;
+        }
+
+        /// <summary>
+        /// The mode the CLI is in can't be renamed or deleted while it is replying: that would
+        /// move or remove its folder under it.
+        /// </summary>
+        private bool BlockedWhileGenerating(ModeEditor mode, string action)
+        {
+            bool inUse = string.Equals(mode.Name, App.Mode, StringComparison.OrdinalIgnoreCase);
+            if (!inUse || IsGenerating == null || !IsGenerating())
+                return false;
+
+            ShowError("\"" + mode.Name + "\" is in use. Please wait for generation using this mode to complete before "
+                + action + " it.");
+            return true;
+        }
+
+        /// <summary>Puts the index status on the RAG page of the mode the CLI is in.</summary>
+        private void PlaceIndexPanel()
+        {
+            ModeEditor active = _modes.FirstOrDefault(m => string.Equals(m.Name, App.Mode, StringComparison.OrdinalIgnoreCase))
+                ?? DefaultEditor;
+            if (active == null)
+                return;
+
+            var parent = RagIndexPanel.Parent as Panel;
+            if (parent == active.IndexHost)
+                return;
+            if (parent != null)
+                parent.Children.Remove(RagIndexPanel);
+            active.IndexHost.Children.Add(RagIndexPanel);
+            RagIndexPanel.Visibility = _setupMode ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        // --- First-run setup ---
 
         /// <summary>
         /// Shows Options as the first-run setup wizard when globalsettings.ini does not exist.
@@ -191,9 +478,8 @@ namespace SimpleLLMChatGUI
             Title = "SimpleLLMChat Setup";
             SetupHeader.Visibility = Visibility.Visible;
 
-            // Step-by-step: the category list stays as the step model but is not shown,
-            // and pages take the full width.
-            CategoryListBox.Visibility = Visibility.Collapsed;
+            // Step by step: the pages take the full width.
+            CategoryTree.Visibility = Visibility.Collapsed;
             Grid.SetColumn(ContentGrid, 0);
             Grid.SetColumnSpan(ContentGrid, 2);
 
@@ -205,26 +491,50 @@ namespace SimpleLLMChatGUI
                     heading.Visibility = Visibility.Collapsed;
             }
 
-            // The connection settings are the only ones needed to chat, so they come first.
-            CategoryListBox.Items.Remove(SystemItem);
-            CategoryListBox.Items.Insert(0, SystemItem);
-
-            // Nothing in tools\ means nothing to enable, approve, or time out.
-            if (_availableTools.Count == 0)
-                CategoryListBox.Items.Remove(ToolsItem);
-
-            // Indexing needs a running CLI, which setup does not have yet.
-            RagIndexPanel.Visibility = Visibility.Collapsed;
+            DefaultEditor.HideName();
 
             // Back / Next / Cancel; Next becomes Finish on the last step.
+            AddModeButton.Visibility = Visibility.Collapsed;
+            ApplyButton.Visibility = Visibility.Collapsed;
             BackButton.Visibility = Visibility.Visible;
             NextButton.Visibility = Visibility.Visible;
             NextButton.IsDefault = true;
             SaveButton.Visibility = Visibility.Collapsed;
             SaveButton.IsDefault = false;
 
-            CategoryListBox.SelectedIndex = 0;
-            UpdateSetupButtons();
+            ShowSetupStep(SetupSteps()[0]);
+        }
+
+        /// <summary>
+        /// The connection first (it is all that's needed to chat), then Default's model and
+        /// prompt, the rest, and tools last. Nothing in tools\ means no tool pages; a tool
+        /// package's page is a step while one of its tools is on.
+        /// </summary>
+        private List<TreeViewItem> SetupSteps()
+        {
+            ModeEditor mode = DefaultEditor;
+            var steps = new List<TreeViewItem> { SystemItem, mode.Node, AppearanceItem, RagItem, mode.RagNode };
+            if (_availableTools.Count > 0)
+            {
+                steps.Add(mode.ToolsNode);
+                steps.AddRange(mode.PackageNodes.Where(n => n.Visibility == Visibility.Visible));
+                steps.Add(ToolsItem);
+            }
+            return steps;
+        }
+
+        private void ShowSetupStep(TreeViewItem step)
+        {
+            _setupStep = step;
+            ShowPage(step.Tag as UIElement);
+
+            List<TreeViewItem> steps = SetupSteps();
+            int index = steps.IndexOf(step);
+            Label heading = FindPageHeading(step.Tag as DependencyObject);
+            SetupStepTitle.Text = string.Format("{0} ({1} of {2})",
+                heading != null ? heading.Content : step.Header, index + 1, steps.Count);
+            BackButton.IsEnabled = index > 0;
+            NextButton.Content = index >= steps.Count - 1 ? "Finish" : "Next >";
         }
 
         /// <summary>A page's bold section heading: the first size-14 Label in it.</summary>
@@ -244,83 +554,25 @@ namespace SimpleLLMChatGUI
             return null;
         }
 
-        private bool IsLastSetupStep
-        {
-            get { return CategoryListBox.SelectedIndex >= CategoryListBox.Items.Count - 1; }
-        }
-
-        private void UpdateSetupButtons()
-        {
-            int index = CategoryListBox.SelectedIndex;
-            var item = CategoryListBox.SelectedItem as ListBoxItem;
-            SetupStepTitle.Text = string.Format("{0} ({1} of {2})",
-                item != null ? item.Content : string.Empty, index + 1, CategoryListBox.Items.Count);
-            BackButton.IsEnabled = index > 0;
-            NextButton.Content = IsLastSetupStep ? "Finish" : "Next >";
-        }
-
         private void BackButton_Click(object sender, RoutedEventArgs e)
         {
-            if (CategoryListBox.SelectedIndex > 0)
-                CategoryListBox.SelectedIndex--;
+            List<TreeViewItem> steps = SetupSteps();
+            int index = steps.IndexOf(_setupStep);
+            if (index > 0)
+                ShowSetupStep(steps[index - 1]);
         }
 
         private void NextButton_Click(object sender, RoutedEventArgs e)
         {
-            if (IsLastSetupStep)
+            List<TreeViewItem> steps = SetupSteps();
+            int index = steps.IndexOf(_setupStep);
+            if (index >= steps.Count - 1)
                 SaveButton_Click(sender, e);
             else
-                CategoryListBox.SelectedIndex++;
+                ShowSetupStep(steps[index + 1]);
         }
 
-        private void LoadSettings(ConfigHandler config)
-        {
-            ServerURL = config.Get(AppSettings.LlmServer);
-            ApiKey = config.Get(AppSettings.ApiKey);
-            Model = config.Get(AppSettings.Model);
-            SysPrompt = ConfigHandler.DecodeStoredPrompt(config.Get(AppSettings.SysPrompt));
-            ContextWindowSize = config.Get(AppSettings.ContextWindowSize);
-            ChatHistoryLimit = config.Get(AppSettings.ChatHistoryLimit);
-            ChatTitlesByModel = config.Get(AppSettings.ChatTitlesByModel);
-            AssistantName = config.Get(AppSettings.AssistantName);
-            if (string.IsNullOrWhiteSpace(AssistantName))
-                AssistantName = AppConstants.DefaultAssistantName;
-            ThinkingDisplayModeText = config.Get(AppSettings.ThinkingDisplay).ToString();
-            ToolCallDisplayModeText = config.Get(AppSettings.ToolCallDisplay).ToString();
-            ToolOutputDisplayModeText = config.Get(AppSettings.ToolOutputDisplay).ToString();
-            MarkdownParsing = config.Get(AppSettings.MarkdownParsing);
-            ShowDocStatus = config.Get(AppSettings.ShowDocStatus);
-            ShowChatStatus = config.Get(AppSettings.ShowChatStatus);
-            CodeFontFamily = config.Get(AppSettings.CodeBlockFontFamily);
-            CustomFontFamily = config.Get(AppSettings.CustomFontFamily);
-            ChatFontSize = config.Get(AppSettings.FontSize);
-
-            RagEnabled = config.Get(AppSettings.RagEnabled);
-            RagChatHistory = config.Get(AppSettings.RagChatHistory);
-            RagKnowledgePath = config.Get(AppSettings.RagKnowledgePath);
-            RagMaxResults = config.Get(AppSettings.RagMaxResults);
-            IndexChunkLines = config.Get(AppSettings.IndexChunkLines);
-            IndexChunkOverlap = config.Get(AppSettings.IndexChunkOverlap);
-            RagMaxSnippetLength = config.Get(AppSettings.RagMaxSnippetLength);
-            RagRetrieveMode = config.Get(AppSettings.RagRetrieveMode);
-            string allowedExt = config.Get(AppSettings.RagAllowedExtensions);
-            RagAllowedExtensions = string.IsNullOrEmpty(allowedExt)
-                ? AppConstants.DefaultRagAllowedExtensions
-                : allowedExt;
-            EmbeddingsEndpoint = config.Get(AppSettings.EmbeddingsEndpoint);
-            EmbeddingsModel = config.Get(AppSettings.EmbeddingsModel);
-            EmbeddingsApiKey = config.Get(AppSettings.EmbeddingsApiKey);
-            JevBaseUrl = config.Get(AppSettings.JevBaseUrl);
-            JevApiKey = config.Get(AppSettings.JevApiKey);
-            JevModel = config.Get(AppSettings.JevModel);
-            ShowJevConfidence = config.Get(AppSettings.ShowJevConfidence);
-            MaxConsecutiveFailedToolCalls = config.Get(AppSettings.MaxConsecutiveFailedToolCalls);
-
-            ApiKeyPasswordBox.Password = ApiKey;
-            EmbeddingsApiKeyPasswordBox.Password = EmbeddingsApiKey;
-            JevApiKeyPasswordBox.Password = JevApiKey;
-            ApplyRetrieveModeToCombo();
-        }
+        // --- Index ---
 
         private void Options_Closed(object sender, EventArgs e)
         {
@@ -345,47 +597,40 @@ namespace SimpleLLMChatGUI
                 ClearIndexButton.IsEnabled = !status.IsBusy;
         }
 
-        private void ApplyRetrieveModeToCombo()
-        {
-            if (RagRetrieveModeComboBox == null)
-                return;
-            RagRetrieveModeComboBox.SelectedIndex =
-                string.Equals(RagRetrieveMode, "everyturn", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
-        }
-
-        private void SyncRetrieveModeFromCombo()
-        {
-            if (RagRetrieveModeComboBox == null)
-                return;
-            RagRetrieveMode = RagRetrieveModeComboBox.SelectedIndex == 1 ? "everyturn" : "newchat";
-        }
-
+        // Saving reloads the CLI (or starts it), which indexes.
         private void BuildIndexButton_Click(object sender, RoutedEventArgs e)
         {
-            SaveCurrentSettings();
-            App.LoadSettings();
-
-            if (_processHandler != null && _processHandler.IsProcessRunning)
-                _processHandler.SendReload();
-            else
-                MessageBox.Show(this, "Start a chat session first so the CLI can build the index.", "RAG", MessageBoxButton.OK, MessageBoxImage.Information);
-        }
-
-        private void SaveCurrentSettings()
-        {
-            ApiKey = ApiKeyPasswordBox.Password;
-            EmbeddingsApiKey = EmbeddingsApiKeyPasswordBox.Password;
-            JevApiKey = JevApiKeyPasswordBox.Password;
-            SyncRetrieveModeFromCombo();
-            SaveIni(App.ConfigFilePath);
+            ApplyChanges();
         }
 
         private void ClearIndexButton_Click(object sender, RoutedEventArgs e)
         {
-            if (_processHandler != null && _processHandler.IsProcessRunning)
-                _processHandler.SendInput("/clearindex");
+            ProcessHandler process = _processHandler != null ? _processHandler() : null;
+            if (process != null && process.IsProcessRunning)
+                process.SendInput("/clearindex");
             else
                 MessageBox.Show(this, "Start a chat session first so the CLI can clear the index.", "RAG", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+
+        // --- Helpers ---
+
+        internal static void RestrictToDigits(TextBox textBox)
+        {
+            textBox.PreviewTextInput += (s, e) => { e.Handled = !e.Text.All(char.IsDigit); };
+            DataObject.AddPastingHandler(textBox, (s, e) =>
+            {
+                if (e.DataObject.GetDataPresent(DataFormats.Text))
+                {
+                    string text = (string)e.DataObject.GetData(DataFormats.Text);
+                    if (!text.All(char.IsDigit)) e.CancelCommand();
+                }
+                else e.CancelCommand();
+            });
+        }
+
+        private void ShowError(string message)
+        {
+            MessageBox.Show(this, message, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
         }
 
         private static string JevModelsBaseUrl(string decisionUrl)

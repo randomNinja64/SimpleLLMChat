@@ -336,6 +336,86 @@ namespace SimpleLLMChatGUI.Tests
             }
         }
 
+        /// <summary>Clicks Options and returns its window.</summary>
+        public AutomationElement OpenOptions(int timeoutMs)
+        {
+            Click(_window, "Options");
+            return WaitForDialog("Options", timeoutMs);
+        }
+
+        /// <summary>A window of the GUI's titled <paramref name="title"/> (Options, its prompts, message boxes).</summary>
+        public AutomationElement WaitForDialog(string title, int timeoutMs)
+        {
+            Condition isDialog = new AndCondition(
+                new PropertyCondition(AutomationElement.ProcessIdProperty, _gui.Id),
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Window),
+                new PropertyCondition(AutomationElement.NameProperty, title));
+
+            Stopwatch sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                AutomationElement dialog =
+                    AutomationElement.RootElement.FindFirst(TreeScope.Children, isDialog)
+                    ?? _window.FindFirst(TreeScope.Descendants, isDialog);
+                if (dialog != null)
+                    return dialog;
+                Thread.Sleep(100);
+            }
+            throw new TestFailureException("\"" + title + "\" window did not appear within " + timeoutMs + " ms");
+        }
+
+        /// <summary>Waits for a window found by <see cref="WaitForDialog"/> to close.</summary>
+        public static bool WaitForClosed(AutomationElement dialog, int timeoutMs)
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                try
+                {
+                    if (dialog.Current.IsOffscreen && dialog.Current.BoundingRectangle.IsEmpty)
+                        return true;
+                }
+                catch (ElementNotAvailableException)
+                {
+                    return true;
+                }
+                Thread.Sleep(100);
+            }
+            return false;
+        }
+
+        /// <summary>Presses the button in <paramref name="root"/> with this automation id, or else this name.</summary>
+        public static void Click(AutomationElement root, string idOrName)
+        {
+            AutomationElement button = FindIn(root, idOrName) ?? root.FindFirst(TreeScope.Descendants,
+                new AndCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button),
+                    new PropertyCondition(AutomationElement.NameProperty, idOrName)));
+            if (button == null)
+                throw new TestFailureException("Button not found: " + idOrName);
+            ((InvokePattern)button.GetCurrentPattern(InvokePattern.Pattern)).Invoke();
+        }
+
+        /// <summary>Types into the text box with this automation id (replacing its text).</summary>
+        public static void SetText(AutomationElement root, string automationId, string text)
+        {
+            AutomationElement box = FindIn(root, automationId);
+            if (box == null)
+                throw new TestFailureException("Text box not found: " + automationId);
+            ((ValuePattern)box.GetCurrentPattern(ValuePattern.Pattern)).SetValue(text);
+        }
+
+        /// <summary>Selects the first tree item named <paramref name="name"/> (Options' categories).</summary>
+        public static void SelectTreeItem(AutomationElement root, string name)
+        {
+            AutomationElement item = root.FindFirst(TreeScope.Descendants, new AndCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.TreeItem),
+                new PropertyCondition(AutomationElement.NameProperty, name)));
+            if (item == null)
+                throw new TestFailureException("Tree item not found: " + name);
+            ((SelectionItemPattern)item.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        }
+
         /// <summary>True while a reply is generating (the input is disabled).</summary>
         public bool IsGenerating()
         {

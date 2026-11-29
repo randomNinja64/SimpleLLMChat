@@ -621,22 +621,33 @@ namespace SimpleLLMChatGUI
 
         private void optionsButton_Click(object sender, RoutedEventArgs e)
         {
-            var optionsDialog = new Options(processHandler);
-            optionsDialog.Owner = this;
-
-            if (optionsDialog.ShowDialog() == true)
+            var optionsDialog = new Options(() => processHandler)
             {
-                ApplySavedSettings();
-                RefreshModeSelector();
-                // The chat history limit may have been turned on or off.
-                if (historyPanel.Visibility == Visibility.Visible)
-                    RefreshHistory();
+                Owner = this,
+                IsGenerating = () => _generating
+            };
+            optionsDialog.Applied += OnOptionsApplied;
+            optionsDialog.ModeRenamed += OnModeRenamed;
+            optionsDialog.ModeDeleted += OnModeDeleted;
+            optionsDialog.ShowDialog();
 
-                if (processHandler != null && processHandler.IsProcessRunning)
-                    processHandler.SendReload();
-                else
-                    ClearChatAndRestart();
-            }
+            // Modes added in Options are listed whichever button closed it.
+            RefreshModeSelector();
+        }
+
+        // OK, Apply or Index Now in Options.
+        private void OnOptionsApplied()
+        {
+            ApplySavedSettings();
+            RefreshModeSelector();
+            // The chat history limit may have been turned on or off.
+            if (historyPanel.Visibility == Visibility.Visible)
+                RefreshHistory();
+
+            if (processHandler != null && processHandler.IsProcessRunning)
+                processHandler.SendReload();
+            else
+                ClearChatAndRestart();
         }
 
         /// <summary>Reloads globalsettings.ini after Options or setup saved it and re-applies appearance.</summary>

@@ -27,17 +27,38 @@ namespace SimpleLLMChatGUI.Tests
                 TestAssert.Contains(escaped, "\\t", "tab");
             });
 
-            TestRunner.Run("SettingsIniWriter.write_roundtrip", () =>
+            TestRunner.Run("SettingsIniWriter.write_by_scope", () =>
             {
                 using (TempWorkspace ws = new TempWorkspace("gui-ini"))
                 {
-                    string path = ws.Combine("globalsettings.ini");
-                    SettingsIniWriter.WriteInitialConfig(
-                        path, "key", "http://127.0.0.1:9", "test-model", "Hello", 4096);
-                    TestAssert.True(File.Exists(path), "exists");
-                    string text = File.ReadAllText(path);
-                    TestAssert.Contains(text, "llmserver=http://127.0.0.1:9", "server");
-                    TestAssert.Contains(text, "model=test-model", "model");
+                    var values = new Dictionary<string, string>
+                    {
+                        { "llmserver", "http://127.0.0.1:9" },
+                        { "model", "test-model" },
+                        { "sysprompt", SettingsIniWriter.StoredPrompt("Hello\nthere") }
+                    };
+                    string global = ws.Combine("globalsettings.ini");
+                    string mode = ws.Combine("mode.ini");
+                    SettingsIniWriter.Write(global, SettingScope.Global, values);
+                    SettingsIniWriter.Write(mode, SettingScope.Mode, values, new[]
+                    {
+                        new KeyValuePair<string, List<string>>("Tools", new List<string> { "tooltimeout.x=5" }),
+                        new KeyValuePair<string, List<string>>("Other", new List<string>())
+                    });
+
+                    var config = new ConfigHandler(global, mode);
+                    TestAssert.Equal("http://127.0.0.1:9", config.Get(AppSettings.LlmServer), "global value");
+                    TestAssert.Equal("test-model", config.Get(AppSettings.Model), "mode value");
+                    TestAssert.Equal("Hello\nthere", ConfigHandler.DecodeStoredPrompt(config.Get(AppSettings.SysPrompt)), "prompt round trip");
+                    TestAssert.Equal(50, config.Get(AppSettings.ChatHistoryLimit), "missing value: default");
+                    TestAssert.Equal("5", config.GetConfigValue("tooltimeout.x"), "extra line");
+
+                    string globalText = File.ReadAllText(global);
+                    string modeText = File.ReadAllText(mode);
+                    TestAssert.True(!HasKey(globalText, "model"), "no mode keys in globalsettings.ini");
+                    TestAssert.True(!HasKey(modeText, "llmserver"), "no global keys in mode.ini");
+                    TestAssert.True(!modeText.Contains("[Other]"), "empty section left out");
+                    TestAssert.Equal(1, modeText.Split(new[] { "[Tools]" }, StringSplitOptions.None).Length - 1, "extra lines join their section");
                 }
             });
 
@@ -230,6 +251,80 @@ namespace SimpleLLMChatGUI.Tests
                         gui.SendTurn("next", 60000);
                         TestAssert.Equal("research-model", RequestModel(server, 1), "applied once the reply ended");
                         TestAssert.Equal("Research", gui.ReadMode(), "still shown");
+                    }
+                }
+            });
+
+            TestRunner.Run("gui.options_modes", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = PackageGuiWorkspace())
+                {
+                    server.StreamDelayMs = 0;
+                    server.EnqueueContent("renamed-reply");
+                    server.EnqueueContent("default-reply");
+                    WriteGuiIni(ws.Path, server.BaseUrl + "/v1");
+                    WriteResearchMode(ws.Path);
+                    string modes = Path.Combine(ws.Path, "modes");
+                    File.AppendAllText(Path.Combine(modes, "Research", "mode.ini"), "handadded=keepme\r\n");
+
+                    using (GuiDriver gui = new GuiDriver(ws.Path))
+                    {
+                        gui.WaitUntilReady(30000);
+                        gui.SelectMode("Research");
+                        TestAssert.True(WaitForFileContains(Path.Combine(ws.Path, "layout.ini"), "mode=Research", 10000),
+                            "the CLI is in Research");
+
+                        // Add: created at once, from Default's settings.
+                        System.Windows.Automation.AutomationElement options = gui.OpenOptions(10000);
+                        GuiDriver.Click(options, "AddModeButton");
+                        System.Windows.Automation.AutomationElement prompt = gui.WaitForDialog("Add Mode", 10000);
+                        GuiDriver.SetText(prompt, "modeNameBox", "Writer");
+                        GuiDriver.Click(prompt, "modeNameOk");
+                        TestAssert.True(WaitForFileContains(Path.Combine(modes, "Writer", "mode.ini"), "model=test-model", 10000),
+                            "added with Default's settings");
+
+                        // Rename the mode in use: its folder, data and all, and the CLI follow.
+                        GuiDriver.SelectTreeItem(options, "Research");
+                        GuiDriver.Click(options, "modeRename");
+                        prompt = gui.WaitForDialog("Rename Mode", 10000);
+                        GuiDriver.SetText(prompt, "modeNameBox", "Study");
+                        GuiDriver.Click(prompt, "modeNameOk");
+                        TestAssert.True(GuiDriver.WaitForClosed(prompt, 10000), "rename prompt closed");
+                        TestAssert.True(File.Exists(Path.Combine(modes, "Study", "mode.ini")), "folder renamed");
+                        TestAssert.True(!Directory.Exists(Path.Combine(modes, "Research")), "old folder gone");
+
+                        // Apply writes each file only its own settings, and keeps keys Options doesn't show.
+                        GuiDriver.Click(options, "ApplyButton");
+                        TestAssert.True(WaitForFileContains(Path.Combine(modes, "Study", "mode.ini"), "[Other]", 10000), "applied");
+                        string study = File.ReadAllText(Path.Combine(modes, "Study", "mode.ini"));
+                        string global = File.ReadAllText(Path.Combine(ws.Path, "globalsettings.ini"));
+                        TestAssert.Contains(study, "model=research-model", "mode setting kept");
+                        TestAssert.Contains(study, "handadded=keepme", "unknown key kept");
+                        TestAssert.True(!HasKey(study, "llmserver"), "no global settings in mode.ini");
+                        TestAssert.True(HasKey(global, "llmserver"), "global setting kept");
+                        TestAssert.True(!HasKey(global, "model"), "no mode settings in globalsettings.ini");
+
+                        GuiDriver.Click(options, "OK");
+                        TestAssert.True(GuiDriver.WaitForClosed(options, 10000), "Options closed");
+                        TestAssert.True(gui.WaitForMode("Study", 10000), "the dropdown follows the rename");
+                        TestAssert.Equal("Default|Study|Writer", gui.ReadModes(), "added mode listed");
+                        gui.SendTurn("one", 60000);
+                        TestAssert.Equal("research-model", RequestModel(server, 0), "the CLI reads the renamed folder");
+
+                        // Delete the mode in use: confirmed, and the chat goes on in Default.
+                        options = gui.OpenOptions(10000);
+                        GuiDriver.SelectTreeItem(options, "Study");
+                        GuiDriver.Click(options, "modeDelete");
+                        GuiDriver.Click(gui.WaitForDialog("Delete Mode", 10000), "Yes");
+                        TestAssert.True(WaitForGone(Path.Combine(modes, "Study"), 10000), "folder deleted");
+                        GuiDriver.Click(options, "Cancel");
+                        TestAssert.True(GuiDriver.WaitForClosed(options, 10000), "Options closed");
+
+                        TestAssert.True(gui.WaitForMode("Default", 10000), "back in Default");
+                        TestAssert.Equal("Default|Writer", gui.ReadModes(), "deleted mode gone");
+                        gui.SendTurn("two", 60000);
+                        TestAssert.Equal("test-model", RequestModel(server, 1), "the CLI switched to Default");
                     }
                 }
             });
@@ -477,18 +572,29 @@ namespace SimpleLLMChatGUI.Tests
 
         static void WriteGuiIni(string dir, string llmServer)
         {
-            string path = Path.Combine(dir, "globalsettings.ini");
-            SettingsIniWriter.WriteInitialConfig(
-                path,
-                "test-key",
-                llmServer,
-                "test-model",
-                "You are a test assistant.",
-                8192);
-            // The CLI reads model, prompt and tools from the mode; until the GUI writes
-            // modes itself, Default gets a copy (each lookup reads its own file).
+            SettingsIniWriter.Write(Path.Combine(dir, "globalsettings.ini"), SettingScope.Global,
+                new Dictionary<string, string> { { "apikey", "test-key" }, { "llmserver", llmServer } });
             Directory.CreateDirectory(Path.GetDirectoryName(DefaultModeIni(dir)));
-            File.Copy(path, DefaultModeIni(dir), true);
+            SettingsIniWriter.Write(DefaultModeIni(dir), SettingScope.Mode, new Dictionary<string, string>
+            {
+                { "model", "test-model" },
+                { "sysprompt", SettingsIniWriter.StoredPrompt("You are a test assistant.") },
+                { "contextWindowSize", "8192" }
+            });
+        }
+
+        /// <summary>Whether the INI text has a <c>key=</c> line (not just a key ending in <paramref name="key"/>).</summary>
+        static bool HasKey(string iniText, string key)
+        {
+            return System.Text.RegularExpressions.Regex.IsMatch(iniText, "(?m)^" + key + "=");
+        }
+
+        static bool WaitForGone(string directory, int timeoutMs)
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            while (Directory.Exists(directory) && sw.ElapsedMilliseconds < timeoutMs)
+                System.Threading.Thread.Sleep(100);
+            return !Directory.Exists(directory);
         }
 
         /// <summary>A Research mode: Default's settings with its own model.</summary>

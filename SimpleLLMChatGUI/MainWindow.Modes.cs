@@ -100,6 +100,42 @@ namespace SimpleLLMChatGUI
             ShowMode(_mode);
         }
 
+        /// <summary>
+        /// Options renamed a mode (its folder has moved). The mode in use follows it at once,
+        /// so settings read from the new folder; the CLI is told (it is idle: Options doesn't
+        /// rename the mode in use during a reply).
+        /// </summary>
+        private void OnModeRenamed(string oldName, string newName)
+        {
+            if (SameMode(_pendingMode, oldName))
+                _pendingMode = newName;
+            if (SameMode(_mode, oldName))
+                SwitchNow(newName);
+            RefreshModeSelector();
+        }
+
+        /// <summary>Options deleted a mode. If it was in use, the chat goes on in Default.</summary>
+        private void OnModeDeleted(string name)
+        {
+            if (SameMode(_pendingMode, name))
+                _pendingMode = null;
+            if (SameMode(_mode, name))
+                SwitchNow(ModeRegistry.DefaultName);
+            RefreshModeSelector();
+        }
+
+        private void SwitchNow(string mode)
+        {
+            SetMode(mode);
+            if (processHandler != null && processHandler.IsProcessRunning)
+                processHandler.SendMode(mode);
+        }
+
+        private static bool SameMode(string a, string b)
+        {
+            return a != null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+        }
+
         /// <summary>The mode to start the CLI in: a held pick, else the mode in use; Default if it is gone.</summary>
         private string TakeStartMode()
         {
