@@ -13,6 +13,9 @@ namespace SimpleLLMChatGUI
         public const string LayoutFileName = "layout.ini";
         public static ConfigHandler Config;
 
+        /// <summary>The mode <see cref="Config"/> reads: the one the CLI is in.</summary>
+        public static string Mode { get; private set; } = ModeRegistry.DefaultName;
+
         /// <summary>Absolute path to globalsettings.ini in the data folder.</summary>
         public static string ConfigFilePath
         {
@@ -67,7 +70,14 @@ namespace SimpleLLMChatGUI
         public static void LoadSettings()
         {
             NeedsOnboarding = !File.Exists(ConfigFilePath);
-            Config = new ConfigHandler(ConfigFilePath, ModeRegistry.IniPathFor(ModeRegistry.DefaultName));
+            Config = new ConfigHandler(ConfigFilePath, ModeRegistry.IniPathFor(Mode));
+        }
+
+        /// <summary>Reads <paramref name="mode"/>'s settings from now on.</summary>
+        public static void UseMode(string mode)
+        {
+            Mode = mode;
+            Config.LoadMode(ModeRegistry.IniPathFor(mode));
         }
     }
 }

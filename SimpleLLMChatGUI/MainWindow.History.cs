@@ -42,8 +42,11 @@ namespace SimpleLLMChatGUI
         // Whether the chat was scrolled to its end when a sidebar drag began.
         private bool _chatAtEndBeforeDrag;
 
-        /// <summary>Reopens the sidebar as it was left, at its saved width.</summary>
-        private void RestoreSidebar()
+        /// <summary>
+        /// Restores what layout.ini remembers: the sidebar as it was left, at its saved
+        /// width, and the mode last used (checked when the CLI starts in it).
+        /// </summary>
+        private void RestoreLayout()
         {
             Dictionary<string, string> layout;
             try
@@ -61,6 +64,10 @@ namespace SimpleLLMChatGUI
                 && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out width))
                 _sidebarWidth = Math.Max(SidebarMinWidth, Math.Min(SidebarMaxWidth, width));   // A hand-edited file.
 
+            // Before the sidebar opens: opening it saves the layout, mode included.
+            if (layout.TryGetValue(ModeKey, out text) && text.Trim().Length > 0)
+                _mode = text.Trim();
+
             if (layout.TryGetValue(SidebarOpenKey, out text) && text.Trim() == "1")
                 historyButton.IsChecked = true;   // Opens it through historyButton_Toggled.
         }
@@ -72,7 +79,8 @@ namespace SimpleLLMChatGUI
                 File.WriteAllLines(App.LayoutFilePath, new[]
                 {
                     SidebarOpenKey + "=" + (historyButton.IsChecked == true ? "1" : "0"),
-                    SidebarWidthKey + "=" + ((int)_sidebarWidth).ToString(CultureInfo.InvariantCulture)
+                    SidebarWidthKey + "=" + ((int)_sidebarWidth).ToString(CultureInfo.InvariantCulture),
+                    ModeKey + "=" + _mode
                 });
             }
             catch (Exception)

@@ -21,6 +21,7 @@ namespace SimpleLLMChatGUI
         public event Action<int> StatusReceived;
         public event Action<string> SessionSaved;
         public event Action<string> WorkspaceReceived;
+        public event Action<string> ModeReceived;
 
         private ChatPipeClient chatPipeClient;
 
@@ -33,7 +34,8 @@ namespace SimpleLLMChatGUI
         {
         }
 
-        public bool StartProcess(string executablePath)
+        /// <summary>Starts the CLI in <paramref name="mode"/> (a mode that exists: see ModeRegistry.Resolve).</summary>
+        public bool StartProcess(string executablePath, string mode)
         {
             try
             {
@@ -50,7 +52,8 @@ namespace SimpleLLMChatGUI
                 llmProcess.StartInfo.RedirectStandardInput = true;
                 llmProcess.StartInfo.StandardErrorEncoding = Encoding.UTF8;
                 llmProcess.StartInfo.CreateNoWindow = true;
-                llmProcess.StartInfo.Arguments = "--no-banners " + DataDirArgs.ToArgument();
+                // Mode names are folder names: no quotes, no trailing backslash.
+                llmProcess.StartInfo.Arguments = "--no-banners --mode \"" + mode + "\" " + DataDirArgs.ToArgument();
                 llmProcess.ErrorDataReceived += OnErrorDataReceived;
                 llmProcess.Start();
                 // The CLI reads stdin as UTF-8; Process.StandardInput would use the ANSI code page.
@@ -67,6 +70,7 @@ namespace SimpleLLMChatGUI
                 chatPipeClient.BlockEnded += OnChatPipeBlockEnded;
                 chatPipeClient.SessionReceived += OnChatPipeSession;
                 chatPipeClient.WorkspaceReceived += OnChatPipeWorkspace;
+                chatPipeClient.ModeReceived += OnChatPipeMode;
                 chatPipeClient.Start();
 
                 // Chat output arrives on the chat pipe. Stdout is only drained
@@ -129,6 +133,13 @@ namespace SimpleLLMChatGUI
                 handler(workspace);
         }
 
+        private void OnChatPipeMode(string mode)
+        {
+            Action<string> handler = ModeReceived;
+            if (handler != null)
+                handler(mode);
+        }
+
         private void OnChatPipeReady()
         {
             Action handler = GenerationComplete;
@@ -163,6 +174,7 @@ namespace SimpleLLMChatGUI
                 chatPipeClient.BlockEnded -= OnChatPipeBlockEnded;
                 chatPipeClient.SessionReceived -= OnChatPipeSession;
                 chatPipeClient.WorkspaceReceived -= OnChatPipeWorkspace;
+                chatPipeClient.ModeReceived -= OnChatPipeMode;
                 chatPipeClient.Dispose();
                 chatPipeClient = null;
             }
@@ -204,6 +216,11 @@ namespace SimpleLLMChatGUI
             string command = "/image " + quotedPath + " " + prompt;
 
             return SendInput(command);
+        }
+
+        public bool SendMode(string mode)
+        {
+            return SendInput("/mode " + mode);
         }
 
         public bool SendReasoningEffort(string effort)
@@ -324,6 +341,7 @@ namespace SimpleLLMChatGUI
             StatusReceived = null;
             SessionSaved = null;
             WorkspaceReceived = null;
+            ModeReceived = null;
             if (llmProcess != null && !llmProcess.HasExited)
             {
                 try { llmProcess.Kill(); }

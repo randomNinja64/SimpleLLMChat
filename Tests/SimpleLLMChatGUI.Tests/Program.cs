@@ -1,3 +1,4 @@
+using Newtonsoft.Json.Linq;
 using SimpleLLMChatGUI;
 using System;
 using System.Collections.Generic;
@@ -163,6 +164,72 @@ namespace SimpleLLMChatGUI.Tests
                         gui.SendTurn("second chat", 60000);
                         TestAssert.True(gui.WaitForHistory("second chat*|first chat", 10000),
                             "newest first, new chat current: " + gui.ReadHistory());
+                    }
+                }
+            });
+
+            TestRunner.Run("gui.mode_dropdown_and_last_used", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = PackageGuiWorkspace())
+                {
+                    server.StreamDelayMs = 0;
+                    server.EnqueueContent("research-reply");
+                    server.EnqueueContent("default-reply");
+                    WriteGuiIni(ws.Path, server.BaseUrl + "/v1");
+                    WriteResearchMode(ws.Path);
+                    // Last used, as typed by hand: matched ignoring case.
+                    File.WriteAllText(Path.Combine(ws.Path, "layout.ini"), "mode=research\r\n");
+
+                    using (GuiDriver gui = new GuiDriver(ws.Path))
+                    {
+                        gui.WaitUntilReady(30000);
+                        TestAssert.Equal("Default|Research", gui.ReadModes(), "Default first");
+                        TestAssert.Equal("Research", gui.ReadMode(), "starts in the mode last used");
+
+                        gui.SendTurn("one", 60000);
+                        TestAssert.Equal("research-model", RequestModel(server, 0), "CLI started in it");
+
+                        gui.SelectMode("Default");
+                        gui.SendTurn("two", 60000);
+                        TestAssert.Equal("test-model", RequestModel(server, 1), "switched when idle");
+                        TestAssert.True(WaitForFileContains(Path.Combine(ws.Path, "layout.ini"), "mode=Default", 10000),
+                            "last used saved");
+                    }
+                }
+            });
+
+            TestRunner.Run("gui.mode_switch_held_until_reply_ends", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = PackageGuiWorkspace())
+                {
+                    server.StreamDelayMs = 100;   // 30 chunks: about 3 seconds of generating.
+                    server.EnqueueContent(new string('x', 480));
+                    server.EnqueueContent("after-switch");
+                    WriteGuiIni(ws.Path, server.BaseUrl + "/v1");
+                    WriteResearchMode(ws.Path);
+
+                    using (GuiDriver gui = new GuiDriver(ws.Path))
+                    {
+                        gui.WaitUntilReady(30000);
+                        TestAssert.Equal("Default", gui.ReadMode(), "Default without a last-used mode");
+
+                        gui.Submit("long one");
+                        Stopwatch sw = Stopwatch.StartNew();
+                        while (!gui.IsGenerating() && sw.ElapsedMilliseconds < 10000)
+                            System.Threading.Thread.Sleep(50);
+                        TestAssert.True(gui.IsGenerating(), "generating");
+
+                        gui.SelectMode("Research");
+                        TestAssert.Equal("Research", gui.ReadMode(), "the pick is shown right away");
+                        gui.WaitForTurnComplete(60000);
+                        TestAssert.Equal("test-model", RequestModel(server, 0), "the reply in progress kept its mode");
+
+                        server.StreamDelayMs = 0;
+                        gui.SendTurn("next", 60000);
+                        TestAssert.Equal("research-model", RequestModel(server, 1), "applied once the reply ended");
+                        TestAssert.Equal("Research", gui.ReadMode(), "still shown");
                     }
                 }
             });
@@ -422,6 +489,40 @@ namespace SimpleLLMChatGUI.Tests
             // modes itself, Default gets a copy (each lookup reads its own file).
             Directory.CreateDirectory(Path.GetDirectoryName(DefaultModeIni(dir)));
             File.Copy(path, DefaultModeIni(dir), true);
+        }
+
+        /// <summary>A Research mode: Default's settings with its own model.</summary>
+        static void WriteResearchMode(string dir)
+        {
+            string research = Path.Combine(dir, "modes", "Research");
+            Directory.CreateDirectory(research);
+            File.WriteAllText(Path.Combine(research, "mode.ini"),
+                File.ReadAllText(DefaultModeIni(dir)) + "\r\nmodel=research-model\r\n");
+        }
+
+        /// <summary>The model the <paramref name="index"/>th chat request asked for.</summary>
+        static string RequestModel(FakeOpenAiServer server, int index)
+        {
+            List<string> bodies = server.ChatBodies;
+            if (bodies.Count <= index)
+                throw new TestFailureException("Only " + bodies.Count + " chat requests");
+            return (string)JObject.Parse(bodies[index])["model"];
+        }
+
+        static bool WaitForFileContains(string path, string needle, int timeoutMs)
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                try
+                {
+                    if (File.Exists(path) && File.ReadAllText(path).Contains(needle))
+                        return true;
+                }
+                catch (IOException) { }
+                System.Threading.Thread.Sleep(100);
+            }
+            return false;
         }
 
         static string DefaultModeIni(string dir)

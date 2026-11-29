@@ -270,6 +270,87 @@ namespace SimpleLLMChatGUI.Tests
             return null;
         }
 
+        /// <summary>The mode dropdown's entries, top to bottom, joined by '|'.</summary>
+        public string ReadModes()
+        {
+            AutomationElement selector = ModeSelector();
+            ExpandCollapsePattern expand = (ExpandCollapsePattern)selector.GetCurrentPattern(ExpandCollapsePattern.Pattern);
+            expand.Expand();   // The items exist in the automation tree only once shown.
+            try
+            {
+                StringBuilder sb = new StringBuilder();
+                Condition items = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem);
+                foreach (AutomationElement item in selector.FindAll(TreeScope.Descendants, items))
+                {
+                    if (sb.Length > 0)
+                        sb.Append('|');
+                    sb.Append(item.Current.Name);
+                }
+                return sb.ToString();
+            }
+            finally
+            {
+                expand.Collapse();
+            }
+        }
+
+        /// <summary>The mode the dropdown shows.</summary>
+        public string ReadMode()
+        {
+            SelectionPattern selection = (SelectionPattern)ModeSelector().GetCurrentPattern(SelectionPattern.Pattern);
+            AutomationElement[] selected = selection.Current.GetSelection();
+            return selected.Length > 0 ? selected[0].Current.Name : null;
+        }
+
+        public bool WaitForMode(string mode, int timeoutMs)
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                if (ReadMode() == mode)
+                    return true;
+                Thread.Sleep(100);
+            }
+            return false;
+        }
+
+        /// <summary>Picks <paramref name="mode"/> in the dropdown, as a user would.</summary>
+        public void SelectMode(string mode)
+        {
+            AutomationElement selector = ModeSelector();
+            ExpandCollapsePattern expand = (ExpandCollapsePattern)selector.GetCurrentPattern(ExpandCollapsePattern.Pattern);
+            expand.Expand();
+            try
+            {
+                Condition byName = new AndCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
+                    new PropertyCondition(AutomationElement.NameProperty, mode));
+                AutomationElement item = selector.FindFirst(TreeScope.Descendants, byName);
+                if (item == null)
+                    throw new TestFailureException("Mode not in the dropdown: " + mode);
+                ((SelectionItemPattern)item.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+            }
+            finally
+            {
+                expand.Collapse();
+            }
+        }
+
+        /// <summary>True while a reply is generating (the input is disabled).</summary>
+        public bool IsGenerating()
+        {
+            AutomationElement input = FindById("chatInput");
+            return input != null && !input.Current.IsEnabled;
+        }
+
+        private AutomationElement ModeSelector()
+        {
+            AutomationElement selector = FindById("modeSelector");
+            if (selector == null)
+                throw new TestFailureException("modeSelector not found");
+            return selector;
+        }
+
         /// <summary>Opens or closes the history sidebar (the History toggle button).</summary>
         public void ToggleHistory()
         {

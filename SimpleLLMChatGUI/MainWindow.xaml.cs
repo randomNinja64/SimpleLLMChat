@@ -86,7 +86,8 @@ namespace SimpleLLMChatGUI
             UpdateReasoningEffortLabel();
             BuildReasoningEffortMenu();
             tokenTracker = new TokenTracker(tokenStatusText);
-            RestoreSidebar();
+            RestoreLayout();
+            RefreshModeSelector();
 
             // Gate send until the CLI is up; leave input/attach usable meanwhile.
             sendButton.IsEnabled = false;
@@ -179,6 +180,7 @@ namespace SimpleLLMChatGUI
             processHandler.StatusReceived += OnStatusReceived;
             processHandler.SessionSaved += OnSessionSaved;
             processHandler.WorkspaceReceived += OnWorkspaceReceived;
+            processHandler.ModeReceived += OnModeReceived;
 
             if (tokenTracker != null)
                 tokenTracker.Reset();
@@ -187,7 +189,7 @@ namespace SimpleLLMChatGUI
             // and that folder as the working directory ignore the shortcut Start-in
             // directory and any other SimpleLLMChatCLI.exe on PATH.
             string cliPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SimpleLLMChatCLI.exe");
-            if (!processHandler.StartProcess(cliPath))
+            if (!processHandler.StartProcess(cliPath, TakeStartMode()))
             {
                 MessageBox.Show("Failed to start LLM process. Please check if SimpleLLMChatCLI.exe exists.");
                 return;
@@ -196,7 +198,9 @@ namespace SimpleLLMChatGUI
             if (!string.IsNullOrEmpty(_reasoningEffort))
                 processHandler.SendReasoningEffort(_reasoningEffort);
 
-            sendButton.IsEnabled = true;
+            // Typing is fine meanwhile; Send waits for the CLI's first ready line
+            // (OnGenerationComplete), or that line would end the first reply early.
+            sendButton.IsEnabled = false;
             SetInputControlsEnabled(true);
             chatInput.Focus();
         }
@@ -300,9 +304,11 @@ namespace SimpleLLMChatGUI
             Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, (Action)(() =>
             {
                 _generating = false;
+                sendButton.IsEnabled = true;   // The CLI is up: see StartLLMProcess.
                 EndStreamingTurn();
                 if (IsMarkdownParsingEnabled())
                     ApplyMarkdown();
+                ApplyPendingMode();
 
                 if (_pendingCommand != null)
                 {
@@ -621,6 +627,7 @@ namespace SimpleLLMChatGUI
             if (optionsDialog.ShowDialog() == true)
             {
                 ApplySavedSettings();
+                RefreshModeSelector();
                 // The chat history limit may have been turned on or off.
                 if (historyPanel.Visibility == Visibility.Visible)
                     RefreshHistory();

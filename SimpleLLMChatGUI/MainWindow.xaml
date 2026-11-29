@@ -280,7 +280,9 @@
             </ListBox.ItemTemplate>
         </ListBox>
 
-        <!-- Bottom bar: attach + input + send -->
+        <!-- Bottom bar: attach over mode | input | send. Attach and mode are as wide as
+             Send, attach is as tall as mode, with a 5px gap. That stack sets the bar's
+             height: the input doesn't grow (it scrolls), and Send fills the height. -->
         <Grid Grid.Row="2" Grid.Column="2" Margin="0,0,0,2">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -288,26 +290,34 @@
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <ToggleButton Name="attachButton"
-                          Grid.Column="0"
-                          MinWidth="45"
-                          MinHeight="40"
-                          Margin="0,0,5,0"
-                          VerticalAlignment="Stretch"
-                          ToolTip="Attach Image (if supported by model)"
-                          Checked="attachButton_Checked"
-                          Unchecked="attachButton_Unchecked">
-                <Image Source="pack://application:,,,/Resources/photoframe.png"
-                       Width="20" Height="20" Stretch="Uniform"/>
-            </ToggleButton>
+            <StackPanel Name="bottomSideStack" Grid.Column="0">
+                <ToggleButton Name="attachButton"
+                              Width="{Binding ActualWidth, ElementName=sendButton}"
+                              Height="{Binding ActualHeight, ElementName=modeSelector}"
+                              Margin="0,0,0,5"
+                              ToolTip="Attach Image (if supported by model)"
+                              Checked="attachButton_Checked"
+                              Unchecked="attachButton_Unchecked">
+                    <Image Source="pack://application:,,,/Resources/photoframe.png"
+                           Width="16" Height="16" Stretch="Uniform"/>
+                </ToggleButton>
+
+                <!-- Filled from ModeRegistry; a pick made while a reply is generating applies when it ends. -->
+                <ComboBox Name="modeSelector"
+                          AutomationProperties.AutomationId="modeSelector"
+                          AutomationProperties.Name="Mode"
+                          ToolTip="Mode"
+                          Width="{Binding ActualWidth, ElementName=sendButton}"
+                          Padding="3,3,0,3"
+                          VerticalContentAlignment="Center"
+                          SelectionChanged="modeSelector_SelectionChanged" />
+            </StackPanel>
 
             <TextBox Name="chatInput"
                      AutomationProperties.AutomationId="chatInput"
                      Grid.Column="1"
-                     MinHeight="40"
-                     MaxHeight="100"
-                     VerticalAlignment="Stretch"
-                     Margin="0,0,5,0"
+                     Height="{Binding ActualHeight, ElementName=bottomSideStack}"
+                     Margin="5,0,5,0"
                      HorizontalAlignment="Stretch"
                      AcceptsReturn="True"
                      TextWrapping="Wrap"

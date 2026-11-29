@@ -23,6 +23,7 @@ public sealed class ChatPipeClient : IDisposable
     public event Action BlockEnded;
     public event Action<string> SessionReceived;
     public event Action<string> WorkspaceReceived;
+    public event Action<string> ModeReceived;
 
     public ChatPipeClient(int processId)
     {
@@ -95,6 +96,15 @@ public sealed class ChatPipeClient : IDisposable
                             Action<string> handler = SessionReceived;
                             if (handler != null)
                                 handler(sessionPath);
+                            continue;
+                        }
+
+                        string mode;
+                        if (ChatPipe.TryParseModeLine(line, out mode))
+                        {
+                            Action<string> handler = ModeReceived;
+                            if (handler != null)
+                                handler(mode);
                             continue;
                         }
 
@@ -171,6 +181,7 @@ public sealed class ChatPipeClient : IDisposable
         BlockEnded = null;
         SessionReceived = null;
         WorkspaceReceived = null;
+        ModeReceived = null;
 
         NamedPipeClientStream pipe = _pipe;
         _pipe = null;
