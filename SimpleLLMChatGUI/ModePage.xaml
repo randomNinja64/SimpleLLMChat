@@ -55,6 +55,15 @@
                         Height="23"/>
             </Grid>
 
+            <!-- Items from ReasoningEfforts.Options (ModePage.xaml.cs); Default is the API default. -->
+            <Label Content="Reasoning Effort:"/>
+            <ComboBox x:Name="ReasoningEffortComboBox"
+                      AutomationProperties.AutomationId="modeReasoningEffort"
+                      DisplayMemberPath="Key"
+                      SelectedValuePath="Value"
+                      SelectedValue="{Binding ReasoningEffort}"
+                      Height="23"/>
+
             <Label Content="System Prompt:"/>
             <TextBox Text="{Binding SysPrompt, UpdateSourceTrigger=PropertyChanged}"
                      Height="80"

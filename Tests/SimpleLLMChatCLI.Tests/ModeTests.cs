@@ -102,6 +102,25 @@ namespace SimpleLLMChatCLI.Tests
                 });
             });
 
+            TestRunner.Run("Modes.reasoning_effort_parse", () =>
+            {
+                TestAssert.Equal("high", ReasoningEfforts.Parse(" HIGH "), "valid, any case");
+                TestAssert.Equal("", ReasoningEfforts.Parse(""), "blank: API default");
+                TestAssert.Equal("", ReasoningEfforts.Parse("Default"), "default: API default");
+                TestAssert.True(ReasoningEfforts.Parse("extreme") == null, "invalid");
+                TestAssert.Equal("Extra High", ReasoningEfforts.LabelFor("xhigh"), "label");
+                TestAssert.Equal("Default", ReasoningEfforts.LabelFor(""), "API default label");
+
+                InDataDir(ws =>
+                {
+                    ModeRegistry.EnsureDefault();
+                    TestAssert.Contains(File.ReadAllText(ModeRegistry.IniPathFor("Default")), "reasoningeffort=", "written to a new mode");
+                    File.AppendAllText(ModeRegistry.IniPathFor("Default"), "\r\nreasoningeffort=bogus\r\n");
+                    ConfigHandler cfg = new ConfigHandler(AppPaths.GlobalSettingsPath, ModeRegistry.IniPathFor("Default"));
+                    TestAssert.Equal("", ReasoningEfforts.FromConfig(cfg), "unrecognized mode value: API default");
+                });
+            });
+
             TestRunner.Run("Config.scoped_lookups", () =>
             {
                 using (TempWorkspace ws = new TempWorkspace("cli-scope"))
@@ -262,6 +281,84 @@ namespace SimpleLLMChatCLI.Tests
                 }
             });
 
+            TestRunner.Run("cli.mode_reasoning_effort_flag", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Program.PackageCliWorkspace())
+                {
+                    server.StreamDelayMs = 0;
+                    server.EnqueueContent("one");
+                    server.EnqueueContent("two");
+                    server.EnqueueContent("three");
+                    Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
+                    WriteResearchMode(ws.Path, "high");
+                    string exe = Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
+
+                    CliProcess.Run(exe, "--no-banners --mode Research hello", ws.Path, null, 30000);
+                    TestAssert.Equal("high", SentEffort(server, 0), "mode's effort");
+
+                    CliProcess.Run(exe, "--no-banners --mode Research --reasoning-effort low hello", ws.Path, null, 30000);
+                    TestAssert.Equal("low", SentEffort(server, 1), "flag overrides the mode");
+
+                    CliProcess.Run(exe, "--no-banners --mode Research --reasoning-effort default hello", ws.Path, null, 30000);
+                    TestAssert.Equal("high", SentEffort(server, 2), "default: the mode's effort");
+                }
+            });
+
+            TestRunner.Run("cli.reasoning_override_resets", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Program.PackageCliWorkspace())
+                {
+                    server.StreamDelayMs = 0;
+                    for (int i = 1; i <= 8; i++)
+                        server.EnqueueContent("reply-" + i);
+                    Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
+                    Program.AppendCliIni(ws.Path, "\r\nchattitlesbymodel=0\r\nreasoningeffort=medium\r\n");
+                    WriteResearchMode(ws.Path, "high");
+
+                    using (CliProcess cli = new CliProcess(Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", ws.Path))
+                    using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
+                    {
+                        probe.Start();
+                        TestAssert.True(probe.WaitForReady(15000), "ready");
+
+                        string[] steps =
+                        {
+                            null,                   // 1: Default's medium
+                            "/reasoning high",      // 2: override
+                            "/reasoning default",   // 3: back to the mode's
+                            "/reasoning low|/reasoning",       // 4: bare: back to the mode's
+                            "/reasoning low|/mode Research",   // 5: mode switch drops the override
+                            "/reasoning low|/clear",           // 6: /clear drops it too
+                            "/reasoning low|/reload",          // 7: and /reload
+                        };
+                        string[] expected = { "medium", "high", "medium", "medium", "high", "high", "high" };
+
+                        for (int i = 0; i < steps.Length; i++)
+                        {
+                            if (steps[i] != null)
+                                foreach (string command in steps[i].Split('|'))
+                                    cli.WriteLine(command);
+                            cli.WriteLine("message " + (i + 1));
+                            TestAssert.True(Program.WaitStdoutContains(cli, "reply-" + (i + 1), 20000), "reply " + (i + 1));
+                            TestAssert.True(SentEffort(server, i) == expected[i],
+                                "step " + (i + 1) + ": expected " + (expected[i] ?? "none") + ", got " + (SentEffort(server, i) ?? "none"));
+                        }
+
+                        // Options saved a new effort for the mode in use: /reload picks it up.
+                        WriteResearchMode(ws.Path, "low");
+                        cli.WriteLine("/reload");
+                        cli.WriteLine("message 8");
+                        TestAssert.True(Program.WaitStdoutContains(cli, "reply-8", 20000), "reply 8");
+                        TestAssert.Equal("low", SentEffort(server, 7), "reloaded mode's effort");
+
+                        cli.WriteLine("/exit");
+                        TestAssert.True(cli.WaitForExit(10000), "exit");
+                    }
+                }
+            });
+
             TestRunner.Run("cli.mode_command_and_chats", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
@@ -363,14 +460,20 @@ namespace SimpleLLMChatCLI.Tests
             });
         }
 
-        private static void WriteResearchMode(string dataDir)
+        private static void WriteResearchMode(string dataDir, string reasoningEffort = null)
         {
             string dir = Path.Combine(dataDir, "modes", "Research");
             Directory.CreateDirectory(dir);
             File.WriteAllText(Path.Combine(dir, "mode.ini"),
                 "[Appearance]\r\nassistantname=RES\r\n" +
-                "[System]\r\nmodel=research-model\r\nsysprompt=\"You are the researcher.\"\r\n",
+                "[System]\r\nmodel=research-model\r\nsysprompt=\"You are the researcher.\"\r\n" +
+                (reasoningEffort != null ? "reasoningeffort=" + reasoningEffort + "\r\n" : ""),
                 Encoding.UTF8);
+        }
+
+        private static string SentEffort(FakeOpenAiServer server, int index)
+        {
+            return (string)JObject.Parse(server.ChatBodies[index])["reasoning_effort"];
         }
 
         private static IEnumerable<string> PropertyNames(JObject obj)

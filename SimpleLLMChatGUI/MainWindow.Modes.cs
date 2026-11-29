@@ -82,6 +82,9 @@ namespace SimpleLLMChatGUI
             App.UseMode(mode);
             if (tokenTracker != null)
                 tokenTracker.Refresh();   // The context window size is per mode.
+            // The CLI reports a mode wherever it resets the effort to the mode's (and New
+            // Chat starts a new CLI, which comes through here too).
+            ResetReasoningEffortToMode();
             if (_pendingMode == null)
                 ShowMode(mode);
             SaveLayout();

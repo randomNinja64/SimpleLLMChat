@@ -54,6 +54,7 @@ namespace SimpleLLMChatGUI
 
         public string AssistantName { get => _assistantName; set => Set(ref _assistantName, value, nameof(AssistantName)); }
         public string Model { get => _model; set => Set(ref _model, value, nameof(Model)); }
+        public string ReasoningEffort { get => _reasoningEffort; set => Set(ref _reasoningEffort, value ?? string.Empty, nameof(ReasoningEffort)); }
         public string SysPrompt { get => _sysPrompt; set => Set(ref _sysPrompt, value, nameof(SysPrompt)); }
         public int ContextWindowSize { get => _contextWindowSize; set => Set(ref _contextWindowSize, value, nameof(ContextWindowSize)); }
         public bool RagEnabled { get => _ragEnabled; set => Set(ref _ragEnabled, value, nameof(RagEnabled)); }

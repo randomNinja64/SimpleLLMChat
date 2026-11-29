@@ -8,6 +8,7 @@ namespace SimpleLLMChatGUI
         public ModePage()
         {
             InitializeComponent();
+            ReasoningEffortComboBox.ItemsSource = ReasoningEfforts.Options;
             Options.RestrictToDigits(ContextWindowSizeTextBox);
         }
     }

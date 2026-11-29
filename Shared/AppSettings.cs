@@ -102,6 +102,7 @@ public static class AppSettings
     public static readonly Setting<int> ContextWindowSize = Def(SectionSystem, "contextWindowSize", Mode, 0);
     public static readonly Setting<string> LlmServer = Def(SectionSystem, "llmserver", Global, "");
     public static readonly Setting<string> Model = Def(SectionSystem, "model", Mode, "");
+    public static readonly Setting<string> ReasoningEffort = Def(SectionSystem, "reasoningeffort", Mode, "");
     public static readonly Setting<string> SysPrompt = Def(SectionSystem, "sysprompt", Mode, "");
 
     public static readonly Setting<string> EnabledTools = Def(SectionTools, "tools", Mode, "");

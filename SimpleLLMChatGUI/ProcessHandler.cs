@@ -222,11 +222,9 @@ namespace SimpleLLMChatGUI
         {
             return SendInput("/mode " + mode);
         }
-
         public bool SendReasoningEffort(string effort)
         {
-            string command = string.IsNullOrEmpty(effort) ? "/reasoning" : "/reasoning " + effort;
-            return SendInput(command);
+            return SendInput(string.IsNullOrEmpty(effort) ? "/reasoning" : "/reasoning " + effort);
         }
 
         /// <summary>Asks the CLI to stop the turn in progress.</summary>

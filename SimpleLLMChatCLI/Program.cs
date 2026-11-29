@@ -18,21 +18,6 @@ namespace SimpleLLMChatCLI
         // The main loop runs them once the turn ends.
         public static readonly Queue<string> DeferredInput = new Queue<string>();
 
-        private static readonly string[] ValidReasoningEfforts =
-        {
-            "none", "minimal", "low", "medium", "high", "xhigh"
-        };
-
-        internal static bool IsValidReasoningEffort(string effort)
-        {
-            foreach (string valid in ValidReasoningEfforts)
-            {
-                if (string.Equals(valid, effort, StringComparison.OrdinalIgnoreCase))
-                    return true;
-            }
-            return false;
-        }
-
         static void Main(string[] args)
         {
             Console.InputEncoding = Encoding.UTF8;
@@ -125,6 +110,8 @@ namespace SimpleLLMChatCLI
 
             // Initialize LLMClient
             LLMClient client = new LLMClient(Config, registry);
+            // The mode's effort; --reasoning-effort and /reasoning override it.
+            client.ReasoningEffort = ReasoningEfforts.FromConfig(Config);
 
             // Auto-RAG index check on launch when enabled
             RagHost.Initialize(Config);
@@ -173,14 +160,16 @@ namespace SimpleLLMChatCLI
                             return;
                         }
 
-                        string effort = args[++i];
-                        if (!IsValidReasoningEffort(effort))
+                        // "default" keeps the mode's effort.
+                        string effort = ReasoningEfforts.Parse(args[++i]);
+                        if (effort == null)
                         {
-                            Console.Error.WriteLine("Error: Invalid reasoning effort. Valid values: none, minimal, low, medium, high, xhigh.");
+                            Console.Error.WriteLine("Error: Invalid reasoning effort. Valid values: " + ReasoningEfforts.ValidValuesText + ", default.");
                             return;
                         }
 
-                        client.ReasoningEffort = effort;
+                        if (effort.Length > 0)
+                            client.ReasoningEffort = effort;
                         continue;
                     }
 

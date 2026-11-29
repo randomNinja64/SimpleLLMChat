@@ -41,17 +41,6 @@ namespace SimpleLLMChatGUI
             set { SetValue(ChatTurnItemMarginProperty, value); }
         }
 
-        private static readonly KeyValuePair<string, string>[] ReasoningEffortOptions =
-        {
-            new KeyValuePair<string, string>("Default", ""),
-            new KeyValuePair<string, string>("None", "none"),
-            new KeyValuePair<string, string>("Minimal", "minimal"),
-            new KeyValuePair<string, string>("Low", "low"),
-            new KeyValuePair<string, string>("Medium", "medium"),
-            new KeyValuePair<string, string>("High", "high"),
-            new KeyValuePair<string, string>("Extra High", "xhigh"),
-        };
-
         public MainWindow()
         {
             InitializeComponent();
@@ -104,24 +93,33 @@ namespace SimpleLLMChatGUI
             ContentRendered += onRendered;
         }
 
+        // The effort in use, so a change to the mode's shows too.
         private void UpdateReasoningEffortLabel()
         {
-            string label = ReasoningEffortOptions[0].Key;
-            for (int i = 0; i < ReasoningEffortOptions.Length; i++)
-            {
-                if (string.Equals(ReasoningEffortOptions[i].Value, _reasoningEffort, StringComparison.OrdinalIgnoreCase))
-                {
-                    label = ReasoningEffortOptions[i].Key;
-                    break;
-                }
-            }
-            reasoningEffortLabel.Text = label;
+            reasoningEffortLabel.Text = ReasoningEfforts.LabelFor(_reasoningEffort);
         }
 
+        private static string ModeReasoningEffort()
+        {
+            return App.Config != null ? ReasoningEfforts.FromConfig(App.Config) : "";
+        }
+
+        /// <summary>
+        /// The CLI has (or will start with) the mode's effort: on start, New Chat, a loaded
+        /// chat, a mode switch and a reload (Options saved, perhaps with a new effort), which
+        /// drop a pick made in the status bar.
+        /// </summary>
+        private void ResetReasoningEffortToMode()
+        {
+            _reasoningEffort = ModeReasoningEffort();
+            UpdateReasoningEffortLabel();
+        }
+
+        // The first item, Default, is the mode's effort; the rest override it for this chat.
         private void BuildReasoningEffortMenu()
         {
             reasoningEffortMenu = new ContextMenu();
-            foreach (KeyValuePair<string, string> option in ReasoningEffortOptions)
+            foreach (KeyValuePair<string, string> option in ReasoningEfforts.Options)
             {
                 MenuItem item = new MenuItem();
                 item.Header = option.Key;
@@ -137,10 +135,25 @@ namespace SimpleLLMChatGUI
             if (reasoningEffortMenu == null)
                 return;
 
+            string modeEffort = ModeReasoningEffort();
+            // Picking the mode's own effort shows as Default: the two behave the same.
+            bool followingMode = string.Equals(_reasoningEffort, modeEffort, StringComparison.OrdinalIgnoreCase);
             foreach (MenuItem item in reasoningEffortMenu.Items)
             {
                 string value = item.Tag as string ?? "";
-                item.IsChecked = string.Equals(value, _reasoningEffort, StringComparison.OrdinalIgnoreCase);
+                if (value.Length == 0)
+                {
+                    // "Default (High)": what Default means for this mode.
+                    item.Header = modeEffort.Length == 0
+                        ? ReasoningEfforts.Options[0].Key
+                        : ReasoningEfforts.Options[0].Key + " (" + ReasoningEfforts.LabelFor(modeEffort) + ")";
+                    item.IsChecked = followingMode;
+                }
+                else
+                {
+                    item.IsChecked = !followingMode
+                        && string.Equals(value, _reasoningEffort, StringComparison.OrdinalIgnoreCase);
+                }
             }
 
             reasoningEffortMenu.PlacementTarget = (UIElement)sender;
@@ -154,10 +167,17 @@ namespace SimpleLLMChatGUI
             if (item == null)
                 return;
 
-            _reasoningEffort = item.Tag as string ?? "";
-            UpdateReasoningEffortLabel();
+            string picked = item.Tag as string ?? "";
+            if (picked.Length == 0)
+                ResetReasoningEffortToMode();
+            else
+            {
+                _reasoningEffort = picked;
+                UpdateReasoningEffortLabel();
+            }
+            // "" sends bare /reasoning: the CLI goes back to the mode's effort too.
             if (processHandler != null && processHandler.IsProcessRunning)
-                processHandler.SendReasoningEffort(_reasoningEffort);
+                processHandler.SendReasoningEffort(picked);
         }
 
         private void StartLLMProcess()
@@ -194,9 +214,6 @@ namespace SimpleLLMChatGUI
                 MessageBox.Show("Failed to start LLM process. Please check if SimpleLLMChatCLI.exe exists.");
                 return;
             }
-
-            if (!string.IsNullOrEmpty(_reasoningEffort))
-                processHandler.SendReasoningEffort(_reasoningEffort);
 
             // Typing is fine meanwhile; Send waits for the CLI's first ready line
             // (OnGenerationComplete), or that line would end the first reply early.

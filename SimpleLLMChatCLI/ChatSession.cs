@@ -203,6 +203,7 @@ namespace SimpleLLMChatCLI
         {
             _conversation.Clear();
             _client.ResetContextInjections();
+            _client.ReasoningEffort = ReasoningEfforts.FromConfig(Program.Config);
             _title = null;
             _sessionPath = null;
             _registry.WorkingDirectoryOverride = null;
@@ -262,11 +263,13 @@ namespace SimpleLLMChatCLI
 
         /// <summary>
         /// Loads <paramref name="mode"/>'s settings and applies them: tools, turn settings,
-        /// RAG, and the token overhead its prompt and tools add. The conversation is kept.
+        /// RAG, and the token overhead its prompt and tools add. The conversation is kept;
+        /// a /reasoning override is not (the mode's effort applies again).
         /// </summary>
         private void SwitchMode(string mode)
         {
             Program.ApplyMode(mode);
+            _client.ReasoningEffort = ReasoningEfforts.FromConfig(Program.Config);
             _registry.Clear();
             _registry.LoadToolsFromDirectory(_toolsDir);
             _settings = TurnSettings.FromConfig(Program.Config, false);
@@ -478,15 +481,19 @@ namespace SimpleLLMChatCLI
             return match.Success ? int.Parse(match.Groups[1].Value) : 0;
         }
 
+        /// <summary>
+        /// /reasoning [effort]: overrides the mode's effort until the mode changes or the chat
+        /// is cleared. Without a value, or with "default", it goes back to the mode's.
+        /// </summary>
         private bool SetReasoning(string arguments)
         {
-            string effort = (arguments ?? string.Empty).Trim();
-            if (effort.Length == 0)
-                _client.ReasoningEffort = null;
-            else if (Program.IsValidReasoningEffort(effort))
+            string effort = ReasoningEfforts.Parse(arguments);
+            if (effort == string.Empty)
+                _client.ReasoningEffort = ReasoningEfforts.FromConfig(Program.Config);
+            else if (effort != null)
                 _client.ReasoningEffort = effort;
             else
-                Console.Error.WriteLine("Error: Invalid reasoning effort. Valid values: none, minimal, low, medium, high, xhigh.");
+                Console.Error.WriteLine("Error: Invalid reasoning effort. Valid values: " + ReasoningEfforts.ValidValuesText + ", default.");
 
             // Silent command (the GUI sends this programmatically): produce no
             // stdout, and don't pad the re-prompt with a separator newline.
