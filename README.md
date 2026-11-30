@@ -19,6 +19,7 @@
 SimpleLLMChat is a lightweight C# CLI and GUI application that makes LLMs accessible on both legacy and modern Windows systems. The software is designed to work with OpenAI-compatible endpoints and can be extended via a tool system.
 
 ## Features
+- **Concurrent Sessions** - Multiple agent/chat sessions can be run simultaneously via the GUI.
 - **Customizable GUI** - The GUI's colors and fonts can be customized.
 - **GUI/CLI Modes** - The software can be used either via its REPL CLI or a GUI wrapper.
 - **Image Support** - Images can be passed to supported models via both the CLI and GUI.
