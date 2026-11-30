@@ -14,12 +14,6 @@ namespace SimpleLLMChatGUI
         // layout.ini: the mode last used, which the next launch starts in.
         private const string ModeKey = "mode";
 
-        // The mode the CLI is in, or will be started in.
-        private string _mode = ModeRegistry.DefaultName;
-
-        // Picked while a reply was generating; sent when the turn ends. Only the latest is kept.
-        private string _pendingMode;
-
         // True while code, not the user, sets the dropdown's selection.
         private bool _selectingMode;
 
@@ -33,7 +27,7 @@ namespace SimpleLLMChatGUI
             _selectingMode = true;
             modeSelector.ItemsSource = modes;
             _selectingMode = false;
-            ShowMode(_pendingMode ?? _mode);
+            ShowMode(_session.PendingMode ?? _session.Mode);
         }
 
         /// <summary>Selects <paramref name="mode"/> in the dropdown (Default if it isn't listed) without sending it.</summary>
@@ -57,35 +51,36 @@ namespace SimpleLLMChatGUI
             if (_selectingMode || picked == null)
                 return;
 
-            if (_generating)
+            if (_session.Generating)
             {
                 // Picking the mode in use again drops a held pick.
-                _pendingMode = string.Equals(picked, _mode, StringComparison.OrdinalIgnoreCase) ? null : picked;
+                _session.PendingMode = string.Equals(picked, _session.Mode, StringComparison.OrdinalIgnoreCase) ? null : picked;
                 return;
             }
 
-            if (processHandler != null && processHandler.IsProcessRunning)
-                processHandler.SendMode(picked);   // The CLI reports it back: OnModeReceived.
+            if (_session.IsProcessRunning)
+                _session.Process.SendMode(picked);   // The CLI reports it back: OnModeReceived.
             else
                 SetMode(picked);   // Started in it next time.
         }
 
-        private void OnModeReceived(string mode)
+        private void OnModeReceived(ChatSession session, string mode)
         {
-            Dispatcher.BeginInvoke((Action)(() => SetMode(mode)));
+            if (session == _session)
+                SetMode(mode);
         }
 
         /// <summary>The CLI is (or will start) in <paramref name="mode"/>: settings, dropdown and layout.ini follow.</summary>
         private void SetMode(string mode)
         {
-            _mode = mode;
+            _session.Mode = mode;
             App.UseMode(mode);
             if (tokenTracker != null)
                 tokenTracker.Refresh();   // The context window size is per mode.
             // The CLI reports a mode wherever it resets the effort to the mode's (and New
             // Chat starts a new CLI, which comes through here too).
             ResetReasoningEffortToMode();
-            if (_pendingMode == null)
+            if (_session.PendingMode == null)
                 ShowMode(mode);
             SaveLayout();
         }
@@ -96,11 +91,11 @@ namespace SimpleLLMChatGUI
         /// </summary>
         private void ApplyPendingMode()
         {
-            string pending = _pendingMode;
-            _pendingMode = null;
-            if (pending != null && processHandler != null && processHandler.SendMode(pending))
+            string pending = _session.PendingMode;
+            _session.PendingMode = null;
+            if (pending != null && _session.Process != null && _session.Process.SendMode(pending))
                 return;
-            ShowMode(_mode);
+            ShowMode(_session.Mode);
         }
 
         /// <summary>
@@ -110,9 +105,9 @@ namespace SimpleLLMChatGUI
         /// </summary>
         private void OnModeRenamed(string oldName, string newName)
         {
-            if (SameMode(_pendingMode, oldName))
-                _pendingMode = newName;
-            if (SameMode(_mode, oldName))
+            if (SameMode(_session.PendingMode, oldName))
+                _session.PendingMode = newName;
+            if (SameMode(_session.Mode, oldName))
                 SwitchNow(newName);
             RefreshModeSelector();
         }
@@ -120,9 +115,9 @@ namespace SimpleLLMChatGUI
         /// <summary>Options deleted a mode. If it was in use, the chat goes on in Default.</summary>
         private void OnModeDeleted(string name)
         {
-            if (SameMode(_pendingMode, name))
-                _pendingMode = null;
-            if (SameMode(_mode, name))
+            if (SameMode(_session.PendingMode, name))
+                _session.PendingMode = null;
+            if (SameMode(_session.Mode, name))
                 SwitchNow(ModeRegistry.DefaultName);
             RefreshModeSelector();
         }
@@ -130,8 +125,8 @@ namespace SimpleLLMChatGUI
         private void SwitchNow(string mode)
         {
             SetMode(mode);
-            if (processHandler != null && processHandler.IsProcessRunning)
-                processHandler.SendMode(mode);
+            if (_session.IsProcessRunning)
+                _session.Process.SendMode(mode);
         }
 
         private static bool SameMode(string a, string b)
@@ -139,17 +134,19 @@ namespace SimpleLLMChatGUI
             return a != null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>The mode to start the CLI in: a held pick, else the mode in use; Default if it is gone.</summary>
-        private string TakeStartMode()
+        /// <summary>
+        /// Settles the mode to start <paramref name="session"/>'s CLI in (the chat shown): a held
+        /// pick, else the mode in use; Default if it is gone.
+        /// </summary>
+        private void TakeStartMode(ChatSession session)
         {
-            string mode = _pendingMode ?? _mode;
-            _pendingMode = null;
+            string mode = session.PendingMode ?? session.Mode;
+            session.PendingMode = null;
 
             string resolved;
             try { resolved = ModeRegistry.Resolve(mode); }
             catch (Exception) { resolved = null; }
             SetMode(resolved ?? ModeRegistry.DefaultName);
-            return _mode;
         }
     }
 }

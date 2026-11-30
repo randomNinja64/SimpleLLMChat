@@ -12,15 +12,10 @@ namespace SimpleLLMChatGUI
 {
     public partial class MainWindow : Window
     {
-        private ProcessHandler processHandler;
+        private ChatSession _session;
         private readonly ImageHandler imageHandler;
-        private string _reasoningEffort = "";
         private TokenTracker tokenTracker;
         private ContextMenu reasoningEffortMenu;
-        private readonly ObservableCollection<ChatTurn> _chatTurns = new ObservableCollection<ChatTurn>();
-        private ChatTurn _streamingTurn;
-        private string _pendingCommand;
-        private bool _generating;
 
         private const double ChatTurnGapMin = 8;
         private const double ChatTurnGapMax = 24;
@@ -65,7 +60,7 @@ namespace SimpleLLMChatGUI
 
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            chatList.ItemsSource = _chatTurns;
+            ShowSession(NewSession());
             ChatTurn.ThinkingExpanderStyle = TryFindResource("ThinkingExpanderStyle") as Style;
 
             FontHandler.ApplyFontToWindow(this);
@@ -88,14 +83,14 @@ namespace SimpleLLMChatGUI
                 ContentRendered -= onRendered;
                 if (Options.ShowSetupIfNeeded(this))
                     ApplySavedSettings();
-                StartLLMProcess();
+                StartSession(_session);
             };
             ContentRendered += onRendered;
         }
 
         private void UpdateReasoningEffortLabel()
         {
-            reasoningEffortLabel.Text = ReasoningEfforts.LabelFor(_reasoningEffort);
+            reasoningEffortLabel.Text = ReasoningEfforts.LabelFor(_session != null ? _session.ReasoningEffort : "");
         }
 
         /// <summary>
@@ -105,7 +100,7 @@ namespace SimpleLLMChatGUI
         /// </summary>
         private void ResetReasoningEffortToMode()
         {
-            _reasoningEffort = App.Config != null ? ReasoningEfforts.FromConfig(App.Config) : "";
+            _session.ReasoningEffort = App.Config != null ? ReasoningEfforts.FromConfig(App.Config) : "";
             UpdateReasoningEffortLabel();
         }
 
@@ -131,7 +126,7 @@ namespace SimpleLLMChatGUI
             foreach (MenuItem item in reasoningEffortMenu.Items)
             {
                 string value = item.Tag as string ?? "";
-                item.IsChecked = string.Equals(value, _reasoningEffort, StringComparison.OrdinalIgnoreCase);
+                item.IsChecked = string.Equals(value, _session.ReasoningEffort, StringComparison.OrdinalIgnoreCase);
             }
 
             reasoningEffortMenu.PlacementTarget = (UIElement)sender;
@@ -145,186 +140,110 @@ namespace SimpleLLMChatGUI
             if (item == null)
                 return;
 
-            _reasoningEffort = item.Tag as string ?? "";
+            _session.ReasoningEffort = item.Tag as string ?? "";
             UpdateReasoningEffortLabel();
-            if (processHandler != null && processHandler.IsProcessRunning)
-                processHandler.SendReasoningEffort(_reasoningEffort);
+            if (_session.IsProcessRunning)
+                _session.Process.SendReasoningEffort(_session.ReasoningEffort);
         }
 
-        private void StartLLMProcess()
+        /// <summary>
+        /// A chat whose CLI isn't started yet (see StartSession), in the mode the shown
+        /// chat is in or was about to switch to.
+        /// </summary>
+        private ChatSession NewSession()
         {
-            if (processHandler != null)
+            ChatSession session = new ChatSession(Dispatcher, CreateTurn);
+            if (_session != null)
             {
-                processHandler.Dispose();
-                processHandler = null;
+                session.Mode = _session.Mode;
+                session.PendingMode = _session.PendingMode;
             }
+            session.OutputChanged += OnSessionOutputChanged;
+            session.Ready += OnSessionReady;
+            session.TokensChanged += OnSessionTokensChanged;
+            session.ModeReported += OnModeReceived;
+            session.SessionSaved += OnSessionSaved;
+            session.WorkspaceReported += OnWorkspaceReceived;
+            session.ErrorOccurred += OnSessionError;
+            session.ApprovalHandler = OnApprovalRequested;
+            return session;
+        }
 
-            processHandler = new ProcessHandler();
+        /// <summary>Shows <paramref name="session"/>'s turns in the chat pane.</summary>
+        private void ShowSession(ChatSession session)
+        {
+            _session = session;
+            chatList.ItemsSource = session.Turns;
+        }
 
-            processHandler.OutputReceived += OnOutputReceived;
-            processHandler.BlockStarted += OnBlockStarted;
-            processHandler.BlockEnded += OnBlockEnded;
-            processHandler.ErrorOccurred += OnErrorOccurred;
-            processHandler.CliErrorReceived += OnCliErrorReceived;
-            processHandler.GenerationComplete += OnGenerationComplete;
-            processHandler.ApprovalRequested += OnApprovalRequested;
-            processHandler.StatusReceived += OnStatusReceived;
-            processHandler.SessionSaved += OnSessionSaved;
-            processHandler.WorkspaceReceived += OnWorkspaceReceived;
-            processHandler.ModeReceived += OnModeReceived;
-
+        private void StartSession(ChatSession session)
+        {
             if (tokenTracker != null)
                 tokenTracker.Reset();
+            TakeStartMode(session);
 
             // CLI is always installed next to this executable. An absolute path
             // and that folder as the working directory ignore the shortcut Start-in
             // directory and any other SimpleLLMChatCLI.exe on PATH.
             string cliPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SimpleLLMChatCLI.exe");
-            if (!processHandler.StartProcess(cliPath, TakeStartMode()))
+            if (!session.Start(cliPath))
             {
                 MessageBox.Show("Failed to start LLM process. Please check if SimpleLLMChatCLI.exe exists.");
                 return;
             }
 
             // Typing is fine meanwhile; Send waits for the CLI's first ready line
-            // (OnGenerationComplete), or that line would end the first reply early.
+            // (OnSessionReady), or that line would end the first reply early.
             sendButton.IsEnabled = false;
             SetInputControlsEnabled(true);
             chatInput.Focus();
         }
 
-        private void OnStatusReceived(int tokens)
+        private void OnSessionTokensChanged(ChatSession session)
         {
-            Dispatcher.BeginInvoke((Action)(() =>
-            {
-                if (tokenTracker != null)
-                    tokenTracker.SetTokens(tokens);
-            }), System.Windows.Threading.DispatcherPriority.Background);
+            if (session == _session && tokenTracker != null)
+                tokenTracker.SetTokens(session.Tokens);
         }
 
-        private void OnOutputReceived(string text)
+        private void OnSessionOutputChanged(ChatSession session)
         {
-            // BeginInvoke so pipe reading is not gated behind UI paint/scroll work.
-            Dispatcher.BeginInvoke((Action)(() =>
-            {
-                if (_streamingTurn == null)
-                    _streamingTurn = AddTurn();
-                _streamingTurn.AppendText(text);
+            if (session == _session)
                 ScrollChatToEnd();
-            }));
         }
 
-        /// <summary>
-        /// Each thinking / tool-call block gets its own turn, so the chat list's
-        /// item margin separates them the way it separates user and LLM turns.
-        /// </summary>
-        private void OnBlockStarted(ChatBlockKind kind, string name)
+        private void OnSessionError(ChatSession session, string errorMessage)
         {
-            Dispatcher.BeginInvoke((Action)(() =>
-            {
-                if (_streamingTurn != null && _streamingTurn.HasRenderedContent())
-                    EndStreamingTurn();
-                if (_streamingTurn == null)
-                    _streamingTurn = AddTurn();
-                _streamingTurn.BeginBlock(kind, name);
-                ScrollChatToEnd();
-            }));
+            MessageBox.Show(errorMessage, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
         }
 
-        private void OnBlockEnded()
+        private bool OnApprovalRequested(ChatSession session, string toolName, string arguments, string confidence)
         {
-            Dispatcher.BeginInvoke((Action)EndStreamingTurn);
+            return ApprovalDialog.Ask(this, toolName, arguments, confidence);
         }
 
-        private void EndStreamingTurn()
+        // The CLI is ready for input: started, or done replying.
+        private void OnSessionReady(ChatSession session)
         {
-            if (_streamingTurn == null)
+            if (session != _session)
                 return;
 
-            _streamingTurn.Complete();
-            if (!_streamingTurn.HasRenderedContent())
-                _chatTurns.Remove(_streamingTurn);
-            _streamingTurn = null;
-        }
+            sendButton.IsEnabled = true;   // The CLI is up: see StartSession.
+            ApplyPendingMode();
 
-        private void OnCliErrorReceived(string line)
-        {
-            Dispatcher.BeginInvoke((Action)(() =>
+            if (session.PendingCommand != null)
             {
-                ChatTurn errorTurn = AddTurn();
-                errorTurn.AppendText(line);
-                errorTurn.Complete();
-                ScrollChatToEnd();
-            }));
-        }
-
-        private void OnErrorOccurred(string errorMessage)
-        {
-            Dispatcher.BeginInvoke((Action)(() =>
-            {
-                MessageBox.Show(errorMessage, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
-            }));
-        }
-
-        private bool OnApprovalRequested(string toolName, string arguments, string confidence)
-        {
-            bool approved = false;
-            // Run after queued output updates so the approval block's leading
-            // separator can be removed before the (hidden) GUI prompt is shown.
-            Dispatcher.Invoke(System.Windows.Threading.DispatcherPriority.Background, (Action)(() =>
-            {
-                if (_streamingTurn != null)
+                string command = session.PendingCommand;
+                session.PendingCommand = null;
+                if (session.Process != null && session.Process.SendInput(command))
                 {
-                    _streamingTurn.TrimTrailingBlankParagraphs();
-                    // Keep half of the block separator; the CLI emits the
-                    // second newline after receiving the approval response.
-                    _streamingTurn.AppendText("\r\n");
+                    SetInputControlsEnabled(false);
+                    return;
                 }
-
-                approved = ApprovalDialog.Ask(this, toolName, arguments, confidence);
-            }));
-            return approved;
-        }
-
-        private void OnGenerationComplete()
-        {
-            // Background so any already-queued output updates (Normal) run first.
-            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, (Action)(() =>
-            {
-                _generating = false;
-                sendButton.IsEnabled = true;   // The CLI is up: see StartLLMProcess.
-                EndStreamingTurn();
-                if (IsMarkdownParsingEnabled())
-                    ApplyMarkdown();
-                ApplyPendingMode();
-
-                if (_pendingCommand != null)
-                {
-                    string command = _pendingCommand;
-                    _pendingCommand = null;
-                    if (processHandler != null && processHandler.SendInput(command))
-                    {
-                        SetInputControlsEnabled(false);
-                        return;
-                    }
-                    MessageBox.Show("Failed to load chat.");
-                }
-
-                SetInputControlsEnabled(true);
-                chatInput.Focus();
-            }));
-        }
-
-        /// <summary>
-        /// A generation now spans several turns; each tracks what it already
-        /// rendered, so processed blocks are not revisited.
-        /// </summary>
-        private void ApplyMarkdown()
-        {
-            foreach (ChatTurn turn in _chatTurns)
-            {
-                turn.ProcessMarkdown();
+                MessageBox.Show("Failed to load chat.");
             }
+
+            SetInputControlsEnabled(true);
+            chatInput.Focus();
         }
 
         private bool IsMarkdownParsingEnabled()
@@ -340,22 +259,27 @@ namespace SimpleLLMChatGUI
                 Math.Max(ChatTurnGapMin, Math.Min(ChatTurnGapMax, fontSize + 2)));
             FontHandler.ApplyFontSizeToControl(chatList, fontSize);
             FontHandler.ApplyFontSizeToControl(chatInput, fontSize);
-            foreach (ChatTurn turn in _chatTurns)
-                turn.ApplyFontSize(fontSize);
+            if (_session != null)
+            {
+                foreach (ChatTurn turn in _session.Turns)
+                    turn.ApplyFontSize(fontSize);
+            }
         }
 
-        private ChatTurn AddTurn()
+        // A turn sized for the chat pane; the session adds it to its turns.
+        private ChatTurn CreateTurn()
         {
             ChatTurn turn = new ChatTurn();
             turn.ApplyFontSize(FontHandler.GetFontSize());
             ApplyDocumentPageWidth(turn);
-            _chatTurns.Add(turn);
             return turn;
         }
 
         private void chatList_SizeChanged(object sender, SizeChangedEventArgs e)
         {
-            foreach (ChatTurn turn in _chatTurns)
+            if (_session == null)
+                return;
+            foreach (ChatTurn turn in _session.Turns)
                 ApplyDocumentPageWidth(turn);
         }
 
@@ -373,14 +297,15 @@ namespace SimpleLLMChatGUI
 
         private void ScrollChatToEnd()
         {
-            if (_chatTurns.Count == 0)
+            ObservableCollection<ChatTurn> turns = _session.Turns;
+            if (turns.Count == 0)
                 return;
 
             // Clear selection before forcing scroll — scrolling while text is
             // highlighted during streaming can freeze the UI thread.
             ClearChatSelection(chatList);
 
-            chatList.ScrollIntoView(_chatTurns[_chatTurns.Count - 1]);
+            chatList.ScrollIntoView(turns[turns.Count - 1]);
 
             ScrollViewer scrollViewer = FindScrollViewer(chatList);
             if (scrollViewer != null)
@@ -451,31 +376,33 @@ namespace SimpleLLMChatGUI
         {
             if (!chatInput.IsEnabled)
             {
-                processHandler.SendStop();
+                if (_session.Process != null)
+                    _session.Process.SendStop();
                 return;
             }
 
             string userInput = chatInput.Text;
 
-            ChatTurn userTurn = AddTurn();
+            ChatTurn userTurn = _session.AddTurn();
             userTurn.AppendText("You: " + userInput);
             if (IsMarkdownParsingEnabled())
             {
                 userTurn.ProcessMarkdown();
             }
             userTurn.Complete();
-            _streamingTurn = AddTurn();
+            _session.BeginReply();
             ScrollChatToEnd();
 
             // Disable input controls while LLM is generating
             SetInputControlsEnabled(false);
 
-            if (processHandler != null && processHandler.IsProcessRunning)
+            ProcessHandler process = _session.Process;
+            if (_session.IsProcessRunning)
             {
                 if (imageHandler?.IsImageAttached == true && !string.IsNullOrEmpty(imageHandler.AttachedImagePath))
                 {
                     // Send input with image
-                    if (!processHandler.SendInputWithImage(imageHandler.AttachedImagePath, userInput))
+                    if (!process.SendInputWithImage(imageHandler.AttachedImagePath, userInput))
                     {
                         MessageBox.Show("Failed to send input with image to the process.");
                         SetInputControlsEnabled(true);
@@ -489,7 +416,7 @@ namespace SimpleLLMChatGUI
                 else
                 {
                     // Normal input
-                    if (!processHandler.SendInput(userInput))
+                    if (!process.SendInput(userInput))
                     {
                         MessageBox.Show("Failed to send input to the process.");
                         SetInputControlsEnabled(true);
@@ -497,7 +424,7 @@ namespace SimpleLLMChatGUI
                     }
                 }
 
-                _generating = true;
+                _session.Generating = true;
                 chatInput.Clear();
             }
             else
@@ -512,10 +439,8 @@ namespace SimpleLLMChatGUI
         {
             base.OnClosed(e);
 
-            if (processHandler != null)
-            {
-                processHandler.Dispose();
-            }
+            if (_session != null)
+                _session.Dispose();
         }
 
         // Fired when the attach button is toggled ON
@@ -548,19 +473,10 @@ namespace SimpleLLMChatGUI
             }
         }
 
+        /// <summary>Starts a fresh CLI for the chat shown, as it was when its CLI was started.</summary>
         private void ClearChatAndRestart()
         {
-            // Queue the clear operation to run after all pending output has been processed.
-            // Use BeginInvoke (fire-and-forget) so the UI thread doesn't pump re-entrantly
-            // while waiting — that caused intermittent crashes when clicking Clear.
-            Dispatcher.BeginInvoke((Action)(() =>
-            {
-                EndStreamingTurn();
-                _chatTurns.Clear();
-                _streamingTurn = null;
-                SetInputControlsEnabled(false);
-                StartLLMProcess();
-            }), System.Windows.Threading.DispatcherPriority.Background);
+            ReplaceSession(_session.PendingCommand, _session.ChatPath);
         }
 
         // Opens a saved chat (the history sidebar); the CLI keeps /load for its own use.
@@ -581,30 +497,44 @@ namespace SimpleLLMChatGUI
         /// </summary>
         private bool RestartChat(string command, string chatPath)
         {
-            if (_generating)
+            if (_session.Generating)
             {
                 MessageBoxResult answer = MessageBox.Show(this,
                     "Generation is still in progress; switching chats will lose the current reply. Switch anyway?",
                     "Generation in Progress", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
                 if (answer != MessageBoxResult.Yes)
                     return false;
-                _generating = false;
             }
 
-            // Kill running process first to stop any new output
-            if (processHandler != null)
-            {
-                processHandler.Dispose();
-                processHandler = null;
-            }
-
-            _pendingCommand = command;
-            _currentChatPath = chatPath;
+            ReplaceSession(command, chatPath);
             if (historyPanel.Visibility == Visibility.Visible)
                 SelectCurrentChat();
-
-            ClearChatAndRestart();
             return true;
+        }
+
+        /// <summary>
+        /// Replaces the chat shown with a new one for <paramref name="chatPath"/> (null for a
+        /// new chat), whose CLI sends <paramref name="command"/> once it is ready.
+        /// </summary>
+        private void ReplaceSession(string command, string chatPath)
+        {
+            ChatSession session = NewSession();
+            session.PendingCommand = command;
+            session.ChatPath = chatPath;
+
+            // Stop the old CLI first so no more of its output arrives.
+            _session.Dispose();
+            ShowSession(session);
+            SetInputControlsEnabled(false);
+
+            // Started once pending UI work has run. BeginInvoke (fire-and-forget) so the UI
+            // thread doesn't pump re-entrantly while waiting: that caused intermittent
+            // crashes when clicking Clear.
+            Dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (session == _session)
+                    StartSession(session);
+            }), System.Windows.Threading.DispatcherPriority.Background);
         }
 
         // One Scheduled Tasks window; the button brings it back to the front.
@@ -626,10 +556,10 @@ namespace SimpleLLMChatGUI
 
         private void optionsButton_Click(object sender, RoutedEventArgs e)
         {
-            var optionsDialog = new Options(() => processHandler)
+            var optionsDialog = new Options(() => _session.Process)
             {
                 Owner = this,
-                IsGenerating = () => _generating
+                IsGenerating = () => _session.Generating
             };
             optionsDialog.Applied += OnOptionsApplied;
             optionsDialog.ModeRenamed += OnModeRenamed;
@@ -649,8 +579,8 @@ namespace SimpleLLMChatGUI
             if (historyPanel.Visibility == Visibility.Visible)
                 RefreshHistory();
 
-            if (processHandler != null && processHandler.IsProcessRunning)
-                processHandler.SendReload();
+            if (_session.IsProcessRunning)
+                _session.Process.SendReload();
             else
                 ClearChatAndRestart();
         }

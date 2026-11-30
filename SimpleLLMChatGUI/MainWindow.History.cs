@@ -19,9 +19,6 @@ namespace SimpleLLMChatGUI
         private readonly ObservableCollection<ChatHistoryEntry> _historyEntries =
             new ObservableCollection<ChatHistoryEntry>();
 
-        // The session the chat window shows, or null for an unsaved new chat.
-        private string _currentChatPath;
-
         // The folder the CLI's tools run in, from its ready line; the sidebar lists
         // this workspace's chats only. Null until the CLI first reports it.
         private string _currentWorkspace;
@@ -66,7 +63,7 @@ namespace SimpleLLMChatGUI
 
             // Before the sidebar opens: opening it saves the layout, mode included.
             if (layout.TryGetValue(ModeKey, out text) && text.Trim().Length > 0)
-                _mode = text.Trim();
+                _session.Mode = text.Trim();
 
             if (layout.TryGetValue(SidebarOpenKey, out text) && text.Trim() == "1")
                 historyButton.IsChecked = true;   // Opens it through historyButton_Toggled.
@@ -80,7 +77,7 @@ namespace SimpleLLMChatGUI
                 {
                     SidebarOpenKey + "=" + (historyButton.IsChecked == true ? "1" : "0"),
                     SidebarWidthKey + "=" + ((int)_sidebarWidth).ToString(CultureInfo.InvariantCulture),
-                    ModeKey + "=" + _mode
+                    ModeKey + "=" + _session.Mode
                 });
             }
             catch (Exception)
@@ -152,28 +149,21 @@ namespace SimpleLLMChatGUI
 
         // The CLI saved the session after a turn: a new chat now has its file,
         // and its title and position in the list may have changed.
-        private void OnSessionSaved(string path)
+        private void OnSessionSaved(ChatSession session, string path)
         {
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-                _currentChatPath = path;
-                if (historyPanel.Visibility == Visibility.Visible)
-                    RefreshHistory();
-            }));
+            if (session == _session && historyPanel.Visibility == Visibility.Visible)
+                RefreshHistory();
         }
 
         // Sent with every ready line. It changes when a loaded chat switches to the
         // workspace it was made in, and back on New Chat.
-        private void OnWorkspaceReceived(string workspace)
+        private void OnWorkspaceReceived(ChatSession session, string workspace)
         {
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-                if (ChatWorkspace.SamePath(workspace, _currentWorkspace))
-                    return;
-                _currentWorkspace = workspace;
-                if (historyPanel.Visibility == Visibility.Visible)
-                    RefreshHistory();
-            }));
+            if (session != _session || ChatWorkspace.SamePath(workspace, _currentWorkspace))
+                return;
+            _currentWorkspace = workspace;
+            if (historyPanel.Visibility == Visibility.Visible)
+                RefreshHistory();
         }
 
         private void RefreshHistory()
@@ -204,7 +194,7 @@ namespace SimpleLLMChatGUI
             historyList.SelectedItem = null;
             foreach (ChatHistoryEntry entry in _historyEntries)
             {
-                entry.IsCurrent = string.Equals(entry.Path, _currentChatPath, StringComparison.OrdinalIgnoreCase);
+                entry.IsCurrent = string.Equals(entry.Path, _session.ChatPath, StringComparison.OrdinalIgnoreCase);
                 if (entry.IsCurrent)
                 {
                     historyList.SelectedItem = entry;
@@ -340,7 +330,7 @@ namespace SimpleLLMChatGUI
         private void OpenHistoryEntry(ChatHistoryEntry entry)
         {
             if (entry == null
-                || string.Equals(entry.Path, _currentChatPath, StringComparison.OrdinalIgnoreCase))
+                || string.Equals(entry.Path, _session.ChatPath, StringComparison.OrdinalIgnoreCase))
                 return;
 
             if (!File.Exists(entry.Path))

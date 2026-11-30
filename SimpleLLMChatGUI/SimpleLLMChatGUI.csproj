@@ -154,6 +154,7 @@
       <Link>Shared\ChatPipe\ChatPipe.Approval.cs</Link>
     </Compile>
     <Compile Include="ChatPipeClient.cs" />
+    <Compile Include="ChatSession.cs" />
     <Compile Include="IndexingStatusHub.cs" />
     <Compile Include="ToolOptionsRegistry.cs" />
     <Compile Include="ModeEditor.cs" />

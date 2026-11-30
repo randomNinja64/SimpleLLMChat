@@ -1,0 +1,312 @@
+using System;
+using System.Collections.ObjectModel;
+using System.Windows.Threading;
+
+namespace SimpleLLMChatGUI
+{
+    /// <summary>
+    /// One chat: its CLI, its turns, and the state that belongs to it rather than to the
+    /// window (mode, reasoning effort, tokens, the saved file). It keeps its turns up to
+    /// date from the CLI's output, and raises events on the UI thread for the window to
+    /// update what it shows.
+    /// </summary>
+    public sealed class ChatSession : IDisposable
+    {
+        private readonly Dispatcher _dispatcher;
+        private readonly Func<ChatTurn> _createTurn;
+        private ProcessHandler _process;
+        private bool _disposed;
+
+        /// <param name="createTurn">Makes an empty turn sized for the chat pane.</param>
+        public ChatSession(Dispatcher dispatcher, Func<ChatTurn> createTurn)
+        {
+            _dispatcher = dispatcher;
+            _createTurn = createTurn;
+            Turns = new ObservableCollection<ChatTurn>();
+            ReasoningEffort = "";
+            Mode = ModeRegistry.DefaultName;
+        }
+
+        public ObservableCollection<ChatTurn> Turns { get; private set; }
+
+        /// <summary>The turn the CLI's output goes into, or null between replies.</summary>
+        public ChatTurn StreamingTurn { get; private set; }
+
+        /// <summary>True from Send until the CLI's next ready line.</summary>
+        public bool Generating { get; set; }
+
+        /// <summary>Sent when the CLI is next ready (a /load or /import for a fresh CLI).</summary>
+        public string PendingCommand { get; set; }
+
+        /// <summary>The saved session file, or null for an unsaved new chat.</summary>
+        public string ChatPath { get; set; }
+
+        /// <summary>The mode the CLI is in, or will be started in.</summary>
+        public string Mode { get; set; }
+
+        /// <summary>Picked while a reply was generating; sent when the turn ends. Only the latest is kept.</summary>
+        public string PendingMode { get; set; }
+
+        /// <summary>The effort picked in the status bar, or "" for the mode's (or the API's) default.</summary>
+        public string ReasoningEffort { get; set; }
+
+        /// <summary>Tokens in context, from the CLI's last status line.</summary>
+        public int Tokens { get; private set; }
+
+        public ProcessHandler Process
+        {
+            get { return _process; }
+        }
+
+        public bool IsProcessRunning
+        {
+            get { return _process != null && _process.IsProcessRunning; }
+        }
+
+        // Raised on the UI thread.
+        public event Action<ChatSession> OutputChanged;
+        public event Action<ChatSession> Ready;
+        public event Action<ChatSession> TokensChanged;
+        public event Action<ChatSession, string> ModeReported;
+        public event Action<ChatSession, string> SessionSaved;
+        public event Action<ChatSession, string> WorkspaceReported;
+        public event Action<ChatSession, string> ErrorOccurred;
+
+        /// <summary>Asks the user about a tool call; called on the UI thread.</summary>
+        public Func<ChatSession, string, string, string, bool> ApprovalHandler { get; set; }
+
+        /// <summary>Starts the CLI in <see cref="Mode"/>.</summary>
+        public bool Start(string executablePath)
+        {
+            DisposeProcess();
+            Tokens = 0;
+
+            _process = new ProcessHandler();
+            _process.OutputReceived += OnOutputReceived;
+            _process.BlockStarted += OnBlockStarted;
+            _process.BlockEnded += OnBlockEnded;
+            _process.ErrorOccurred += OnErrorOccurred;
+            _process.CliErrorReceived += OnCliErrorReceived;
+            _process.GenerationComplete += OnGenerationComplete;
+            _process.ApprovalRequested += OnApprovalRequested;
+            _process.StatusReceived += OnStatusReceived;
+            _process.SessionSaved += OnSessionSaved;
+            _process.WorkspaceReceived += OnWorkspaceReceived;
+            _process.ModeReceived += OnModeReceived;
+
+            return _process.StartProcess(executablePath, Mode);
+        }
+
+        /// <summary>Adds an empty turn at the end of the chat.</summary>
+        public ChatTurn AddTurn()
+        {
+            ChatTurn turn = _createTurn();
+            Turns.Add(turn);
+            return turn;
+        }
+
+        /// <summary>Adds the turn the reply to a message just sent streams into.</summary>
+        public void BeginReply()
+        {
+            StreamingTurn = AddTurn();
+        }
+
+        public void EndStreamingTurn()
+        {
+            if (StreamingTurn == null)
+                return;
+
+            StreamingTurn.Complete();
+            if (!StreamingTurn.HasRenderedContent())
+                Turns.Remove(StreamingTurn);
+            StreamingTurn = null;
+        }
+
+        /// <summary>
+        /// A generation now spans several turns; each tracks what it already
+        /// rendered, so processed blocks are not revisited.
+        /// </summary>
+        public void ApplyMarkdown()
+        {
+            foreach (ChatTurn turn in Turns)
+                turn.ProcessMarkdown();
+        }
+
+        private void OnStatusReceived(int tokens)
+        {
+            _dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (_disposed)
+                    return;
+                Tokens = tokens;
+                Raise(TokensChanged);
+            }), DispatcherPriority.Background);
+        }
+
+        private void OnOutputReceived(string text)
+        {
+            // BeginInvoke so pipe reading is not gated behind UI paint/scroll work.
+            _dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (_disposed)
+                    return;
+                if (StreamingTurn == null)
+                    StreamingTurn = AddTurn();
+                StreamingTurn.AppendText(text);
+                Raise(OutputChanged);
+            }));
+        }
+
+        /// <summary>
+        /// Each thinking / tool-call block gets its own turn, so the chat list's
+        /// item margin separates them the way it separates user and LLM turns.
+        /// </summary>
+        private void OnBlockStarted(ChatBlockKind kind, string name)
+        {
+            _dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (_disposed)
+                    return;
+                if (StreamingTurn != null && StreamingTurn.HasRenderedContent())
+                    EndStreamingTurn();
+                if (StreamingTurn == null)
+                    StreamingTurn = AddTurn();
+                StreamingTurn.BeginBlock(kind, name);
+                Raise(OutputChanged);
+            }));
+        }
+
+        private void OnBlockEnded()
+        {
+            _dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (!_disposed)
+                    EndStreamingTurn();
+            }));
+        }
+
+        private void OnCliErrorReceived(string line)
+        {
+            _dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (_disposed)
+                    return;
+                ChatTurn errorTurn = AddTurn();
+                errorTurn.AppendText(line);
+                errorTurn.Complete();
+                Raise(OutputChanged);
+            }));
+        }
+
+        private void OnErrorOccurred(string errorMessage)
+        {
+            _dispatcher.BeginInvoke((Action)(() =>
+            {
+                Action<ChatSession, string> handler = ErrorOccurred;
+                if (handler != null)
+                    handler(this, errorMessage);
+            }));
+        }
+
+        // On the chat pipe's thread, which waits for the answer.
+        private bool OnApprovalRequested(string toolName, string arguments, string confidence)
+        {
+            bool approved = false;
+            // Run after queued output updates so the approval block's leading
+            // separator can be removed before the (hidden) GUI prompt is shown.
+            _dispatcher.Invoke(DispatcherPriority.Background, (Action)(() =>
+            {
+                if (_disposed)
+                    return;
+                if (StreamingTurn != null)
+                {
+                    StreamingTurn.TrimTrailingBlankParagraphs();
+                    // Keep half of the block separator; the CLI emits the
+                    // second newline after receiving the approval response.
+                    StreamingTurn.AppendText("\r\n");
+                }
+
+                Func<ChatSession, string, string, string, bool> handler = ApprovalHandler;
+                if (handler != null)
+                    approved = handler(this, toolName, arguments, confidence);
+            }));
+            return approved;
+        }
+
+        private void OnGenerationComplete()
+        {
+            // Background so any already-queued output updates (Normal) run first.
+            _dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
+            {
+                if (_disposed)
+                    return;
+                Generating = false;
+                EndStreamingTurn();
+                if (App.Config.Get(AppSettings.MarkdownParsing))
+                    ApplyMarkdown();
+                Raise(Ready);
+            }));
+        }
+
+        private void OnSessionSaved(string path)
+        {
+            _dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (_disposed)
+                    return;
+                ChatPath = path;
+                Raise(SessionSaved, path);
+            }));
+        }
+
+        private void OnWorkspaceReceived(string workspace)
+        {
+            _dispatcher.BeginInvoke((Action)(() => Raise(WorkspaceReported, workspace)));
+        }
+
+        private void OnModeReceived(string mode)
+        {
+            _dispatcher.BeginInvoke((Action)(() => Raise(ModeReported, mode)));
+        }
+
+        private void Raise(Action<ChatSession> handler)
+        {
+            if (handler != null && !_disposed)
+                handler(this);
+        }
+
+        private void Raise(Action<ChatSession, string> handler, string value)
+        {
+            if (handler != null && !_disposed)
+                handler(this, value);
+        }
+
+        private void DisposeProcess()
+        {
+            if (_process != null)
+            {
+                _process.Dispose();
+                _process = null;
+            }
+        }
+
+        /// <summary>Stops the CLI; output it had already sent is dropped.</summary>
+        public void Dispose()
+        {
+            if (_disposed)
+                return;
+
+            _disposed = true;
+            DisposeProcess();
+            EndStreamingTurn();
+            OutputChanged = null;
+            Ready = null;
+            TokensChanged = null;
+            ModeReported = null;
+            SessionSaved = null;
+            WorkspaceReported = null;
+            ErrorOccurred = null;
+            ApprovalHandler = null;
+        }
+    }
+}
