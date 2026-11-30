@@ -53,16 +53,28 @@
             <Setter Property="Background" Value="{DynamicResource ChatBackgroundColorBrush}"/>
         </Style>
 
-        <!-- TextBoxes -->
+        <!-- TextBoxes: single-line text is centered vertically; multi-line text starts at the top. -->
         <Style TargetType="TextBox">
             <Setter Property="Foreground" Value="{DynamicResource ChatTextColorBrush}"/>
             <Setter Property="Background" Value="{DynamicResource ChatBackgroundColorBrush}"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Style.Triggers>
+                <Trigger Property="AcceptsReturn" Value="True">
+                    <Setter Property="VerticalContentAlignment" Value="Top"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <!-- PasswordBoxes -->
         <Style TargetType="PasswordBox">
             <Setter Property="Foreground" Value="{DynamicResource ChatTextColorBrush}"/>
             <Setter Property="Background" Value="{DynamicResource ChatBackgroundColorBrush}"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+
+        <!-- ComboBoxes -->
+        <Style TargetType="ComboBox">
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
         </Style>
 
         <!-- ListBoxes -->

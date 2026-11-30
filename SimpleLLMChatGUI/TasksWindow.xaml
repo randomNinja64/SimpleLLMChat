@@ -135,7 +135,7 @@
                         <StackPanel Orientation="Horizontal">
                             <DatePicker x:Name="StartDatePicker" Width="130"
                                         AutomationProperties.AutomationId="taskStartDate"/>
-                            <TextBox x:Name="StartTimeBox" Width="60" Height="23" Margin="6,0,0,0"
+                            <TextBox x:Name="StartTimeBox" Width="60" Margin="6,0,0,0"
                                      AutomationProperties.AutomationId="taskStartTime"
                                      ToolTip="24-hour time, e.g. 09:00 or 17:30"/>
                         </StackPanel>
