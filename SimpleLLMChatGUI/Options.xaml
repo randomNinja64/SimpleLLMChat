@@ -158,6 +158,12 @@
                              Text="{Binding ChatHistoryLimit, UpdateSourceTrigger=PropertyChanged}"
                              Height="23"/>
 
+                    <!-- Concurrent Sessions -->
+                    <Label Content="Maximum Concurrent Sessions:"/>
+                    <TextBox x:Name="MaxSessionsTextBox"
+                             Text="{Binding MaxSessions, UpdateSourceTrigger=PropertyChanged}"
+                             Height="23"/>
+
                     <!-- Chat Titles -->
                     <Label Content="Chat Titles:"/>
                     <CheckBox x:Name="ChatTitlesByModelCheckBox"

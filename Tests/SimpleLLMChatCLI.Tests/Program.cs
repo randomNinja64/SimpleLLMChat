@@ -183,6 +183,80 @@ namespace SimpleLLMChatCLI.Tests
                 }
             });
 
+            // The GUI runs one CLI per open chat; each claims its session file.
+            TestRunner.Run("ChatHistory.claims", () =>
+            {
+                string saved = AppPaths.DataDirectoryOverride;
+                using (TempWorkspace ws = new TempWorkspace("cli-claims"))
+                {
+                    try
+                    {
+                        AppPaths.DataDirectoryOverride = ws.Path;
+                        string workspace = ws.Combine("project");
+
+                        // Started in the same second: the first name is claimed, so the second gets another.
+                        string first = ChatHistory.NewSessionPath(workspace);
+                        string second = ChatHistory.NewSessionPath(workspace);
+                        TestAssert.True(!string.Equals(first, second, StringComparison.OrdinalIgnoreCase),
+                            "different names: " + first + " / " + second);
+
+                        // Pruning skips a file another CLI has claimed.
+                        ChatHistory.ReleaseClaim();
+                        string folder = Path.GetDirectoryName(first);
+                        Directory.CreateDirectory(folder);
+                        string oldest = Path.Combine(folder, "a.json");
+                        string claimed = Path.Combine(folder, "b.json");
+                        string older = Path.Combine(folder, "c.json");
+                        string current = Path.Combine(folder, "d.json");
+                        string[] files = { oldest, claimed, older, current };
+                        for (int i = 0; i < files.Length; i++)
+                        {
+                            File.WriteAllText(files[i], "{}");
+                            File.SetLastWriteTime(files[i], new DateTime(2026, 1, 1 + i));
+                        }
+                        using (new System.Threading.Mutex(false, ChatHistory.ClaimName(claimed)))
+                            ChatHistory.Prune(1, current);
+                        TestAssert.True(File.Exists(current), "current kept");
+                        TestAssert.True(File.Exists(claimed), "claimed kept");
+                        TestAssert.True(!File.Exists(older) && !File.Exists(oldest), "unclaimed beyond the limit pruned");
+                    }
+                    finally
+                    {
+                        ChatHistory.ReleaseClaim();
+                        AppPaths.DataDirectoryOverride = saved;
+                    }
+                }
+            });
+
+            // One indexer per index folder: a second waits, told so, until the first is done.
+            TestRunner.Run("IndexLock.one_at_a_time", () =>
+            {
+                using (TempWorkspace ws = new TempWorkspace("cli-indexlock"))
+                {
+                    string dir = ws.Combine("index");
+                    var entered = new System.Threading.ManualResetEventSlim(false);
+                    var release = new System.Threading.ManualResetEventSlim(false);
+                    var waited = new System.Threading.ManualResetEventSlim(false);
+                    bool secondRan = false;
+
+                    var first = new System.Threading.Thread(() =>
+                        IndexLock.Run(dir, null, () => { entered.Set(); release.Wait(10000); }));
+                    first.Start();
+                    TestAssert.True(entered.Wait(5000), "first indexer running");
+
+                    var second = new System.Threading.Thread(() =>
+                        IndexLock.Run(dir, () => waited.Set(), () => { secondRan = true; }));
+                    second.Start();
+                    TestAssert.True(waited.Wait(5000), "second told to wait");
+                    bool ranEarly = secondRan;
+
+                    release.Set();
+                    TestAssert.True(second.Join(5000), "second ran once the first was done");
+                    first.Join(5000);
+                    TestAssert.True(!ranEarly && secondRan, "one at a time");
+                }
+            });
+
             TestRunner.Run("Ini.ConfigHandler", () =>
             {
                 using (TempWorkspace ws = new TempWorkspace("cli-ini"))

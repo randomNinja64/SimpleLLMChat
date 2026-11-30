@@ -232,6 +232,9 @@
     <Compile Include="..\..\SimpleLLMChatCLI\RAG\DocumentIndexer.cs">
       <Link>CLI\RAG\DocumentIndexer.cs</Link>
     </Compile>
+    <Compile Include="..\..\SimpleLLMChatCLI\RAG\IndexLock.cs">
+      <Link>CLI\RAG\IndexLock.cs</Link>
+    </Compile>
     <Compile Include="..\..\SimpleLLMChatCLI\RAG\DocumentScanFilter.cs">
       <Link>CLI\RAG\DocumentScanFilter.cs</Link>
     </Compile>

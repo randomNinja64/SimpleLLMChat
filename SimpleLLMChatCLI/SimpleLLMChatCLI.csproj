@@ -68,6 +68,7 @@
     <Compile Include="RAG\ChatHistoryRag.cs" />
     <Compile Include="RAG\DocumentIndex.cs" />
     <Compile Include="RAG\DocumentIndexer.cs" />
+    <Compile Include="RAG\IndexLock.cs" />
     <Compile Include="RAG\DocumentScanFilter.cs" />
     <Compile Include="RAG\EmbeddingsClient.cs" />
     <Compile Include="RAG\RagHost.cs" />

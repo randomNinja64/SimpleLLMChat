@@ -23,6 +23,7 @@ namespace SimpleLLMChatGUI
         public event Action<string> WorkspaceReceived;
         public event Action<string> ModeReceived;
         public event Action<string> TitleReceived;
+        public event Action<IndexingStatusEvent> IndexingStatusReceived;
 
         private ChatPipeClient chatPipeClient;
 
@@ -167,7 +168,9 @@ namespace SimpleLLMChatGUI
 
         private void OnChatPipeIndexingStatus(IndexingStatusEvent status)
         {
-            IndexingStatusHub.Publish(status);
+            Action<IndexingStatusEvent> handler = IndexingStatusReceived;
+            if (handler != null)
+                handler(status);
         }
 
         private void DisposeChatPipeClient()
@@ -352,6 +355,7 @@ namespace SimpleLLMChatGUI
             WorkspaceReceived = null;
             ModeReceived = null;
             TitleReceived = null;
+            IndexingStatusReceived = null;
             if (llmProcess != null && !llmProcess.HasExited)
             {
                 try { llmProcess.Kill(); }

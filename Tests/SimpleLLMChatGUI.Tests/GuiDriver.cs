@@ -324,6 +324,32 @@ namespace SimpleLLMChatGUI.Tests
             return CliProcesses().Count;
         }
 
+        /// <summary>Waits until this GUI runs <paramref name="count"/> CLIs (a closed chat's takes a moment to exit).</summary>
+        public bool WaitForCliCount(int count, int timeoutMs)
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                if (CountCliProcesses() == count)
+                    return true;
+                Thread.Sleep(100);
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// Asks the window to close, as its close button does, without waiting: a confirmation
+        /// it shows would block a UI Automation close until answered.
+        /// </summary>
+        public void RequestClose()
+        {
+            const int WM_CLOSE = 0x0010;
+            PostMessage(new IntPtr(_window.Current.NativeWindowHandle), WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool PostMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam);
+
         private List<Process> CliProcesses()
         {
             List<Process> found = new List<Process>();

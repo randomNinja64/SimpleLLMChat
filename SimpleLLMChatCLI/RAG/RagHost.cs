@@ -128,11 +128,19 @@ namespace SimpleLLMChatCLI.RAG
                     if (config == null)
                         return;
 
-                    DocumentIndexer indexer = new DocumentIndexer(config, OnProgress);
-                    if (work == IndexWork.Clear)
-                        indexer.ClearIndex();
-                    else
-                        indexer.Reconcile();
+                    // One indexer per folder across CLIs; a waiting one then indexes from
+                    // what the first saved (DocumentIndexer loads the index from disk).
+                    string indexDir = RagIndexPaths.DirectoryFor(DocumentIndex.ResolveKnowledgePath(config));
+                    IndexLock.Run(indexDir,
+                        () => OnProgress(new IndexProgress { Phase = ChatPipe.IndexingPhaseWaiting }),
+                        () =>
+                        {
+                            DocumentIndexer indexer = new DocumentIndexer(config, OnProgress);
+                            if (work == IndexWork.Clear)
+                                indexer.ClearIndex();
+                            else
+                                indexer.Reconcile();
+                        });
                 }
                 catch (Exception ex)
                 {
@@ -192,6 +200,10 @@ namespace SimpleLLMChatCLI.RAG
             {
                 Program.Pipe.PublishLine(ChatPipe.FormatIndexingDone(progress.FileCount));
                 lock (Sync) { _pendingError = null; }
+            }
+            else if (string.Equals(progress.Phase, ChatPipe.IndexingPhaseWaiting, StringComparison.OrdinalIgnoreCase))
+            {
+                Program.Pipe.PublishLine(ChatPipe.FormatIndexingWaiting());
             }
             else if (string.Equals(progress.Phase, ChatPipe.IndexingPhaseCleared, StringComparison.OrdinalIgnoreCase))
             {

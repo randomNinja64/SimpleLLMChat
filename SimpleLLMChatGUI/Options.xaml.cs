@@ -95,6 +95,7 @@ namespace SimpleLLMChatGUI
 
             LoadSettings(App.Config);
             RestrictToDigits(ChatHistoryLimitTextBox);
+            RestrictToDigits(MaxSessionsTextBox);
 
             List<string> modes;
             try

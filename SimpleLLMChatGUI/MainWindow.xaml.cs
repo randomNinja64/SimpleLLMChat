@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
@@ -321,11 +322,30 @@ namespace SimpleLLMChatGUI
             UpdateInputControls();
         }
 
-        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+        // Closing stops every chat: asks first if one is replying or waiting for approval.
+        protected override void OnClosing(CancelEventArgs e)
         {
             base.OnClosing(e);
+            if (!e.Cancel && IsAnyChatBusy())
+            {
+                MessageBoxResult answer = MessageBox.Show(this,
+                    "Generation is still in progress; closing will lose any unfinished replies. Close anyway?",
+                    "Generation in Progress", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                if (answer != MessageBoxResult.Yes)
+                    e.Cancel = true;
+            }
             if (!e.Cancel && _session != null)
                 SaveLayout();   // While RestoreBounds is still valid; remembers the window's size.
+        }
+
+        private bool IsAnyChatBusy()
+        {
+            foreach (ChatSession session in _sessions.All)
+            {
+                if (session.Generating || session.PendingApproval != null)
+                    return true;
+            }
+            return false;
         }
 
         protected override void OnClosed(EventArgs e)
@@ -417,6 +437,8 @@ namespace SimpleLLMChatGUI
             }
             if (!_session.IsProcessRunning)
                 RestartShownSession();
+            // The concurrent sessions limit may have been lowered.
+            EnforceSessionLimit();
         }
 
         /// <summary>Reloads globalsettings.ini after Options or setup saved it and re-applies appearance.</summary>

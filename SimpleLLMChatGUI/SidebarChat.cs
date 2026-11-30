@@ -10,12 +10,18 @@ namespace SimpleLLMChatGUI
     public sealed class SidebarChat : INotifyPropertyChanged
     {
         private bool _isCurrent;
+        private readonly bool _unseenSaved;
 
-        public SidebarChat(string title, string path, ChatSession session)
+        /// <param name="unseenSaved">
+        /// Not running, but a reply came in unseen before the chat was closed (to stay under
+        /// the concurrent sessions limit).
+        /// </param>
+        public SidebarChat(string title, string path, ChatSession session, bool unseenSaved = false)
         {
             Title = title;
             Path = path;
             Session = session;
+            _unseenSaved = unseenSaved;
         }
 
         public event PropertyChangedEventHandler PropertyChanged;
@@ -56,7 +62,7 @@ namespace SimpleLLMChatGUI
         /// <summary>A reply came in while another chat was shown.</summary>
         private bool HasUnseenReply
         {
-            get { return Session != null && Session.HasUnseenReply; }
+            get { return Session != null ? Session.HasUnseenReply : _unseenSaved; }
         }
 
         /// <summary>Waiting for approval, or a reply came in unseen.</summary>

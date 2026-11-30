@@ -254,7 +254,11 @@ namespace SimpleLLMChatGUI
                     _historyEntries.Add(new SidebarChat(session.Title ?? NewChatTitle, session.ChatPath, session));
             }
             foreach (ChatHistoryEntry entry in saved)
-                _historyEntries.Add(new SidebarChat(entry.Title, entry.Path, _sessions.FindByPath(entry.Path)));
+            {
+                ChatSession session = _sessions.FindByPath(entry.Path);
+                _historyEntries.Add(new SidebarChat(entry.Title, entry.Path, session,
+                    session == null && _unseenChats.Contains(entry.Path)));
+            }
 
             historyEmptyText.Text = enabled ? "(empty)" : "Chat history disabled.";
             // Not "(empty)" before the CLI has said which workspace it is in (the
@@ -396,6 +400,7 @@ namespace SimpleLLMChatGUI
 
             if (entry.Path != null)
             {
+                _unseenChats.Remove(entry.Path);
                 try
                 {
                     File.Delete(entry.Path);
@@ -441,6 +446,7 @@ namespace SimpleLLMChatGUI
                 return;
             }
 
+            _unseenChats.Remove(entry.Path);
             OpenSession(LoadCommand(entry.Path), entry.Path);
         }
     }

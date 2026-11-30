@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Windows;
 using System.Windows.Threading;
@@ -16,6 +17,9 @@ namespace SimpleLLMChatGUI
 
         // The chat the window shows. Never null once the window has loaded.
         private ChatSession _session;
+
+        // Saved chats closed with a reply unseen: still bold in the sidebar until opened.
+        private readonly HashSet<string> _unseenChats = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
         /// A new running chat, not started yet (see StartLater), in the mode the shown chat is
@@ -37,6 +41,7 @@ namespace SimpleLLMChatGUI
             session.StateChanged += OnSessionStateChanged;
             session.ReplyFinished += OnSessionReplyFinished;
             session.ApprovalRequested += OnSessionApprovalRequested;
+            session.IndexingStatusChanged += OnSessionIndexingStatusChanged;
             _sessions.Add(session);
             return session;
         }
@@ -52,6 +57,7 @@ namespace SimpleLLMChatGUI
             session.ChatPath = chatPath;
             SwitchTo(session);
             StartLater(session);
+            EnforceSessionLimit();
         }
 
         private static string LoadCommand(string path)
@@ -116,6 +122,8 @@ namespace SimpleLLMChatGUI
         {
             _session = session;
             session.HasUnseenReply = false;
+            session.LastShown = DateTime.UtcNow;
+            IndexingStatusHub.Publish(session.IndexingStatus);   // Options shows this chat's.
 
             // The pane may have been resized while another chat was shown.
             foreach (ChatTurn turn in session.Turns)
@@ -153,6 +161,8 @@ namespace SimpleLLMChatGUI
         /// </summary>
         private void CloseSession(ChatSession session)
         {
+            if (session.HasUnseenReply && session.ChatPath != null)
+                _unseenChats.Add(session.ChatPath);
             _sessions.Remove(session);
             session.Dispose();
             if (session != _session)
@@ -231,9 +241,56 @@ namespace SimpleLLMChatGUI
             session.AnswerApproval(ApprovalDialog.Ask(this, request.ToolName, request.Arguments, request.Confidence));
         }
 
+        // A reply ending or an approval answered can leave a chat to close (see EnforceSessionLimit).
         private void OnSessionStateChanged(ChatSession session)
         {
             UpdateSidebarRow(session);
+            EnforceSessionLimit();
+        }
+
+        private void OnSessionIndexingStatusChanged(ChatSession session)
+        {
+            if (session == _session)
+                IndexingStatusHub.Publish(session.IndexingStatus);
+        }
+
+        /// <summary>
+        /// Closes chats beyond the concurrent sessions limit while any can go: never the one
+        /// shown, one replying or waiting for approval, or one with no saved file (it would be
+        /// lost), except a blank one. Blank chats go first, then the least recently shown.
+        /// Chats replying when over the limit are closed once idle (state changes call this).
+        /// </summary>
+        private void EnforceSessionLimit()
+        {
+            int limit = Math.Max(1, App.Config.Get(AppSettings.MaxSessions));
+            bool closed = false;
+            while (_sessions.All.Count > limit)
+            {
+                ChatSession next = NextToClose();
+                if (next == null)
+                    break;
+                CloseSession(next);
+                closed = true;
+            }
+            if (closed && historyPanel.Visibility == Visibility.Visible)
+                RefreshHistory();
+        }
+
+        private ChatSession NextToClose()
+        {
+            ChatSession pick = null;
+            foreach (ChatSession session in _sessions.All)
+            {
+                bool closable = session != _session && !session.Generating && session.PendingApproval == null
+                    && (session.IsBlank || session.ChatPath != null);
+                if (!closable)
+                    continue;
+                if (session.IsBlank)
+                    return session;
+                if (pick == null || session.LastShown < pick.LastShown)
+                    pick = session;
+            }
+            return pick;
         }
 
         // A reply that ends while another chat is shown is marked until this one is.

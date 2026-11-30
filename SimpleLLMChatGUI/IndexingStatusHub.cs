@@ -5,8 +5,8 @@ using System.Windows;
 namespace SimpleLLMChatGUI
 {
     /// <summary>
-    /// Holds latest RAG indexing status from the CLI chat pipe for the Options RAG pane
-    /// (NyoCoder-style brief + detail lines).
+    /// The RAG indexing status the Options RAG pane shows (NyoCoder-style brief + detail
+    /// lines): the latest from the shown chat's CLI (see ChatSession.IndexingStatus).
     /// </summary>
     public sealed class IndexingStatusSnapshot
     {
@@ -38,16 +38,19 @@ namespace SimpleLLMChatGUI
             }
         }
 
+        /// <summary>Shows <paramref name="status"/>; null (a chat that hasn't reported one) as unknown.</summary>
         public static void Publish(IndexingStatusEvent status)
         {
-            if (status == null)
-                return;
-
             string brief;
             string detail;
             bool busy = false;
 
-            if (string.Equals(status.Phase, ChatPipe.IndexingPhaseStart, StringComparison.OrdinalIgnoreCase))
+            if (status == null)
+            {
+                brief = "Index: (unknown)";
+                detail = string.Empty;
+            }
+            else if (string.Equals(status.Phase, ChatPipe.IndexingPhaseStart, StringComparison.OrdinalIgnoreCase))
             {
                 brief = status.Total > 0
                     ? string.Format(CultureInfo.CurrentCulture, "Indexing... 0/{0}", status.Total)
@@ -77,6 +80,12 @@ namespace SimpleLLMChatGUI
                 detail = string.Format(CultureInfo.CurrentCulture,
                     "{0} file(s) in index.", status.FileCount);
                 busy = false;
+            }
+            else if (string.Equals(status.Phase, ChatPipe.IndexingPhaseWaiting, StringComparison.OrdinalIgnoreCase))
+            {
+                brief = "Index: waiting";
+                detail = "Another chat is indexing this folder; this one continues when it's done.";
+                busy = true;
             }
             else if (string.Equals(status.Phase, ChatPipe.IndexingPhaseCleared, StringComparison.OrdinalIgnoreCase))
             {

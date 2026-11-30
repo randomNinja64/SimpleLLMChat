@@ -298,6 +298,99 @@ namespace SimpleLLMChatGUI.Tests
                 }
             });
 
+            // Beyond the concurrent sessions limit, idle chats close: a hidden new chat first, then
+            // the least recently shown; never one replying. A closed chat's unseen reply stays marked.
+            TestRunner.Run("gui.session_limit", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = PackageGuiWorkspace())
+                {
+                    server.StreamDelayMs = 0;
+                    server.EnqueueContent("one-reply");
+                    server.EnqueueContent("two-reply");
+                    WriteGuiIni(ws.Path, server.BaseUrl + "/v1", new Dictionary<string, string> { { "maxsessions", "2" } });
+
+                    using (GuiDriver gui = new GuiDriver(ws.Path))
+                    {
+                        gui.WaitUntilReady(30000);
+                        gui.ToggleHistory();
+                        gui.SendTurn("one", 60000);
+                        TestAssert.True(gui.WaitForHistory("one*", 10000), "one saved: " + gui.ReadHistory());
+
+                        // "two" replies, held back.
+                        System.Threading.ManualResetEventSlim gate = new System.Threading.ManualResetEventSlim(false);
+                        server.ReplyGate = gate;
+                        gui.NewChat();
+                        TestAssert.True(gui.WaitForHistory("one", 10000), "new chat: " + gui.ReadHistory());
+                        gui.WaitUntilReady(30000);
+                        gui.Submit("two");
+                        TestAssert.True(gui.WaitForHistoryStatus("two", "Replying", 10000), "two replying: " + gui.ReadHistory());
+
+                        // A third chat: the idle "one" closes, the replying "two" doesn't.
+                        gui.NewChat();
+                        TestAssert.True(gui.WaitForHistory("two|one", 10000), "both listed: " + gui.ReadHistory());
+                        TestAssert.True(gui.WaitForCliCount(2, 10000), "back to two CLIs: " + gui.CountCliProcesses());
+                        TestAssert.Equal("Replying", gui.ReadHistoryStatus("two"), "two still running");
+
+                        // Opening "one" again closes the hidden new chat first.
+                        gui.OpenHistory("one");
+                        TestAssert.True(gui.WaitForHistory("two|one*", 10000), "one open: " + gui.ReadHistory());
+                        TestAssert.True(gui.WaitForChatText("one-reply", 20000), "one loaded");
+                        TestAssert.True(gui.WaitForCliCount(2, 10000), "new chat closed: " + gui.CountCliProcesses());
+
+                        // "two" finishes unseen; a new chat then closes it (shown longest ago), still marked.
+                        gate.Set();
+                        TestAssert.True(gui.WaitForHistoryStatus("two", "New reply", 20000), "two unseen: " + gui.ReadHistoryStatus("two"));
+                        gui.NewChat();
+                        TestAssert.True(gui.WaitForCliCount(2, 10000), "two closed: " + gui.CountCliProcesses());
+                        TestAssert.True(gui.WaitForHistoryStatus("two", "New reply", 10000), "still marked once closed: " + gui.ReadHistoryStatus("two"));
+
+                        gui.OpenHistory("two");
+                        TestAssert.True(gui.WaitForChatText("two-reply", 20000), "two reopened from its file");
+                        TestAssert.True(gui.WaitForHistoryStatus("two", "", 10000), "seen: " + gui.ReadHistoryStatus("two"));
+                    }
+                }
+            });
+
+            // Closing while a chat replies asks first; No keeps the window open.
+            TestRunner.Run("gui.close_warning", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = PackageGuiWorkspace())
+                {
+                    System.Threading.ManualResetEventSlim gate = new System.Threading.ManualResetEventSlim(false);
+                    server.StreamDelayMs = 0;
+                    server.ReplyGate = gate;
+                    server.EnqueueContent("late-reply");
+                    WriteGuiIni(ws.Path, server.BaseUrl + "/v1");
+
+                    try
+                    {
+                        using (GuiDriver gui = new GuiDriver(ws.Path))
+                        {
+                            gui.WaitUntilReady(30000);
+                            gui.Submit("still going");
+                            Stopwatch sw = Stopwatch.StartNew();
+                            while (!gui.IsGenerating() && sw.ElapsedMilliseconds < 10000)
+                                System.Threading.Thread.Sleep(50);
+                            TestAssert.True(gui.IsGenerating(), "replying");
+
+                            gui.RequestClose();
+                            GuiDriver.Click(gui.WaitForDialog("Generation in Progress", 10000), "No");
+                            TestAssert.True(!gui.GuiProcess.WaitForExit(1000), "No keeps it open");
+
+                            gui.RequestClose();
+                            GuiDriver.Click(gui.WaitForDialog("Generation in Progress", 10000), "Yes");
+                            TestAssert.True(gui.GuiProcess.WaitForExit(10000), "Yes closes it");
+                        }
+                    }
+                    finally
+                    {
+                        gate.Set();
+                    }
+                }
+            });
+
             TestRunner.Run("gui.mode_dropdown_and_last_used", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())

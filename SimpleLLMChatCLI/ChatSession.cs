@@ -221,6 +221,7 @@ namespace SimpleLLMChatCLI
             _client.ReasoningEffort = ReasoningEfforts.FromConfig(Program.Config);
             SetTitle(null);
             _sessionPath = null;
+            ChatHistory.ReleaseClaim();
             _registry.WorkingDirectoryOverride = null;
             _client.PublishStatusTokens(_client.GetBaseCharacterOverhead());
             if (_showBanners)
@@ -430,6 +431,7 @@ namespace SimpleLLMChatCLI
             _client.ResetContextInjections();
             SetTitle(title);
             _sessionPath = sessionPath;
+            ChatHistory.Claim(sessionPath);
             _client.PublishStatusTokens(
                 LLMClient.GetConversationCharacterCount(_conversation) + _client.GetBaseCharacterOverhead());
 

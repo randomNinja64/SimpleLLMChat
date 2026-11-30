@@ -11,6 +11,7 @@ using System.Globalization;
 ///   STATUS indexing=progress current=7 total=42 file=notes.md
 ///   STATUS indexing=done files=5
 ///   STATUS indexing=cleared
+///   STATUS indexing=waiting   (another CLI is indexing the same folder)
 ///   STATUS indexing=error message=...
 ///   STATUS session=C:\path\to\chats\20261123-221530.json   (after each auto-save)
 ///   STATUS title=Fix the login bug   (when the title changes; empty for none)

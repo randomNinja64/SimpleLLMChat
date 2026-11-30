@@ -97,6 +97,8 @@ public static class AppSettings
     public static readonly Setting<string> ApiKey = Def(SectionSystem, "apikey", Global, "");
     // Sessions kept in the chats folder beside the program; 0 turns auto-save off.
     public static readonly Setting<int> ChatHistoryLimit = Def(SectionSystem, "chathistorylimit", Global, 50);
+    // Most chats the GUI keeps running at once; idle ones beyond it are closed (at least 1).
+    public static readonly Setting<int> MaxSessions = Def(SectionSystem, "maxsessions", Global, 4);
     // After a new chat's first reply, ask the model for its title (else the first message names it).
     public static readonly Setting<bool> ChatTitlesByModel = Def(SectionSystem, "chattitlesbymodel", Global, true);
     public static readonly Setting<int> ContextWindowSize = Def(SectionSystem, "contextWindowSize", Mode, 0);

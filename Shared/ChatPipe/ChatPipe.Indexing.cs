@@ -11,6 +11,7 @@ public static partial class ChatPipe
     public const string IndexingPhaseDone = "done";
     public const string IndexingPhaseCleared = "cleared";
     public const string IndexingPhaseError = "error";
+    public const string IndexingPhaseWaiting = "waiting";
 
     public static string FormatIndexingStart(int total)
     {
@@ -44,6 +45,12 @@ public static partial class ChatPipe
     public static string FormatIndexingError(string message)
     {
         return IndexingPrefix + IndexingPhaseError + " message=" + SanitizeToken(message);
+    }
+
+    /// <summary>Another CLI is indexing the same folder; this one indexes when it is done.</summary>
+    public static string FormatIndexingWaiting()
+    {
+        return IndexingPrefix + IndexingPhaseWaiting;
     }
 
     public static bool TryParseIndexingLine(string line, out IndexingStatusEvent status)
@@ -84,7 +91,8 @@ public static partial class ChatPipe
             status.FileCount = ParseIntArg(args, "files");
             return true;
         }
-        if (string.Equals(phase, IndexingPhaseCleared, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(phase, IndexingPhaseCleared, StringComparison.OrdinalIgnoreCase)
+            || string.Equals(phase, IndexingPhaseWaiting, StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }

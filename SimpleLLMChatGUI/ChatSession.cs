@@ -87,6 +87,12 @@ namespace SimpleLLMChatGUI
         /// <summary>A reply finished while another chat was shown; cleared when this one is.</summary>
         public bool HasUnseenReply { get; set; }
 
+        /// <summary>When the chat was last shown: the least recent idle one is closed first.</summary>
+        public DateTime LastShown { get; set; }
+
+        /// <summary>The CLI's latest indexing status, or null before it has reported one.</summary>
+        public IndexingStatusEvent IndexingStatus { get; private set; }
+
         public ProcessHandler Process
         {
             get { return _process; }
@@ -116,6 +122,8 @@ namespace SimpleLLMChatGUI
         /// <summary>The CLI waits on <see cref="PendingApproval"/>; answer with <see cref="AnswerApproval"/>.</summary>
         public event Action<ChatSession> ApprovalRequested;
 
+        public event Action<ChatSession> IndexingStatusChanged;
+
         /// <summary>Starts the CLI in <see cref="Mode"/>.</summary>
         public bool Start(string executablePath)
         {
@@ -136,6 +144,7 @@ namespace SimpleLLMChatGUI
             _process.ModeReceived += OnModeReceived;
             _process.TitleReceived += OnTitleReceived;
             _process.WorkspaceReceived += OnWorkspaceReceived;
+            _process.IndexingStatusReceived += OnIndexingStatusReceived;
 
             return _process.StartProcess(executablePath, Mode);
         }
@@ -383,6 +392,17 @@ namespace SimpleLLMChatGUI
             }));
         }
 
+        private void OnIndexingStatusReceived(IndexingStatusEvent status)
+        {
+            _dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (_disposed)
+                    return;
+                IndexingStatus = status;
+                Raise(IndexingStatusChanged);
+            }));
+        }
+
         private void OnWorkspaceReceived(string workspace)
         {
             _dispatcher.BeginInvoke((Action)(() => Raise(WorkspaceReported, workspace)));
@@ -439,6 +459,7 @@ namespace SimpleLLMChatGUI
             StateChanged = null;
             ReplyFinished = null;
             ApprovalRequested = null;
+            IndexingStatusChanged = null;
         }
     }
 
