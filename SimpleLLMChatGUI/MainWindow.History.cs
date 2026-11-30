@@ -36,6 +36,9 @@ namespace SimpleLLMChatGUI
         // layout.ini keys: what the GUI remembers about its own layout.
         private const string SidebarWidthKey = "historysidebarwidth";
         private const string SidebarOpenKey = "historysidebaropen";
+        private const string WindowWidthKey = "windowwidth";
+        private const string WindowHeightKey = "windowheight";
+        private const string WindowMaximizedKey = "windowmaximized";
 
         // The width the user chose by dragging.
         private double _sidebarWidth = SidebarDefaultWidth;
@@ -49,15 +52,9 @@ namespace SimpleLLMChatGUI
         /// </summary>
         private void RestoreLayout()
         {
-            Dictionary<string, string> layout;
-            try
-            {
-                layout = IniFileHandler.LoadIni(App.LayoutFilePath);
-            }
-            catch (Exception)
-            {
-                return;   // Unreadable: the defaults, as with colors.ini.
-            }
+            Dictionary<string, string> layout = LoadLayoutFile();
+            if (layout == null)
+                return;
 
             string text;
             int width;
@@ -73,15 +70,64 @@ namespace SimpleLLMChatGUI
                 historyButton.IsChecked = true;   // Opens it through historyButton_Toggled.
         }
 
+        /// <summary>layout.ini's keys, or null when it is missing or unreadable (the defaults, as with colors.ini).</summary>
+        private static Dictionary<string, string> LoadLayoutFile()
+        {
+            try
+            {
+                return IniFileHandler.LoadIni(App.LayoutFilePath);
+            }
+            catch (Exception)
+            {
+                return null;
+            }
+        }
+
+        /// <summary>
+        /// Restores the window's saved size, and maximized state, before it is first shown so
+        /// it never flashes at the default size. Position is left to the OS: a saved position
+        /// can be off every screen after a monitor change.
+        /// </summary>
+        private void RestoreWindowSize()
+        {
+            Dictionary<string, string> layout = LoadLayoutFile();
+            if (layout == null)
+                return;
+
+            string text;
+            int width, height;
+            if (layout.TryGetValue(WindowWidthKey, out text)
+                && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out width)
+                && layout.TryGetValue(WindowHeightKey, out text)
+                && int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out height))
+            {
+                // Within the minimum and the work area: a hand-edited file or a smaller screen now.
+                Rect workArea = SystemParameters.WorkArea;
+                Width = Math.Max(MinWidth, Math.Min(workArea.Width, width));
+                Height = Math.Max(MinHeight, Math.Min(workArea.Height, height));
+            }
+
+            if (layout.TryGetValue(WindowMaximizedKey, out text) && text.Trim() == "1")
+                WindowState = WindowState.Maximized;
+        }
+
         private void SaveLayout()
         {
+            // Maximized or minimized: the size it returns to.
+            Size size = WindowState == WindowState.Normal || RestoreBounds.IsEmpty
+                ? new Size(Width, Height)
+                : RestoreBounds.Size;
+
             try
             {
                 File.WriteAllLines(App.LayoutFilePath, new[]
                 {
                     SidebarOpenKey + "=" + (historyButton.IsChecked == true ? "1" : "0"),
                     SidebarWidthKey + "=" + ((int)_sidebarWidth).ToString(CultureInfo.InvariantCulture),
-                    ModeKey + "=" + _session.Mode
+                    ModeKey + "=" + _session.Mode,
+                    WindowWidthKey + "=" + ((int)Math.Round(size.Width)).ToString(CultureInfo.InvariantCulture),
+                    WindowHeightKey + "=" + ((int)Math.Round(size.Height)).ToString(CultureInfo.InvariantCulture),
+                    WindowMaximizedKey + "=" + (WindowState == WindowState.Maximized ? "1" : "0")
                 });
             }
             catch (Exception)

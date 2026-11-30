@@ -38,6 +38,7 @@ namespace SimpleLLMChatGUI
         public MainWindow()
         {
             InitializeComponent();
+            RestoreWindowSize();
 
             // Initialize image handler and centralize UI updates via events
             imageHandler = new ImageHandler();
@@ -318,6 +319,13 @@ namespace SimpleLLMChatGUI
             }
             chatInput.Clear();
             UpdateInputControls();
+        }
+
+        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+        {
+            base.OnClosing(e);
+            if (!e.Cancel && _session != null)
+                SaveLayout();   // While RestoreBounds is still valid; remembers the window's size.
         }
 
         protected override void OnClosed(EventArgs e)
