@@ -48,6 +48,14 @@
     <Compile Include="CliHttpTests.cs" />
     <Compile Include="ModeTests.cs" />
     <Compile Include="TaskTests.cs" />
+    <Compile Include="CoreTests.cs" />
+    <Compile Include="CliBasicTests.cs" />
+    <Compile Include="ContextTests.cs" />
+    <Compile Include="ChatHistoryTests.cs" />
+    <Compile Include="RagCliTests.cs" />
+    <Compile Include="PipeTests.cs" />
+    <Compile Include="ApprovalTests.cs" />
+    <Compile Include="InputBarTests.cs" />
     <Compile Include="..\TestLog.cs">
       <Link>TestLog.cs</Link>
     </Compile>
@@ -165,6 +173,12 @@
     </Compile>
     <Compile Include="..\..\SimpleLLMChatCLI\ChatOutput.cs">
       <Link>CLI\ChatOutput.cs</Link>
+    </Compile>
+    <Compile Include="..\..\SimpleLLMChatCLI\ConsoleInput.cs">
+      <Link>CLI\ConsoleInput.cs</Link>
+    </Compile>
+    <Compile Include="..\..\SimpleLLMChatCLI\InputLine.cs">
+      <Link>CLI\InputLine.cs</Link>
     </Compile>
     <Compile Include="..\..\SimpleLLMChatCLI\ChatPipeServer.cs">
       <Link>CLI\ChatPipeServer.cs</Link>
