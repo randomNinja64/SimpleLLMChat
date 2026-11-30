@@ -172,23 +172,24 @@ namespace SimpleLLMChatGUI.Tests
                     {
                         gui.WaitUntilReady(30000);
                         gui.ToggleHistory();
-                        TestAssert.True(gui.WaitForHistory("New chat*", 10000), "the new chat before any message");
+                        TestAssert.True(gui.WaitForHistory("", 10000), "a new chat isn't listed before a message");
 
                         // Saved after the turn; the open chat is listed and marked.
                         gui.SendTurn("first chat", 60000);
                         TestAssert.True(gui.WaitForHistory("first chat*", 10000),
                             "first chat listed as current: " + gui.ReadHistory());
 
-                        // New Chat: listed on top until it saves; the first chat keeps running.
+                        // New Chat: not listed until a message is sent; the first chat keeps running.
                         gui.NewChat();
-                        TestAssert.True(gui.WaitForHistory("New chat*|first chat", 10000),
-                            "new chat on top: " + gui.ReadHistory());
+                        TestAssert.True(gui.WaitForHistory("first chat", 10000),
+                            "first chat no longer current: " + gui.ReadHistory());
                         gui.WaitUntilReady(30000);
 
                         // New Chat on a new chat does nothing.
                         gui.NewChat();
                         System.Threading.Thread.Sleep(500);
-                        TestAssert.Equal("New chat*|first chat", gui.ReadHistory(), "still one new chat");
+                        TestAssert.Equal("first chat", gui.ReadHistory(), "still listed alone");
+                        TestAssert.Equal(2, gui.CountCliProcesses(), "no third chat");
 
                         gui.SendTurn("second chat", 60000);
                         TestAssert.True(gui.WaitForHistory("second chat*|first chat", 10000),
@@ -209,7 +210,7 @@ namespace SimpleLLMChatGUI.Tests
                     using (GuiDriver gui = new GuiDriver(ws.Path))
                     {
                         gui.WaitUntilReady(30000);
-                        TestAssert.True(gui.WaitForHistory("New chat*|second chat|first chat", 10000),
+                        TestAssert.True(gui.WaitForHistory("second chat|first chat", 10000),
                             "saved chats listed: " + gui.ReadHistory());
                         gui.OpenHistory("first chat");
                         TestAssert.True(gui.WaitForChatText("first-reply", 20000), "opened from its file");
@@ -238,9 +239,10 @@ namespace SimpleLLMChatGUI.Tests
                             System.Threading.Thread.Sleep(50);
                         TestAssert.True(gui.IsGenerating(), "generating");
 
-                        // New Chat mid-reply: the replying chat is listed under the title its CLI reported.
+                        // New Chat mid-reply: the replying chat is listed under the title its CLI reported;
+                        // the new one isn't, until a message is sent.
                         gui.NewChat();
-                        TestAssert.True(gui.WaitForHistory("New chat*|long one", 10000), "both listed: " + gui.ReadHistory());
+                        TestAssert.True(gui.WaitForHistory("long one", 10000), "replying chat listed: " + gui.ReadHistory());
                         gui.WaitUntilReady(30000);
                         TestAssert.True(!gui.IsGenerating(), "the new chat isn't replying");
                         gui.TypeInput("draft in new chat");
@@ -249,13 +251,15 @@ namespace SimpleLLMChatGUI.Tests
                         TestAssert.True(WaitForChatFile(ws.Path, reply, 30000), "reply saved in the background");
 
                         gui.OpenHistory("long one");
-                        TestAssert.True(gui.WaitForHistory("New chat|long one*", 10000), "long one current: " + gui.ReadHistory());
+                        TestAssert.True(gui.WaitForHistory("long one*", 10000), "long one current: " + gui.ReadHistory());
                         TestAssert.True(gui.WaitForChatText(reply, 10000), "its whole reply shown");
                         TestAssert.Equal("", gui.ReadInput(), "its own input");
 
-                        gui.OpenHistory("New chat");
-                        TestAssert.True(gui.WaitForHistory("New chat*|long one", 10000), "new chat current: " + gui.ReadHistory());
+                        // New Chat goes back to the unlisted new chat, draft and all.
+                        gui.NewChat();
+                        TestAssert.True(gui.WaitForHistory("long one", 10000), "long one no longer current: " + gui.ReadHistory());
                         TestAssert.Equal("draft in new chat", gui.ReadInput(), "draft kept");
+                        TestAssert.Equal(2, gui.CountCliProcesses(), "the same new chat, not another");
                     }
                 }
             });
@@ -277,13 +281,13 @@ namespace SimpleLLMChatGUI.Tests
                     {
                         gui.WaitUntilReady(30000);
                         gui.ToggleHistory();
-                        TestAssert.True(gui.WaitForHistory("New chat*", 10000), "a new chat: " + gui.ReadHistory());
+                        TestAssert.True(gui.WaitForHistory("", 10000), "a new chat isn't listed: " + gui.ReadHistory());
 
                         gui.SendTurn("first question", 60000);
                         TestAssert.True(gui.WaitForHistory("Model Title*", 10000), "the model's title: " + gui.ReadHistory());
 
                         gui.NewChat();
-                        TestAssert.True(gui.WaitForHistory("New chat*|Model Title", 10000), "new chat on top: " + gui.ReadHistory());
+                        TestAssert.True(gui.WaitForHistory("Model Title", 10000), "new chat not listed yet: " + gui.ReadHistory());
                         gui.WaitUntilReady(30000);
                         server.TitleReply = null;   // An empty answer: the first message stays the title.
                         gui.SendTurn("second question", 60000);
@@ -512,7 +516,7 @@ namespace SimpleLLMChatGUI.Tests
 
                         // Another chat, in Default.
                         gui.NewChat();
-                        TestAssert.True(gui.WaitForHistory("New chat*|research chat", 10000), "new chat started: " + gui.ReadHistory());
+                        TestAssert.True(gui.WaitForHistory("research chat", 10000), "new chat started: " + gui.ReadHistory());
                         gui.WaitUntilReady(30000);
                         gui.SelectMode("Default");
                         TestAssert.True(WaitForFileContains(Path.Combine(ws.Path, "layout.ini"), "mode=Default", 10000), "in Default");

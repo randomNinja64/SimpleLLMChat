@@ -831,6 +831,36 @@ namespace SimpleLLMChatCLI.Tests
                 }
             });
 
+            // An image with no text still names the chat, so the GUI can list it at once.
+            TestRunner.Run("cli.image_only_title", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = PackageCliWorkspace())
+                {
+                    server.StreamDelayMs = 0;
+                    server.EnqueueContent("seen");
+                    WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
+                    string imagePath = Path.Combine(ws.Path, "shot.png");
+                    File.WriteAllBytes(imagePath, new byte[] { 1, 2, 3, 4 });
+
+                    using (CliProcess cli = new CliProcess(
+                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        "--no-banners",
+                        ws.Path))
+                    using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
+                    {
+                        probe.Start();
+                        TestAssert.True(probe.WaitForReady(15000), "ready");
+                        cli.WriteLine("/image \"" + imagePath + "\"");
+                        TestAssert.True(probe.WaitForTitle("Image", 10000), "placeholder title reported");
+                        TestAssert.True(probe.WaitForSessions(1, 20000), "saved");
+                        TestAssert.Equal("Image", (string)WaitForSavedChat(probe.Sessions()[0])["title"], "saved under it");
+                        cli.WriteLine("/exit");
+                        TestAssert.True(cli.WaitForExit(10000), "exit");
+                    }
+                }
+            });
+
             TestRunner.Run("ChatPipe.ready_parse", () =>
             {
                 TestAssert.True(!ChatPipe.TryParseReadyLine("STATUS tokens=1"), "not ready");

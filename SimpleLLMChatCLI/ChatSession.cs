@@ -22,6 +22,9 @@ namespace SimpleLLMChatCLI
         // can carry merged RAG context, or be replaced by a summary.
         private string _title;
 
+        // The title of a chat whose first message is only an image.
+        private const string ImageOnlyTitle = "Image";
+
         // Where this session auto-saves: a new file in its workspace's chats folder,
         // or the file /load read from (wherever it is). Null until there is one.
         // The workspace itself is _registry.ResolveWorkingDirectory().
@@ -131,9 +134,9 @@ namespace SimpleLLMChatCLI
                 textPrompt = userInput;
             }
 
-            // Image-only messages have no text, so the next one with text names the chat.
+            // The first message names the chat; an image-only one has no text to name it by.
             if (_title == null)
-                SetTitle(ChatTranscript.MakeTitle(textPrompt));
+                SetTitle(ChatTranscript.MakeTitle(textPrompt) ?? ImageOnlyTitle);
 
             int historyLimit = Program.Config.Get(AppSettings.ChatHistoryLimit);
             if (_sessionPath == null && historyLimit > 0)

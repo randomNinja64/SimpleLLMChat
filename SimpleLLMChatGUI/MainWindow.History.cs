@@ -179,7 +179,8 @@ namespace SimpleLLMChatGUI
 
         /// <summary>
         /// Lists the saved chats, newest first, under the running chats that have no saved file
-        /// (new chats, or every chat with history off), newest first too.
+        /// (new chats, or every chat with history off), newest first too. A blank chat (nothing
+        /// sent yet) isn't listed: New Chat gets back to it.
         /// </summary>
         private void RefreshHistory()
         {
@@ -203,7 +204,7 @@ namespace SimpleLLMChatGUI
             for (int i = _sessions.All.Count - 1; i >= 0; i--)
             {
                 ChatSession session = _sessions.All[i];
-                if (!listed.Contains(session))
+                if (!listed.Contains(session) && !session.IsBlank)
                     _historyEntries.Add(new SidebarChat(session.Title ?? NewChatTitle, session.ChatPath, session));
             }
             foreach (ChatHistoryEntry entry in saved)
