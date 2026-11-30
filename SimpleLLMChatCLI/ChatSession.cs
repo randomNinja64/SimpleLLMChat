@@ -58,7 +58,9 @@ namespace SimpleLLMChatCLI
         public void Run()
         {
             // In a console, typing works during replies too; lines wait in a queue.
+            // Otherwise stdin is read on a thread into the same queue.
             ConsoleInput.Start();
+            InputQueue.Start();
 
             if (_showBanners)
                 PrintInstructions();
@@ -102,8 +104,7 @@ namespace SimpleLLMChatCLI
         /// <summary>
         /// The next line to act on. With the console input bar, the bar is the prompt and
         /// the line (perhaps typed during the last reply) is shown as "You: line" once
-        /// taken. Otherwise stdin is read as a line protocol (GUI, pipes): commands kept
-        /// back during a tool approval first.
+        /// taken. Otherwise stdin is read as a line protocol (GUI, pipes), in order.
         /// </summary>
         private string ReadInput()
         {
@@ -118,7 +119,7 @@ namespace SimpleLLMChatCLI
 
             ChatOutput.Write(ConsoleInput.UserLabel, false);
             Program.Pipe.PublishDiscrete(ready);
-            string input = Program.DeferredInput.Count > 0 ? Program.DeferredInput.Dequeue() : Console.ReadLine();
+            string input = InputQueue.Take();
             ChatOutput.EndInputLine();
             return input;
         }

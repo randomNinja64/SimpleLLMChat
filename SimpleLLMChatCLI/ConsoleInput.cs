@@ -9,17 +9,17 @@ namespace SimpleLLMChatCLI
     /// <summary>
     /// The input bar of an interactive console: a line at the bottom of the window
     /// where the user can type at any time, even while a reply streams. Lines sent
-    /// during a turn wait in a queue for the prompt loop. Output is written through
+    /// during a turn wait in InputQueue for the prompt loop. Output is written through
     /// here so the bar can step out of its way: it is erased, the text written where
     /// the output left off, and the bar drawn again at the bottom (see Show).
     /// Only used when both stdin and stdout are a real console; the GUI's child
-    /// process and piped runs read stdin with ReadLine as before.
+    /// process and piped runs read stdin on InputQueue's reader thread instead.
     /// </summary>
     internal static class ConsoleInput
     {
-        private static readonly object _sync = new object();
+        // InputQueue's lock: Monitor.Wait on it here wakes when a line is added.
+        private static readonly object _sync = InputQueue.Sync;
         private static readonly InputLine _line = new InputLine();
-        private static readonly Queue<string> _queue = new Queue<string>();
 
         private static volatile bool _active;
 
@@ -104,9 +104,8 @@ namespace SimpleLLMChatCLI
             {
                 _barOn = true;
                 Refresh();
-                while (_queue.Count == 0)
-                    Monitor.Wait(_sync);
-                string line = _queue.Dequeue();
+                // Waits on _sync (the same lock), so key handling goes on meanwhile.
+                string line = InputQueue.Take();
                 Refresh();
                 return line;
             }
@@ -248,7 +247,7 @@ namespace SimpleLLMChatCLI
             if (_answerPrompt != null && _answer == null && !line.TrimStart().StartsWith("/"))
                 _answer = line;
             else
-                _queue.Enqueue(line);
+                InputQueue.Add(line);
             Monitor.PulseAll(_sync);
         }
 
@@ -256,7 +255,8 @@ namespace SimpleLLMChatCLI
         {
             if (_answerPrompt != null)
                 return _answerPrompt;
-            return _queue.Count > 0 ? "[" + _queue.Count + " queued] " + BarPrompt : BarPrompt;
+            int queued = InputQueue.Count;
+            return queued > 0 ? "[" + queued + " queued] " + BarPrompt : BarPrompt;
         }
 
         /// <summary>Draws the bar again in place after its text or state changed.</summary>

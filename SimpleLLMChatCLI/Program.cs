@@ -14,10 +14,6 @@ namespace SimpleLLMChatCLI
         /// <summary>The mode in use (see ModeRegistry): --mode, else Default; /mode and /load change it.</summary>
         public static string Mode;
 
-        // Commands that arrived on stdin while a tool approval was waiting for Y/N.
-        // The main loop runs them once the turn ends.
-        public static readonly Queue<string> DeferredInput = new Queue<string>();
-
         static void Main(string[] args)
         {
             Console.InputEncoding = Encoding.UTF8;

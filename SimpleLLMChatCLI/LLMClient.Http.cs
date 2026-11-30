@@ -81,7 +81,9 @@ public partial class LLMClient
 
     /// <summary>
     /// One answer line for a tool approval, or null when there can be none: the turn
-    /// was stopped, or stdin closed.
+    /// was stopped, or stdin closed. A command sent while the turn was running (the
+    /// GUI's /save, /reload, /reasoning) is never an answer: it stays queued for the
+    /// main loop.
     /// </summary>
     private static string ReadApprovalAnswer()
     {
@@ -97,7 +99,7 @@ public partial class LLMClient
         ChatOutput.Write(ToolApproval.ApprovalPrompt, false);
         Console.Out.Flush();
 
-        string input = Console.ReadLine();
+        string input = InputQueue.Take(line => !line.Trim().StartsWith("/"));
         ChatOutput.EndInputLine();
         if (input == null)
         {
@@ -134,14 +136,6 @@ public partial class LLMClient
             input = input.Trim();
             if (input.Length == 0)
                 continue;
-
-            // A command sent while the turn was running (the GUI's /save, /reload,
-            // /reasoning) is not an answer: keep it for the main loop.
-            if (input.StartsWith("/"))
-            {
-                Program.DeferredInput.Enqueue(input);
-                continue;
-            }
 
             if (string.Equals(input, "Y", StringComparison.OrdinalIgnoreCase)
                 || string.Equals(input, "yes", StringComparison.OrdinalIgnoreCase))

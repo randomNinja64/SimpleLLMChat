@@ -51,6 +51,7 @@
     <Compile Include="ChatTranscript.cs" />
     <Compile Include="ConsecutiveToolFailures.cs" />
     <Compile Include="ConsoleInput.cs" />
+    <Compile Include="InputQueue.cs" />
     <Compile Include="InputLine.cs" />
     <Compile Include="ImageEncoder.cs" />
     <Compile Include="JevDecisionClient.cs" />
