@@ -53,11 +53,11 @@ namespace SimpleLLMChatGUI
             };
             window.SetResourceReference(Control.BackgroundProperty, "WindowBackgroundColorBrush");
 
-            // Blank says nothing yet: OK is just disabled.
+            // Leading and trailing spaces are dropped. Blank says nothing yet: OK is just disabled.
             Action check = () =>
             {
-                string problem = validate(box.Text);
-                error.Text = box.Text.Length == 0 ? string.Empty : problem ?? string.Empty;
+                string problem = validate(box.Text.Trim());
+                error.Text = string.IsNullOrWhiteSpace(box.Text) ? string.Empty : problem ?? string.Empty;
                 error.Visibility = error.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
                 ok.IsEnabled = problem == null;
             };
@@ -71,7 +71,7 @@ namespace SimpleLLMChatGUI
                 box.SelectAll();
             };
 
-            return window.ShowDialog() == true ? box.Text : null;
+            return window.ShowDialog() == true ? box.Text.Trim() : null;
         }
     }
 }

@@ -57,7 +57,6 @@ namespace SimpleLLMChatCLI.Tests
                     ModeRegistry.Create("Research");
                     TestAssert.True(ModeRegistry.ValidateName("Writer") == null, "plain name ok");
                     TestAssert.True(ModeRegistry.ValidateName("") != null, "empty");
-                    TestAssert.True(ModeRegistry.ValidateName(" Writer") != null, "leading space");
                     TestAssert.True(ModeRegistry.ValidateName("a/b") != null, "slash");
                     TestAssert.True(ModeRegistry.ValidateName("a?") != null, "question mark");
                     TestAssert.True(ModeRegistry.ValidateName("Writer.") != null, "trailing period");

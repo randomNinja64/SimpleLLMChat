@@ -107,8 +107,6 @@ public static class ModeRegistry
     {
         if (string.IsNullOrWhiteSpace(name))
             return "Names cannot be blank.";
-        if (name != name.Trim())
-            return "Names cannot start or end with spaces.";
         if (name.Length > MaxNameLength)
             return "Names can be at most " + MaxNameLength + " characters.";
         if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
