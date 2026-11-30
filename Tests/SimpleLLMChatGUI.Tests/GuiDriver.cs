@@ -107,38 +107,55 @@ namespace SimpleLLMChatGUI.Tests
 
         public void WaitForTurnComplete(int timeoutMs)
         {
-            AutomationElement send;
-
-            // Wait until the input is disabled then enabled again (generation complete;
-            // the send button stays enabled as Stop meanwhile).
-            // Fast replies can flip enabled→disabled→enabled between polls; also
-            // accept "still enabled after a short settle" only if we never saw busy.
+            // Wait until the button leaves Send (Stop or Steer while generating) and comes
+            // back to it. Fast replies can flip Send→Stop→Send between polls; also accept
+            // "still Send after a short settle" only if we never saw busy.
             Stopwatch sw = Stopwatch.StartNew();
-            bool sawDisabled = false;
+            bool sawBusy = false;
             while (sw.ElapsedMilliseconds < timeoutMs)
             {
-                send = FindById("chatInput");
-                if (send == null)
+                string label = ReadSendButton();
+                if (label == null)
                 {
                     Thread.Sleep(50);
                     continue;
                 }
-                if (!send.Current.IsEnabled)
+                if (label != "Send")
                 {
-                    sawDisabled = true;
+                    sawBusy = true;
                 }
-                else if (sawDisabled)
+                else if (sawBusy)
                 {
                     return;
                 }
                 else if (sw.ElapsedMilliseconds > 1500)
                 {
-                    // Never observed disabled; treat as complete after settle.
+                    // Never observed busy; treat as complete after settle.
                     return;
                 }
                 Thread.Sleep(50);
             }
             throw new TestFailureException("Turn did not complete within " + timeoutMs + " ms");
+        }
+
+        /// <summary>The send button's label: Send, or while generating Steer or Stop. Null if not found.</summary>
+        public string ReadSendButton()
+        {
+            AutomationElement send = FindById("sendButton");
+            return send == null ? null : send.Current.Name;
+        }
+
+        /// <summary>Waits until the send button reads <paramref name="label"/>.</summary>
+        public bool WaitForSendButton(string label, int timeoutMs)
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                if (ReadSendButton() == label)
+                    return true;
+                Thread.Sleep(50);
+            }
+            return false;
         }
 
         /// <summary>
@@ -676,11 +693,11 @@ namespace SimpleLLMChatGUI.Tests
             ((SelectionItemPattern)item.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
         }
 
-        /// <summary>True while a reply is generating (the input is disabled).</summary>
+        /// <summary>True while a reply is generating (the send button reads Stop or Steer).</summary>
         public bool IsGenerating()
         {
-            AutomationElement input = FindById("chatInput");
-            return input != null && !input.Current.IsEnabled;
+            string label = ReadSendButton();
+            return label != null && label != "Send";
         }
 
         private AutomationElement ModeSelector()

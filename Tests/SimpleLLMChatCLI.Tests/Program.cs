@@ -205,6 +205,23 @@ namespace SimpleLLMChatCLI.Tests
             return false;
         }
 
+        /// <summary>
+        /// Waits until the CLI is at its prompt (stdout ends with "You: "). A message sent
+        /// before then, while the turn is still running, steers that turn instead of
+        /// starting the next one, so wait for this rather than the reply's text.
+        /// </summary>
+        internal static bool WaitForPrompt(CliProcess cli, int timeoutMs)
+        {
+            DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+            while (DateTime.UtcNow < deadline)
+            {
+                if (cli.Stdout.EndsWith("You: ", StringComparison.Ordinal))
+                    return true;
+                System.Threading.Thread.Sleep(25);
+            }
+            return false;
+        }
+
         internal static bool WaitStdoutContains(CliProcess cli, string needle, int timeoutMs)
         {
             DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);

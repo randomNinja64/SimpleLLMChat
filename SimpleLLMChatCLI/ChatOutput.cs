@@ -37,6 +37,15 @@ namespace SimpleLLMChatCLI
             Publish(ChatPipe.EndBlockLine);
         }
 
+        /// <summary>
+        /// A message the user sent was taken (a prompt, or steering): pipe clients draw it
+        /// from this event. The terminal shows it its own way.
+        /// </summary>
+        public static void PublishUser(string text)
+        {
+            Publish(ChatPipe.UserPrefix + ChatPipe.EncodePipeArg(text));
+        }
+
         private static void Publish(string line)
         {
             ChatPipeServer pipe = Program.Pipe;

@@ -14,6 +14,7 @@ namespace SimpleLLMChatGUI
         public event Action<string> OutputReceived;
         public event Action<ChatBlockKind, string> BlockStarted;
         public event Action BlockEnded;
+        public event Action<string> UserReceived;
         public event Action<string> ErrorOccurred;
         public event Action<string> CliErrorReceived;
         public event Action GenerationComplete;
@@ -73,6 +74,7 @@ namespace SimpleLLMChatGUI
                 chatPipeClient.TextReceived += OutputText;
                 chatPipeClient.BlockStarted += OnChatPipeBlockStarted;
                 chatPipeClient.BlockEnded += OnChatPipeBlockEnded;
+                chatPipeClient.UserReceived += OnChatPipeUser;
                 chatPipeClient.SessionReceived += OnChatPipeSession;
                 chatPipeClient.WorkspaceReceived += OnChatPipeWorkspace;
                 chatPipeClient.ModeReceived += OnChatPipeMode;
@@ -140,6 +142,13 @@ namespace SimpleLLMChatGUI
                 handler();
         }
 
+        private void OnChatPipeUser(string text)
+        {
+            Action<string> handler = UserReceived;
+            if (handler != null)
+                handler(text);
+        }
+
         private void OnChatPipeSession(string path)
         {
             Action<string> handler = SessionSaved;
@@ -202,6 +211,7 @@ namespace SimpleLLMChatGUI
                 chatPipeClient.TextReceived -= OutputText;
                 chatPipeClient.BlockStarted -= OnChatPipeBlockStarted;
                 chatPipeClient.BlockEnded -= OnChatPipeBlockEnded;
+                chatPipeClient.UserReceived -= OnChatPipeUser;
                 chatPipeClient.SessionReceived -= OnChatPipeSession;
                 chatPipeClient.WorkspaceReceived -= OnChatPipeWorkspace;
                 chatPipeClient.ModeReceived -= OnChatPipeMode;
@@ -364,6 +374,7 @@ namespace SimpleLLMChatGUI
             OutputReceived = null;
             BlockStarted = null;
             BlockEnded = null;
+            UserReceived = null;
             ErrorOccurred = null;
             CliErrorReceived = null;
             GenerationComplete = null;

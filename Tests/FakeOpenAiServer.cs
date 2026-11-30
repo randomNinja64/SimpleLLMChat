@@ -205,6 +205,12 @@ public sealed class FakeOpenAiServer : IDisposable
     /// <summary>The model's answer to a title request. Null: an empty reply, so the CLI keeps the first-message title.</summary>
     public string TitleReply { get; set; }
 
+    /// <summary>
+    /// When set, title replies wait (up to a minute) until it is open: the CLI is held
+    /// between the end of its first turn and its next prompt.
+    /// </summary>
+    public ManualResetEventSlim TitleGate { get; set; }
+
     private readonly List<string> _titleBodies = new List<string>();
 
     public List<string> TitleBodies
@@ -461,6 +467,9 @@ public sealed class FakeOpenAiServer : IDisposable
             {
                 lock (_scriptGate)
                     _titleBodies.Add(body);
+                ManualResetEventSlim titleGate = TitleGate;
+                if (titleGate != null)
+                    titleGate.Wait(60000);
                 ctx.Response.StatusCode = 200;
                 ctx.Response.ContentType = "text/event-stream";
                 ctx.Response.SendChunked = true;

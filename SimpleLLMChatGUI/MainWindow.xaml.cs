@@ -146,22 +146,28 @@ namespace SimpleLLMChatGUI
         }
 
         /// <summary>
-        /// The input, Attach and Send/Stop follow the chat shown: while it replies, Send is
-        /// Stop and input waits; otherwise typing is fine, and Send waits for the CLI to be
-        /// ready (starting, or loading a chat, ends with its ready line).
+        /// Attach and Send follow the chat shown. While it replies, Send steers the reply
+        /// with what is typed, or stops it when nothing is (Attach waits); otherwise Send
+        /// waits for the CLI to be ready (starting, or loading a chat, ends with its ready line).
         /// </summary>
         private void UpdateInputControls()
         {
             bool generating = _session.Generating;
-            chatInput.IsEnabled = !generating;
             attachButton.IsEnabled = !generating;
-            sendButton.Content = generating ? "Stop" : "Send";
+            sendButton.Content = !generating ? "Send" : HasInputText() ? "Steer" : "Stop";
             sendButton.IsEnabled = generating || _session.IsReady || _session.IsStopped;
         }
 
-        private bool IsMarkdownParsingEnabled()
+        private bool HasInputText()
         {
-            return App.Config.Get(AppSettings.MarkdownParsing);
+            return chatInput.Text.Trim().Length > 0;
+        }
+
+        private void chatInput_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            // Steer and Stop swap as text comes and goes. Not before the first chat is shown.
+            if (_session != null)
+                UpdateInputControls();
         }
 
         private void LoadAndApplyFontSize()
@@ -281,7 +287,19 @@ namespace SimpleLLMChatGUI
         {
             if (_session.Generating)
             {
-                _session.Process.SendStop();
+                if (!HasInputText())
+                {
+                    _session.Process.SendStop();
+                    return;
+                }
+
+                // Steers the reply: shown when the CLI takes it, at its next safe point.
+                if (!_session.Process.SendInput(chatInput.Text))
+                {
+                    MessageBox.Show("Failed to send input to the process.");
+                    return;
+                }
+                chatInput.Clear();
                 return;
             }
 
@@ -292,18 +310,8 @@ namespace SimpleLLMChatGUI
                 return;
             }
 
+            // Shown when the CLI takes it (its USER line), like a steer.
             string userInput = chatInput.Text;
-
-            ChatTurn userTurn = _session.AddTurn();
-            userTurn.AppendText("You: " + userInput);
-            if (IsMarkdownParsingEnabled())
-            {
-                userTurn.ProcessMarkdown();
-            }
-            userTurn.Complete();
-            _session.BeginReply();
-            ScrollChatToEnd();
-
             bool withImage = imageHandler.IsImageAttached && !string.IsNullOrEmpty(imageHandler.AttachedImagePath);
             if (!_session.SendMessage(userInput, withImage ? imageHandler.AttachedImagePath : null))
             {
@@ -376,12 +384,15 @@ namespace SimpleLLMChatGUI
 
         private void chatInput_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
         {
-            // Send on Enter (without Shift), create new line on Shift+Enter
+            // Send (or steer) on Enter (without Shift), create new line on Shift+Enter
             if (e.Key == Key.Enter && sendButton.IsEnabled)
             {
                 if (Keyboard.Modifiers != ModifierKeys.Shift)
                 {
                     e.Handled = true; // prevent the ding sound and new line
+                    // Only the button stops a reply: Enter on an empty input does nothing then.
+                    if (_session.Generating && !HasInputText())
+                        return;
                     sendButton_Click(sendButton, new RoutedEventArgs());
                 }
                 // If Shift+Enter, allow default behavior (new line)

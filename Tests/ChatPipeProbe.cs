@@ -111,25 +111,25 @@ public sealed class ChatPipeProbe : IDisposable
         return sb.ToString();
     }
 
-    /// <summary>The text of every steer event so far, in order.</summary>
-    public System.Collections.Generic.List<string> Steers()
+    /// <summary>The text of every user event (prompts and steers the CLI took) so far, in order.</summary>
+    public System.Collections.Generic.List<string> Users()
     {
-        var steers = new System.Collections.Generic.List<string>();
+        var users = new System.Collections.Generic.List<string>();
         lock (_gate)
         {
             foreach (string line in _lines)
             {
                 string text;
-                if (ChatPipe.TryParseSteerLine(line, out text))
-                    steers.Add(text);
+                if (ChatPipe.TryParseUserLine(line, out text))
+                    users.Add(text);
             }
         }
-        return steers;
+        return users;
     }
 
     /// <summary>
     /// Chat events in order, one per line: "text ...", "block Kind name", "endblock",
-    /// "steer ...". Consecutive text events are joined.
+    /// "user ...". Consecutive text events are joined.
     /// </summary>
     public string ChatEvents()
     {
@@ -156,9 +156,9 @@ public sealed class ChatPipeProbe : IDisposable
                     sb.Append("\nendblock");
                     inText = false;
                 }
-                else if (ChatPipe.TryParseSteerLine(_lines[i], out text))
+                else if (ChatPipe.TryParseUserLine(_lines[i], out text))
                 {
-                    sb.Append("\nsteer " + text.Replace("\n", "\\n"));
+                    sb.Append("\nuser " + text.Replace("\n", "\\n"));
                     inText = false;
                 }
             }

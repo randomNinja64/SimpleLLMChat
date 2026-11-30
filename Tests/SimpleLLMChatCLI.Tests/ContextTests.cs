@@ -337,8 +337,10 @@ namespace SimpleLLMChatCLI.Tests
 
                         cli.WriteLine("first question");
                         TestAssert.True(Program.WaitStdoutContains(cli, "reply-one", 20000), "first reply");
+                        TestAssert.True(Program.WaitForPrompt(cli, 20000), "prompt after the first turn");
                         cli.WriteLine("second question");
                         TestAssert.True(Program.WaitStdoutContains(cli, "reply-two", 20000), "second reply");
+                        TestAssert.True(Program.WaitForPrompt(cli, 20000), "prompt after the second turn");
 
                         List<string> bodies = server.ChatBodies;
                         TestAssert.Equal(2, bodies.Count, "two requests");

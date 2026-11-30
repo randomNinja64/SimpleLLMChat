@@ -27,6 +27,7 @@ namespace SimpleLLMChatGUI.Tests
             SchedulerTests.Run();
             // Options, Tasks, the sidebar, the approval dialog and the model list, driven through the GUI.
             GuiLogicTests.Run();
+            SteeringTests.Run();
 
             TestRunner.Run("gui.model_you_line_kept", () =>
             {

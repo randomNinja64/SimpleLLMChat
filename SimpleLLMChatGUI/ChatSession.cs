@@ -141,6 +141,7 @@ namespace SimpleLLMChatGUI
             _process.OutputReceived += OnOutputReceived;
             _process.BlockStarted += OnBlockStarted;
             _process.BlockEnded += OnBlockEnded;
+            _process.UserReceived += OnUserReceived;
             _process.ErrorOccurred += OnErrorOccurred;
             _process.CliErrorReceived += OnCliErrorReceived;
             _process.GenerationComplete += OnGenerationComplete;
@@ -220,7 +221,7 @@ namespace SimpleLLMChatGUI
         }
 
         /// <summary>Adds the turn the reply to a message just sent streams into.</summary>
-        public void BeginReply()
+        private void BeginReply()
         {
             StreamingTurn = AddTurn();
         }
@@ -299,6 +300,34 @@ namespace SimpleLLMChatGUI
             }));
         }
 
+        // The CLI took a message the user sent (a prompt, or steering, several joined into
+        // one): a "You:" turn, and the reply that follows in a new turn after it. A message
+        // it took while the chat looked idle (one sent too late to steer, which it reads as
+        // its next prompt) starts a reply here.
+        private void OnUserReceived(string text)
+        {
+            _dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (_disposed)
+                    return;
+                EndStreamingTurn();
+                ChatTurn turn = AddTurn();
+                turn.AppendText("You: " + text);
+                if (App.Config.Get(AppSettings.MarkdownParsing))
+                    turn.ProcessMarkdown();
+                turn.Complete();
+                BeginReply();
+                if (!Generating)
+                {
+                    Generating = true;
+                    _ready = false;
+                    _used = true;
+                    Raise(StateChanged);
+                }
+                Raise(OutputChanged);
+            }));
+        }
+
         private void OnCliErrorReceived(string line)
         {
             _dispatcher.BeginInvoke((Action)(() =>
@@ -352,11 +381,14 @@ namespace SimpleLLMChatGUI
 
         private void OnGenerationComplete()
         {
-            // Background so any already-queued output updates (Normal) run first.
-            _dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
+            // Same priority as output and user lines, which come off the same pipe thread:
+            // handled in the order the CLI sent them, so output before the ready line is
+            // shown first, and a message it takes right after (USER) starts the next reply.
+            _dispatcher.BeginInvoke((Action)(() =>
             {
                 if (_disposed)
                     return;
+
                 bool replied = Generating;
                 Generating = false;
                 _ready = true;

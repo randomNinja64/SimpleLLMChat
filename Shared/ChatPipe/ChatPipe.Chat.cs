@@ -18,18 +18,18 @@ public static partial class ChatPipe
     public const string EndBlockLine = "ENDBLOCK";
 
     /// <summary>
-    /// A message the user sent during a reply was added to the conversation as steering;
-    /// the reply continues after it. Carries the text as the model sees it.
+    /// The CLI took a message the user sent: a prompt starting a turn, or steering added
+    /// to the turn running. A reply follows. Carries the text as the model sees it.
     /// </summary>
-    public const string SteerPrefix = "STEER ";
+    public const string UserPrefix = "USER ";
 
-    public static bool TryParseSteerLine(string line, out string text)
+    public static bool TryParseUserLine(string line, out string text)
     {
         text = null;
-        if (line == null || !line.StartsWith(SteerPrefix, StringComparison.Ordinal))
+        if (line == null || !line.StartsWith(UserPrefix, StringComparison.Ordinal))
             return false;
 
-        text = DecodePipeArg(line.Substring(SteerPrefix.Length));
+        text = DecodePipeArg(line.Substring(UserPrefix.Length));
         return true;
     }
 

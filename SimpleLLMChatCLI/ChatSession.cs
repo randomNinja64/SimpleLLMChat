@@ -185,6 +185,7 @@ namespace SimpleLLMChatCLI
                 CurrentPath = _sessionPath
             };
 
+            ChatOutput.PublishUser(textPrompt);
             Cancel.Begin();
             _client.ProcessConversation(_conversation, textPrompt, imageBase64, imageMime, _settings);
             // Not if stopped. With history off the title still names the chat while it runs.

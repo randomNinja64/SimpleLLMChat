@@ -21,6 +21,7 @@ public sealed class ChatPipeClient : IDisposable
     public event Action<string> TextReceived;
     public event Action<ChatBlockKind, string> BlockStarted;
     public event Action BlockEnded;
+    public event Action<string> UserReceived;
     public event Action<string> SessionReceived;
     public event Action<string> WorkspaceReceived;
     public event Action<string> ModeReceived;
@@ -88,6 +89,15 @@ public sealed class ChatPipeClient : IDisposable
                             Action handler = BlockEnded;
                             if (handler != null)
                                 handler();
+                            continue;
+                        }
+
+                        string user;
+                        if (ChatPipe.TryParseUserLine(line, out user))
+                        {
+                            Action<string> handler = UserReceived;
+                            if (handler != null)
+                                handler(user);
                             continue;
                         }
 

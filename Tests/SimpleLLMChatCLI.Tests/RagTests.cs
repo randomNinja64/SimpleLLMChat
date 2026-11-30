@@ -144,6 +144,9 @@ namespace SimpleLLMChatCLI.Tests
         /// </summary>
         public string Ask(string question)
         {
+            // At the prompt, or the question would steer the last turn (no retrieval).
+            if (!Program.WaitForPrompt(Cli, 30000))
+                throw new TestFailureException("CLI never got back to its prompt before: " + question);
             int before = Server.ChatBodies.Count;
             Cli.WriteLine(question.Replace("\n", "<<NEWLINE>>"));
             _replies++;

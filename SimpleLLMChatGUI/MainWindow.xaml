@@ -390,7 +390,8 @@
                      AcceptsReturn="True"
                      TextWrapping="Wrap"
                      VerticalScrollBarVisibility="Auto"
-                     PreviewKeyDown="chatInput_PreviewKeyDown" />
+                     PreviewKeyDown="chatInput_PreviewKeyDown"
+                     TextChanged="chatInput_TextChanged" />
 
             <Button Name="sendButton"
                     AutomationProperties.AutomationId="sendButton"

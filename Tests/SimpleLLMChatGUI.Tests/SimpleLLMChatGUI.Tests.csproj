@@ -71,6 +71,7 @@
     </Compile>
     <Compile Include="FakeSchtasks.cs" />
     <Compile Include="GuiLogicTests.cs" />
+    <Compile Include="SteeringTests.cs" />
     <Compile Include="..\..\Shared\IniFileHandler.cs">
       <Link>Shared\IniFileHandler.cs</Link>
     </Compile>

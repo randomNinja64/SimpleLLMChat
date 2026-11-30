@@ -162,8 +162,7 @@ namespace SimpleLLMChatCLI
             ChatOutput.EndLine();
             ChatOutput.StartBlock();
             ChatOutput.Write(ConsoleInput.UserLabel + text + "\n", false);
-            if (Program.Pipe != null)
-                Program.Pipe.PublishEvent(ChatPipe.SteerPrefix + ChatPipe.EncodePipeArg(text));
+            ChatOutput.PublishUser(text);
             _headerPrinted = false;
         }
 

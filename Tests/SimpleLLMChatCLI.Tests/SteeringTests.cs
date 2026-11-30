@@ -58,10 +58,9 @@ namespace SimpleLLMChatCLI.Tests
                         TestAssert.Contains((string)messages[messages.Count - 2]["content"], "echo-ok", "tool ran");
                         TestAssert.True(cli.Stdout.IndexOf("Please enter Y or N", StringComparison.Ordinal) < 0, "steer not read as an answer");
 
-                        TestAssert.Equal(1, probe.Steers().Count, "one steer event");
-                        TestAssert.Equal("use caps\nplease", probe.Steers()[0], "steer event text");
+                        TestAssert.Equal("go|use caps\nplease", string.Join("|", probe.Users()), "user events: prompt, then steer");
                         string events = probe.ChatEvents();
-                        int steerAt = events.IndexOf("\nsteer use caps\\nplease", StringComparison.Ordinal);
+                        int steerAt = events.IndexOf("\nuser use caps\\nplease", StringComparison.Ordinal);
                         TestAssert.True(steerAt > events.IndexOf("block ToolOutput", StringComparison.Ordinal), "steer after the tool output\n" + events);
                         TestAssert.True(steerAt < events.IndexOf("steered-final", StringComparison.Ordinal), "reply after the steer\n" + events);
                         TestAssert.Contains(cli.Stdout, "You: use caps\nplease", "shown like a prompt");
@@ -102,7 +101,7 @@ namespace SimpleLLMChatCLI.Tests
                         TestAssert.Equal("first steer\n\nsecond steer", (string)messages[messages.Count - 1]["content"], "joined into one message");
                         TestAssert.Equal("assistant", (string)messages[messages.Count - 2]["role"], "after the reply");
                         TestAssert.Equal("go", (string)messages[messages.Count - 3]["content"], "the prompt before it");
-                        TestAssert.Equal(1, probe.Steers().Count, "one steer event");
+                        TestAssert.Equal("go|first steer\n\nsecond steer", string.Join("|", probe.Users()), "user events: prompt, then one steer");
                     }
                 }
             });
@@ -145,7 +144,7 @@ namespace SimpleLLMChatCLI.Tests
                         JArray messages = Program.MessagesOf(bodies[1]);
                         TestAssert.Equal("fresh", (string)messages[messages.Count - 1]["content"], "next prompt sent");
                         TestAssert.True(bodies[1].IndexOf("never sent", StringComparison.Ordinal) < 0, "steer dropped");
-                        TestAssert.Equal(0, probe.Steers().Count, "no steer event");
+                        TestAssert.Equal("go|fresh", string.Join("|", probe.Users()), "user events: the prompts only");
                     }
                 }
             });
@@ -181,7 +180,7 @@ namespace SimpleLLMChatCLI.Tests
                         List<string> bodies = server.ChatBodies;
                         TestAssert.Equal(2, bodies.Count, "no extra request");
                         TestAssert.True(bodies[1].IndexOf("do it differently", StringComparison.Ordinal) < 0, "not sent to the model");
-                        TestAssert.Equal(0, probe.Steers().Count, "no steer event");
+                        TestAssert.Equal("go", string.Join("|", probe.Users()), "user events: the prompt only");
                     }
                 }
             });
