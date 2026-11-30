@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Threading;
 
 namespace SimpleLLMChatCLI
@@ -8,7 +9,9 @@ namespace SimpleLLMChatCLI
     /// The lines the user has sent and the CLI hasn't acted on yet, in the order they
     /// arrived. Two readers feed it: the console input bar (ConsoleInput) and, when stdin
     /// is redirected (the GUI's child process, pipes), a thread that reads stdin line by
-    /// line. The prompt and tool approvals take lines from here instead of reading stdin.
+    /// line. The prompt takes lines from here instead of reading stdin, and a running turn
+    /// takes the messages waiting here as steering (TakeSteers). While a tool approval
+    /// waits (BeginAnswer), messages sent are its answers instead; commands always queue.
     /// With a console stdin but no input bar (stdout redirected), there is no reader:
     /// lines are read from the console when they are taken.
     /// </summary>
@@ -21,6 +24,8 @@ namespace SimpleLLMChatCLI
         public static readonly object Sync = new object();
 
         private static readonly List<string> _lines = new List<string>();
+        private static readonly Queue<string> _answers = new Queue<string>();
+        private static bool _answering;
         private static bool _closed;
         private static bool _reading;
 
@@ -43,61 +48,195 @@ namespace SimpleLLMChatCLI
             reader.Start();
         }
 
-        /// <summary>Adds a line the user sent.</summary>
+        /// <summary>
+        /// Adds a line the user sent: an answer while an approval waits (unless it is a
+        /// command), else a line for the prompt or to steer the turn.
+        /// </summary>
         public static void Add(string line)
         {
             lock (Sync)
             {
-                _lines.Add(line);
+                if (_answering && !IsCommand(line))
+                    _answers.Enqueue(line);
+                else
+                    _lines.Add(line);
                 Monitor.PulseAll(Sync);
             }
         }
 
-        /// <summary>The number of lines waiting.</summary>
-        public static int Count
+        /// <summary>True for a command line ("/..."), which is never a message.</summary>
+        public static bool IsCommand(string line)
         {
-            get { lock (Sync) { return _lines.Count; } }
+            return line != null && line.TrimStart().StartsWith("/", StringComparison.Ordinal);
+        }
+
+        /// <summary>True when a message (not a command) is waiting: it will steer the turn.</summary>
+        public static bool HasSteer
+        {
+            get
+            {
+                lock (Sync)
+                {
+                    foreach (string line in _lines)
+                    {
+                        if (IsSteer(line))
+                            return true;
+                    }
+                    return false;
+                }
+            }
         }
 
         /// <summary>
-        /// Takes the first waiting line <paramref name="accept"/> allows (any line when it
-        /// is null), waiting for one if needed; lines it skips stay in order. Returns null
-        /// when no such line can arrive: stdin ended, or (without a reader) the console
-        /// read returned none.
+        /// Takes the next line for the prompt, waiting for one if needed. Returns null
+        /// when none can arrive: stdin ended, or (without a reader) the console read
+        /// returned none.
         /// </summary>
-        public static string Take(Func<string, bool> accept = null)
+        public static string Take()
         {
             Start();
             while (true)
             {
                 lock (Sync)
                 {
-                    for (int i = 0; i < _lines.Count; i++)
+                    if (_lines.Count > 0)
                     {
-                        if (accept == null || accept(_lines[i]))
-                        {
-                            string line = _lines[i];
-                            _lines.RemoveAt(i);
-                            return line;
-                        }
+                        string line = _lines[0];
+                        _lines.RemoveAt(0);
+                        return line;
                     }
-
-                    if (_closed)
+                    if (!WaitForInput(null))
                         return null;
-                    if (_reading || ConsoleInput.Active)
-                    {
-                        Monitor.Wait(Sync);
+                    if (HasReader)
                         continue;
-                    }
                 }
-
-                // No reader: read the console here, outside the lock. A null (Ctrl+C or
-                // end of input) goes back to the caller as before, without closing.
-                string read = Console.ReadLine();
-                if (read == null)
+                if (!ReadConsoleLine())
                     return null;
-                Add(read);
             }
+        }
+
+        /// <summary>
+        /// A tool approval is about to be asked: from now on, messages sent are its
+        /// answers. Call before the approval is shown anywhere, so no answer can arrive
+        /// first and be taken as a steer. Messages already waiting stay steers.
+        /// </summary>
+        public static void BeginAnswer()
+        {
+            lock (Sync)
+            {
+                _answering = true;
+                _answers.Clear();
+            }
+        }
+
+        /// <summary>The approval is settled: messages steer the turn again.</summary>
+        public static void EndAnswer()
+        {
+            lock (Sync)
+            {
+                _answering = false;
+                _answers.Clear();
+            }
+        }
+
+        /// <summary>
+        /// Takes the next answer sent since BeginAnswer, waiting for one if needed.
+        /// Returns null when none can arrive (stdin ended, or without a reader the
+        /// console read returned none) or when <paramref name="stop"/> says to give up.
+        /// </summary>
+        public static string TakeAnswer(Func<bool> stop)
+        {
+            Start();
+            while (true)
+            {
+                lock (Sync)
+                {
+                    if (_answers.Count > 0)
+                        return _answers.Dequeue();
+                    if (stop != null && stop())
+                        return null;
+                    if (!WaitForInput(stop))
+                        return null;
+                    if (HasReader)
+                        continue;
+                }
+                if (!ReadConsoleLine())
+                    return null;
+            }
+        }
+
+        /// <summary>
+        /// Takes every waiting message (commands stay) as one steering message, joined
+        /// by blank lines, since some chat templates reject two user messages in a row.
+        /// The GUI's line encoding is undone. Null when none is waiting.
+        /// </summary>
+        public static string TakeSteers()
+        {
+            lock (Sync)
+            {
+                StringBuilder joined = new StringBuilder();
+                for (int i = 0; i < _lines.Count; i++)
+                {
+                    string text = _lines[i];
+                    if (IsCommand(text))
+                        continue;
+
+                    _lines.RemoveAt(i--);
+                    if (text.Trim().Length == 0)
+                        continue;
+                    if (joined.Length > 0)
+                        joined.Append("\n\n");
+                    joined.Append(text.Replace("<<NEWLINE>>", "\n"));
+                }
+                return joined.Length > 0 ? joined.ToString() : null;
+            }
+        }
+
+        /// <summary>Drops every waiting message (the turn was stopped); commands stay.</summary>
+        public static void DropSteers()
+        {
+            lock (Sync)
+            {
+                _lines.RemoveAll(line => !IsCommand(line));
+            }
+        }
+
+        private static bool IsSteer(string line)
+        {
+            return !IsCommand(line) && line.Trim().Length > 0;
+        }
+
+        private static bool HasReader
+        {
+            get { return _reading || ConsoleInput.Active; }
+        }
+
+        // Called with Sync held, when nothing is there to take. With a reader, waits for
+        // it to add a line (in slices when there is a stop to check); without one, returns
+        // at once so the caller reads the console itself. False when input has ended.
+        private static bool WaitForInput(Func<bool> stop)
+        {
+            if (_closed)
+                return false;
+            if (HasReader)
+            {
+                if (stop != null)
+                    Monitor.Wait(Sync, 100);
+                else
+                    Monitor.Wait(Sync);
+            }
+            return true;
+        }
+
+        // No reader: read one console line, outside the lock, and add it. A null (Ctrl+C
+        // or end of input) goes back to the caller as before, without closing.
+        private static bool ReadConsoleLine()
+        {
+            string read = Console.ReadLine();
+            if (read == null)
+                return false;
+            Add(read);
+            return true;
         }
 
         private static void ReadStdin()

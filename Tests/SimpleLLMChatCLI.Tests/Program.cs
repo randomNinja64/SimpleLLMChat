@@ -37,6 +37,7 @@ namespace SimpleLLMChatCLI.Tests
             RagCliTests.Run();
             PipeTests.Run();
             ApprovalTests.Run();
+            SteeringTests.Run();
             CliHttpTests.Run();
             ModeTests.RunCli();
             TaskTests.RunCli();

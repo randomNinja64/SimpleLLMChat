@@ -81,9 +81,10 @@ public partial class LLMClient
 
     /// <summary>
     /// One answer line for a tool approval, or null when there can be none: the turn
-    /// was stopped, or stdin closed. A command sent while the turn was running (the
-    /// GUI's /save, /reload, /reasoning) is never an answer: it stays queued for the
-    /// main loop.
+    /// was stopped, or stdin closed. Only lines sent since InputQueue.BeginAnswer count:
+    /// messages already waiting steer the turn instead. A command sent while the turn
+    /// was running (the GUI's /save, /reload, /reasoning) is never an answer: it stays
+    /// queued for the main loop.
     /// </summary>
     private static string ReadApprovalAnswer()
     {
@@ -99,7 +100,9 @@ public partial class LLMClient
         ChatOutput.Write(ToolApproval.ApprovalPrompt, false);
         Console.Out.Flush();
 
-        string input = InputQueue.Take(line => !line.Trim().StartsWith("/"));
+        // No stop check: after a Stop the GUI still sends its "N", which must not be
+        // left over to start the next turn.
+        string input = InputQueue.TakeAnswer(null);
         ChatOutput.EndInputLine();
         if (input == null)
         {
@@ -111,6 +114,20 @@ public partial class LLMClient
     }
 
     private static bool CliRequestApproval(string toolName, string arguments, double? confidence)
+    {
+        // Before the GUI hears of the approval, so its answer can't arrive first.
+        InputQueue.BeginAnswer();
+        try
+        {
+            return AskApproval(toolName, arguments, confidence);
+        }
+        finally
+        {
+            InputQueue.EndAnswer();
+        }
+    }
+
+    private static bool AskApproval(string toolName, string arguments, double? confidence)
     {
         if (confidence.HasValue)
         {

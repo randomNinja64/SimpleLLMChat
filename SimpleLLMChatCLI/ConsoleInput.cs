@@ -26,9 +26,8 @@ namespace SimpleLLMChatCLI
         // True from the first prompt until Stop: before that there is nothing to type into.
         private static bool _barOn;
 
-        // A tool approval is waiting: the bar shows its prompt and the next line answers it.
+        // A tool approval is waiting: the bar shows its prompt (InputQueue takes the answer).
         private static string _answerPrompt;
-        private static string _answer;
 
         // Where the bar is drawn and where output continues, in buffer coordinates.
         private static bool _drawn;
@@ -44,6 +43,7 @@ namespace SimpleLLMChatCLI
         /// <summary>How a sent line is labelled in the output (and the prompt without the bar).</summary>
         public const string UserLabel = "You: ";
         private const string BarPrompt = "> ";
+        private const string SteerPrompt = "[steering queued] ";
 
         /// <summary>True when the bar is in use (an interactive console session).</summary>
         public static bool Active { get { return _active; } }
@@ -95,8 +95,8 @@ namespace SimpleLLMChatCLI
         }
 
         /// <summary>
-        /// Waits for the next line for the prompt loop: one queued during the turn, or
-        /// the next one typed.
+        /// Waits for the next line for the prompt loop: a command queued during the turn,
+        /// a message sent too late to steer it, or the next one typed.
         /// </summary>
         public static string ReadPrompt()
         {
@@ -112,32 +112,23 @@ namespace SimpleLLMChatCLI
         }
 
         /// <summary>
-        /// Shows <paramref name="prompt"/> in the bar and waits for the next line typed,
-        /// ignoring the queue (queued messages are never taken as an answer). Lines
-        /// starting with "/" are queued as commands instead. Returns null when the turn
-        /// is stopped.
+        /// Shows <paramref name="prompt"/> in the bar and waits for the next answer typed
+        /// (see InputQueue.TakeAnswer). Returns null when the turn is stopped.
         /// </summary>
         public static string ReadAnswer(string prompt)
         {
             lock (_sync)
             {
                 _answerPrompt = prompt;
-                _answer = null;
                 Refresh();
                 try
                 {
-                    while (_answer == null)
-                    {
-                        if (Cancel.Requested)
-                            return null;
-                        Monitor.Wait(_sync, 100);
-                    }
-                    return _answer;
+                    // Waits on _sync (the same lock), so key handling goes on meanwhile.
+                    return InputQueue.TakeAnswer(() => Cancel.Requested);
                 }
                 finally
                 {
                     _answerPrompt = null;
-                    _answer = null;
                     Refresh();
                 }
             }
@@ -244,19 +235,15 @@ namespace SimpleLLMChatCLI
             if (line == null || line.Trim().Length == 0)
                 return;
 
-            if (_answerPrompt != null && _answer == null && !line.TrimStart().StartsWith("/"))
-                _answer = line;
-            else
-                InputQueue.Add(line);
-            Monitor.PulseAll(_sync);
+            InputQueue.Add(line);
         }
 
         private static string CurrentPrompt()
         {
             if (_answerPrompt != null)
                 return _answerPrompt;
-            int queued = InputQueue.Count;
-            return queued > 0 ? "[" + queued + " queued] " + BarPrompt : BarPrompt;
+            // Waiting messages go to the model together, so there is no count to show.
+            return InputQueue.HasSteer ? SteerPrompt + BarPrompt : BarPrompt;
         }
 
         /// <summary>Draws the bar again in place after its text or state changed.</summary>

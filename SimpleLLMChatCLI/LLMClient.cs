@@ -182,6 +182,8 @@ public partial class LLMClient
                     break;
                 }
 
+                // Every call has its result, so a user message can follow.
+                InjectSteers(turn);
                 continue;
             }
 
@@ -193,8 +195,14 @@ public partial class LLMClient
             PublishStatusTokens(GetConversationCharacterCount(conversation) + GetBaseCharacterOverhead());
 
             sink.EndLine();
+            if (InjectSteers(turn))
+                continue;
             break;
         }
+
+        // Stop drops what was sent to steer this turn; it never becomes the next prompt.
+        if (Cancel.Requested)
+            InputQueue.DropSteers();
 
         // Stopped or failed before any reply: drop the unanswered prompt, so the chat
         // (and its saved file) never has two user messages in a row.
@@ -204,6 +212,25 @@ public partial class LLMClient
         if (Cancel.Requested)
             sink.Notice("[Stopped]");
         return error;
+    }
+
+    /// <summary>
+    /// Adds the messages the user sent during the turn (see InputQueue.TakeSteers) as
+    /// one user message, so the next request sees them. Only call where a user message
+    /// may follow: after a whole tool batch's results, or after the reply. The user
+    /// stepping in also restarts the count of failed tool calls. Returns true when
+    /// something was added.
+    /// </summary>
+    private static bool InjectSteers(Turn turn)
+    {
+        string steer = InputQueue.TakeSteers();
+        if (steer == null)
+            return false;
+
+        turn.Conversation.Add(new ChatMessage("user", steer));
+        turn.ConsecutiveFailedToolCalls = 0;
+        turn.Sink.UserMessage(steer);
+        return true;
     }
 
     /// <summary>Records the assistant tool call, then approves and runs each call.</summary>

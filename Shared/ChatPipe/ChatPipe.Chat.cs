@@ -17,6 +17,22 @@ public static partial class ChatPipe
     public const string StartBlockPrefix = "STARTBLOCK ";
     public const string EndBlockLine = "ENDBLOCK";
 
+    /// <summary>
+    /// A message the user sent during a reply was added to the conversation as steering;
+    /// the reply continues after it. Carries the text as the model sees it.
+    /// </summary>
+    public const string SteerPrefix = "STEER ";
+
+    public static bool TryParseSteerLine(string line, out string text)
+    {
+        text = null;
+        if (line == null || !line.StartsWith(SteerPrefix, StringComparison.Ordinal))
+            return false;
+
+        text = DecodePipeArg(line.Substring(SteerPrefix.Length));
+        return true;
+    }
+
     public static bool TryParseTextLine(string line, out string text)
     {
         text = null;

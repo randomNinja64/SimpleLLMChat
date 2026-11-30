@@ -158,7 +158,7 @@ namespace SimpleLLMChatCLI.Tests
                 }
             });
 
-            TestRunner.Run("inputbar.queue_during_reply", () =>
+            TestRunner.Run("inputbar.steer_during_reply", () =>
             {
                 using (Rig rig = new Rig())
                 using (ManualResetEventSlim gate = new ManualResetEventSlim(false))
@@ -167,19 +167,21 @@ namespace SimpleLLMChatCLI.Tests
                     rig.Console.Line("first");
                     rig.WaitForRequests(1);
 
-                    // Typed while the reply is held back: queued, and the bar says so.
+                    // Typed while the reply is held back: queued to steer it, and the bar says so.
                     rig.Console.Line("second");
-                    rig.Console.WaitFor(s => s.CaretRow == "[1 queued] >", "one queued");
+                    rig.Console.WaitFor(s => s.CaretRow == "[steering queued] >", "steering queued");
                     rig.Console.Line("third");
-                    rig.Console.WaitFor(s => s.CaretRow == "[2 queued] >", "two queued");
+                    Thread.Sleep(200);
+                    TestAssert.Equal("[steering queued] >", rig.Console.Screen().CaretRow, "no count: they go together");
                     TestAssert.Equal(1, rig.Server.ChatBodies.Count, "nothing sent while the reply runs");
 
                     gate.Set();
-                    ConsoleScreen done = rig.WaitForReplies(3);
-                    TestAssert.Equal("second", rig.Sent(1), "first queued line next");
-                    TestAssert.Equal("third", rig.Sent(2), "then the second");
+                    ConsoleScreen done = rig.WaitForReplies(2);
+                    rig.WaitForRequests(2);
+                    TestAssert.Equal("second\n\nthird", rig.Sent(1), "both in one message after the reply");
+                    TestAssert.Equal(2, rig.Server.ChatBodies.Count, "one turn: no further request");
                     TestAssert.True(RowOf(done, "You: first") < RowOf(done, "You: second")
-                        && RowOf(done, "You: second") < RowOf(done, "You: third"), "shown in order as each is sent\n" + done);
+                        && RowOf(done, "You: second") < RowOf(done, "third"), "shown in order\n" + done);
                     TestAssert.Equal(">", done.CaretRow, "queue empty");
                 }
             });
@@ -244,7 +246,7 @@ namespace SimpleLLMChatCLI.Tests
                 }
             });
 
-            TestRunner.Run("inputbar.approval_skips_queue", () =>
+            TestRunner.Run("inputbar.approval_leaves_steer", () =>
             {
                 using (Rig rig = new Rig("fix_echo", "fix_echo"))
                 using (ManualResetEventSlim gate = new ManualResetEventSlim(false))
@@ -254,8 +256,8 @@ namespace SimpleLLMChatCLI.Tests
                     rig.Server.ReplyGate = gate;
                     rig.Console.Line("go");
                     rig.WaitForRequests(1);
-                    rig.Console.Line("queued message");
-                    rig.Console.WaitFor(s => s.CaretRow == "[1 queued] >", "queued before the approval");
+                    rig.Console.Line("steer message");
+                    rig.Console.WaitFor(s => s.CaretRow == "[steering queued] >", "queued before the approval");
 
                     gate.Set();
                     rig.Console.WaitFor(s => s.CaretRow.StartsWith("Approve? (Y/N):", StringComparison.Ordinal), "approval asked in the bar");
@@ -265,16 +267,17 @@ namespace SimpleLLMChatCLI.Tests
                     TestAssert.True(rig.Console.Screen().CaretRow.StartsWith("Approve? (Y/N):", StringComparison.Ordinal), "still asking");
                     rig.Console.Line("y");
 
-                    rig.WaitForRequests(3);
+                    rig.WaitForRequests(2);
                     TestAssert.Contains(rig.Server.ChatBodies[1], "echo-ok", "answered by the line typed after the prompt: tool ran");
-                    TestAssert.Equal("queued message", rig.Sent(2), "queued message sent after the turn");
+                    TestAssert.Equal("steer message", rig.Sent(1), "steer sent right after the tool result");
                     ConsoleScreen screen = rig.WaitForReplies(2);
                     TestAssert.True(RowOf(screen, "Approve? (Y/N): y") >= 0, "answer kept on screen\n" + screen);
+                    TestAssert.True(RowOf(screen, "You: steer message") < RowOf(screen, "LLM: after-tool"), "steer shown before the reply\n" + screen);
 
-                    // The command ran too, after the queued message.
+                    // The command ran after the turn.
                     rig.Console.Line("check");
-                    rig.WaitForRequests(4);
-                    TestAssert.Equal("high", (string)JObject.Parse(rig.Server.ChatBodies[3])["reasoning_effort"], "queued command ran");
+                    rig.WaitForRequests(3);
+                    TestAssert.Equal("high", (string)JObject.Parse(rig.Server.ChatBodies[2])["reasoning_effort"], "queued command ran");
                 }
             });
 
@@ -292,9 +295,14 @@ namespace SimpleLLMChatCLI.Tests
                     rig.Console.WaitFor(s => s.CaretRow.StartsWith("Approve? (Y/N):", StringComparison.Ordinal), "approval asked");
 
                     rig.Console.CtrlC();
-                    rig.Console.WaitFor(s => s.Text.Contains("[Stopped]"), "stopped");
+                    rig.Console.WaitFor(s => s.Text.Contains("[Stopped]") && s.CaretRow == ">", "stopped, steer dropped");
+                    Thread.Sleep(300);
+                    TestAssert.Equal(1, rig.Server.ChatBodies.Count, "the dropped message started nothing");
+
+                    rig.Console.Line("fresh");
                     rig.WaitForRequests(2);
-                    TestAssert.Equal("later message", rig.Sent(1), "queued message survives the stop");
+                    TestAssert.Equal("fresh", rig.Sent(1), "next prompt sent");
+                    TestAssert.True(rig.Server.ChatBodies.All(b => b.IndexOf("later message", StringComparison.Ordinal) < 0), "steer dropped by the stop");
                     TestAssert.True(rig.Server.ChatBodies.All(b => b.IndexOf("echo-ok", StringComparison.Ordinal) < 0), "tool never ran");
                 }
             });

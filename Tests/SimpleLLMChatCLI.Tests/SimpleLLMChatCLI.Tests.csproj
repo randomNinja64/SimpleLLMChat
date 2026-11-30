@@ -55,6 +55,7 @@
     <Compile Include="RagCliTests.cs" />
     <Compile Include="PipeTests.cs" />
     <Compile Include="ApprovalTests.cs" />
+    <Compile Include="SteeringTests.cs" />
     <Compile Include="InputBarTests.cs" />
     <Compile Include="ConsoleDriver.cs" />
     <Compile Include="..\TestLog.cs">

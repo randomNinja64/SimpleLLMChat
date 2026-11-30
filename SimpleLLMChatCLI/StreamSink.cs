@@ -32,6 +32,9 @@ namespace SimpleLLMChatCLI
         /// <summary>Runs after the final response of the turn.</summary>
         public virtual void EndLine() { }
 
+        /// <summary>A message the user sent during the turn was added as steering.</summary>
+        public virtual void UserMessage(string text) { }
+
         /// <summary>Runs before the first content chunk of each response.</summary>
         public virtual void ContentStart() { }
         public virtual void Content(string text) { }
@@ -150,6 +153,18 @@ namespace SimpleLLMChatCLI
         public override void EndLine()
         {
             ChatOutput.EndLine();
+        }
+
+        // Shown like a sent prompt (terminal only: pipe clients draw their own), then
+        // the reply that follows gets the assistant name again.
+        public override void UserMessage(string text)
+        {
+            ChatOutput.EndLine();
+            ChatOutput.StartBlock();
+            ChatOutput.Write(ConsoleInput.UserLabel + text + "\n", false);
+            if (Program.Pipe != null)
+                Program.Pipe.PublishEvent(ChatPipe.SteerPrefix + ChatPipe.EncodePipeArg(text));
+            _headerPrinted = false;
         }
 
         public override void ContentStart()
