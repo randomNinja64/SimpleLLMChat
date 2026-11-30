@@ -244,6 +244,8 @@ namespace SimpleLLMChatGUI
         // A reply ending or an approval answered can leave a chat to close (see EnforceSessionLimit).
         private void OnSessionStateChanged(ChatSession session)
         {
+            if (session == _session)
+                UpdateInputControls();   // Its CLI may have exited mid-reply.
             UpdateSidebarRow(session);
             EnforceSessionLimit();
         }

@@ -391,6 +391,55 @@ namespace SimpleLLMChatGUI.Tests
                 }
             });
 
+            // A CLI that exits mid-reply ends the reply: the sidebar stops showing it replying,
+            // the chat says so, Send restarts it, and closing doesn't warn.
+            TestRunner.Run("gui.cli_exit_mid_reply", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = PackageGuiWorkspace())
+                {
+                    System.Threading.ManualResetEventSlim gate = new System.Threading.ManualResetEventSlim(false);
+                    server.StreamDelayMs = 0;
+                    server.ReplyGate = gate;
+                    // One for the killed CLI's request (still held), one for the restarted CLI's.
+                    server.EnqueueContent("after-restart");
+                    server.EnqueueContent("after-restart");
+                    WriteGuiIni(ws.Path, server.BaseUrl + "/v1");
+
+                    try
+                    {
+                        using (GuiDriver gui = new GuiDriver(ws.Path))
+                        {
+                            gui.WaitUntilReady(30000);
+                            gui.ToggleHistory();
+                            gui.Submit("doomed");
+                            TestAssert.True(gui.WaitForHistoryStatus("doomed", "Replying", 10000), "replying: " + gui.ReadHistory());
+
+                            gui.FindCliProcess().Kill();
+                            TestAssert.True(gui.WaitForHistoryStatus("doomed", "", 10000), "not replying: " + gui.ReadHistoryStatus("doomed"));
+                            TestAssert.True(!gui.IsGenerating(), "input back");
+                            TestAssert.True(gui.WaitForChatText("stopped unexpectedly", 10000), "told: " + gui.ReadChatText());
+
+                            // Send restarts it, keeping what was typed; the next Send sends it.
+                            gate.Set();
+                            gui.Submit("again");
+                            TestAssert.True(gui.WaitForCliCount(1, 10000), "restarted: " + gui.CountCliProcesses());
+                            gui.WaitUntilReady(30000);
+                            TestAssert.Equal("again", gui.ReadInput(), "draft kept");
+                            gui.SendTurn("again", 60000);
+                            TestAssert.True(gui.WaitForChatText("after-restart", 20000), "replied: " + gui.ReadChatText());
+
+                            gui.RequestClose();
+                            TestAssert.True(gui.GuiProcess.WaitForExit(10000), "closes without asking");
+                        }
+                    }
+                    finally
+                    {
+                        gate.Set();
+                    }
+                }
+            });
+
             TestRunner.Run("gui.mode_dropdown_and_last_used", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())

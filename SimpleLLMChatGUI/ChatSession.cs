@@ -103,6 +103,12 @@ namespace SimpleLLMChatGUI
             get { return _process != null && _process.IsProcessRunning; }
         }
 
+        /// <summary>The CLI was started but isn't running: it exited, or failed to start. Send restarts it.</summary>
+        public bool IsStopped
+        {
+            get { return _process != null && !_process.IsProcessRunning; }
+        }
+
         // Raised on the UI thread.
         public event Action<ChatSession> OutputChanged;
         public event Action<ChatSession> Ready;
@@ -145,6 +151,7 @@ namespace SimpleLLMChatGUI
             _process.TitleReceived += OnTitleReceived;
             _process.WorkspaceReceived += OnWorkspaceReceived;
             _process.IndexingStatusReceived += OnIndexingStatusReceived;
+            _process.Exited += OnProcessExited;
 
             return _process.StartProcess(executablePath, Mode);
         }
@@ -363,10 +370,37 @@ namespace SimpleLLMChatGUI
                 }
                 if (replied)
                 {
+                    Raise(ReplyFinished);   // First: StateChanged can close this chat (the limit).
                     Raise(StateChanged);
-                    Raise(ReplyFinished);
                 }
                 Raise(Ready);
+            }));
+        }
+
+        // The CLI exited on its own (crashed, killed, /exit): no ready line or approval
+        // answer will come, so the reply ends here.
+        private void OnProcessExited()
+        {
+            // Background so output it sent before exiting is shown first.
+            _dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() =>
+            {
+                if (_disposed)
+                    return;
+                ApprovalRequest request = PendingApproval;
+                PendingApproval = null;
+                if (request != null)
+                    request.Answer(false);
+                Generating = false;
+                _ready = false;
+                EndStreamingTurn();
+
+                ChatTurn notice = AddTurn();
+                notice.AppendText(ChatPath != null
+                    ? "This chat stopped unexpectedly. Press Send to restart it."
+                    : "This chat stopped unexpectedly and wasn't saved. Press Send to start over.");
+                notice.Complete();
+                Raise(OutputChanged);
+                Raise(StateChanged);
             }));
         }
 

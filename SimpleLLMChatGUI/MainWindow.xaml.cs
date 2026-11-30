@@ -156,7 +156,7 @@ namespace SimpleLLMChatGUI
             chatInput.IsEnabled = !generating;
             attachButton.IsEnabled = !generating;
             sendButton.Content = generating ? "Stop" : "Send";
-            sendButton.IsEnabled = generating || _session.IsReady;
+            sendButton.IsEnabled = generating || _session.IsReady || _session.IsStopped;
         }
 
         private bool IsMarkdownParsingEnabled()
@@ -285,6 +285,13 @@ namespace SimpleLLMChatGUI
                 return;
             }
 
+            // Its CLI exited: a fresh one reopens the chat, keeping what was typed to send next.
+            if (_session.IsStopped)
+            {
+                RestartShownSession();
+                return;
+            }
+
             string userInput = chatInput.Text;
 
             ChatTurn userTurn = _session.AddTurn();
@@ -296,13 +303,6 @@ namespace SimpleLLMChatGUI
             userTurn.Complete();
             _session.BeginReply();
             ScrollChatToEnd();
-
-            if (!_session.IsProcessRunning)
-            {
-                MessageBox.Show("Error: CLI is not running!");
-                chatInput.Clear();
-                return;
-            }
 
             bool withImage = imageHandler.IsImageAttached && !string.IsNullOrEmpty(imageHandler.AttachedImagePath);
             if (!_session.SendMessage(userInput, withImage ? imageHandler.AttachedImagePath : null))

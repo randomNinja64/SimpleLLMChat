@@ -24,6 +24,7 @@ namespace SimpleLLMChatGUI
         public event Action<string> ModeReceived;
         public event Action<string> TitleReceived;
         public event Action<IndexingStatusEvent> IndexingStatusReceived;
+        public event Action Exited;
 
         private ChatPipeClient chatPipeClient;
 
@@ -57,6 +58,8 @@ namespace SimpleLLMChatGUI
                 // Mode names are folder names: no quotes, no trailing backslash.
                 llmProcess.StartInfo.Arguments = "--no-banners --mode \"" + mode + "\" " + DataDirArgs.ToArgument();
                 llmProcess.ErrorDataReceived += OnErrorDataReceived;
+                llmProcess.EnableRaisingEvents = true;
+                llmProcess.Exited += OnProcessExited;
                 llmProcess.Start();
                 // The CLI reads stdin as UTF-8; Process.StandardInput would use the ANSI code page.
                 stdinWriter = new StreamWriter(llmProcess.StandardInput.BaseStream, new UTF8Encoding(false));
@@ -86,6 +89,13 @@ namespace SimpleLLMChatGUI
             }
             catch (Exception ex)
             {
+                // Forgotten, so IsProcessRunning reads false (HasExited throws for one never started).
+                if (llmProcess != null)
+                {
+                    try { llmProcess.Kill(); } catch { }
+                    llmProcess.Dispose();
+                    llmProcess = null;
+                }
                 ErrorOccurred?.Invoke("Failed to start process: " + ex.Message);
                 return false;
             }
@@ -99,6 +109,14 @@ namespace SimpleLLMChatGUI
             Action<string> handler = CliErrorReceived;
             if (handler != null)
                 handler(e.Data);
+        }
+
+        // Not when Dispose stopped it.
+        private void OnProcessExited(object sender, EventArgs e)
+        {
+            Action handler = Exited;
+            if (!disposed && handler != null)
+                handler();
         }
 
         private void OnChatPipeStatus(int tokens)
@@ -356,6 +374,7 @@ namespace SimpleLLMChatGUI
             ModeReceived = null;
             TitleReceived = null;
             IndexingStatusReceived = null;
+            Exited = null;
             if (llmProcess != null && !llmProcess.HasExited)
             {
                 try { llmProcess.Kill(); }
