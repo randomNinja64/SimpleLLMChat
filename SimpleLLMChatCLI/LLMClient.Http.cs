@@ -21,6 +21,9 @@ public partial class LLMClient
 
     private LLMCompletionResponse SendHttpRequest(JObject payload, StreamSink sink)
     {
+        // Set once the server answers: TLS worked, and output may already have streamed,
+        // so a failure after this is not retried through curl (it would stream it again).
+        bool responded = false;
         try
         {
             var request = (HttpWebRequest)WebRequest.Create(config.Get(AppSettings.LlmServer).Trim().TrimEnd('/') + "/chat/completions");
@@ -38,10 +41,13 @@ public partial class LLMClient
             }
 
             using (var httpResponse = (HttpWebResponse)request.GetResponse())
-            using (var responseStream = httpResponse.GetResponseStream())
-            using (var reader = new StreamReader(responseStream, Encoding.UTF8))
             {
-                return new SseStreamParser(sink).Read(reader);
+                responded = true;
+                using (var responseStream = httpResponse.GetResponseStream())
+                using (var reader = new StreamReader(responseStream, Encoding.UTF8))
+                {
+                    return new SseStreamParser(sink).Read(reader);
+                }
             }
         }
         catch (Exception ex)
@@ -66,7 +72,7 @@ public partial class LLMClient
             }
 
             string serverUrl = config.Get(AppSettings.LlmServer) ?? "";
-            if (TlsCurlFallback.CanAttempt(serverUrl, ex))
+            if (!responded && TlsCurlFallback.CanAttempt(serverUrl, ex))
                 return CurlClient.SendRequest(serverUrl, config.Get(AppSettings.ApiKey), payload, sink);
 
             return new LLMCompletionResponse(reason, null, "request_failed");
