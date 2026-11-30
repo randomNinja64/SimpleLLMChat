@@ -15,6 +15,7 @@ namespace SimpleLLMChatGUI
         private readonly Dispatcher _dispatcher;
         private readonly Func<ChatTurn> _createTurn;
         private ProcessHandler _process;
+        private bool _ready;
         private bool _disposed;
 
         /// <param name="createTurn">Makes an empty turn sized for the chat pane.</param>
@@ -32,8 +33,17 @@ namespace SimpleLLMChatGUI
         /// <summary>The turn the CLI's output goes into, or null between replies.</summary>
         public ChatTurn StreamingTurn { get; private set; }
 
-        /// <summary>True from Send until the CLI's next ready line.</summary>
-        public bool Generating { get; set; }
+        /// <summary>True from sending a message until the CLI's next ready line.</summary>
+        public bool Generating { get; private set; }
+
+        /// <summary>
+        /// True while the CLI waits for input: from its ready line until a message or
+        /// command is sent. False while it starts, replies, or loads a chat, and once it has exited.
+        /// </summary>
+        public bool IsReady
+        {
+            get { return _ready && IsProcessRunning; }
+        }
 
         /// <summary>Sent when the CLI is next ready (a /load or /import for a fresh CLI).</summary>
         public string PendingCommand { get; set; }
@@ -80,6 +90,7 @@ namespace SimpleLLMChatGUI
         {
             DisposeProcess();
             Tokens = 0;
+            _ready = false;
 
             _process = new ProcessHandler();
             _process.OutputReceived += OnOutputReceived;
@@ -95,6 +106,35 @@ namespace SimpleLLMChatGUI
             _process.ModeReceived += OnModeReceived;
 
             return _process.StartProcess(executablePath, Mode);
+        }
+
+        /// <summary>
+        /// Sends a message the user typed, with <paramref name="imagePath"/> attached unless it
+        /// is null; the reply runs until the CLI's next ready line.
+        /// </summary>
+        public bool SendMessage(string text, string imagePath)
+        {
+            if (!IsProcessRunning)
+                return false;
+
+            bool sent = imagePath != null
+                ? _process.SendInputWithImage(imagePath, text)
+                : _process.SendInput(text);
+            if (sent)
+            {
+                Generating = true;
+                _ready = false;
+            }
+            return sent;
+        }
+
+        /// <summary>Sends a command the CLI answers with a ready line, such as /load.</summary>
+        public bool SendCommand(string command)
+        {
+            if (!IsProcessRunning || !_process.SendInput(command))
+                return false;
+            _ready = false;
+            return true;
         }
 
         /// <summary>Adds an empty turn at the end of the chat.</summary>
@@ -241,6 +281,7 @@ namespace SimpleLLMChatGUI
                 if (_disposed)
                     return;
                 Generating = false;
+                _ready = true;
                 EndStreamingTurn();
                 if (App.Config.Get(AppSettings.MarkdownParsing))
                     ApplyMarkdown();

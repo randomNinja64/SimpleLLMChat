@@ -73,9 +73,6 @@ namespace SimpleLLMChatGUI
             RestoreLayout();
             RefreshModeSelector();
 
-            // Gate send until the CLI is up; leave input/attach usable meanwhile.
-            sendButton.IsEnabled = false;
-
             // After first paint: Process.Start can take 100–1000ms and would white-out Loaded.
             EventHandler onRendered = null;
             onRendered = (s, args) =>
@@ -174,6 +171,21 @@ namespace SimpleLLMChatGUI
         {
             _session = session;
             chatList.ItemsSource = session.Turns;
+            UpdateInputControls();
+        }
+
+        /// <summary>
+        /// The input, Attach and Send/Stop follow the chat shown: while it replies, Send is
+        /// Stop and input waits; otherwise typing is fine, and Send waits for the CLI to be
+        /// ready (starting, or loading a chat, ends with its ready line).
+        /// </summary>
+        private void UpdateInputControls()
+        {
+            bool generating = _session.Generating;
+            chatInput.IsEnabled = !generating;
+            attachButton.IsEnabled = !generating;
+            sendButton.Content = generating ? "Stop" : "Send";
+            sendButton.IsEnabled = generating || _session.IsReady;
         }
 
         private void StartSession(ChatSession session)
@@ -186,16 +198,14 @@ namespace SimpleLLMChatGUI
             // and that folder as the working directory ignore the shortcut Start-in
             // directory and any other SimpleLLMChatCLI.exe on PATH.
             string cliPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SimpleLLMChatCLI.exe");
-            if (!session.Start(cliPath))
+            bool started = session.Start(cliPath);
+            // Send waits for the CLI's first ready line, or that line would end the first reply early.
+            UpdateInputControls();
+            if (!started)
             {
                 MessageBox.Show("Failed to start LLM process. Please check if SimpleLLMChatCLI.exe exists.");
                 return;
             }
-
-            // Typing is fine meanwhile; Send waits for the CLI's first ready line
-            // (OnSessionReady), or that line would end the first reply early.
-            sendButton.IsEnabled = false;
-            SetInputControlsEnabled(true);
             chatInput.Focus();
         }
 
@@ -227,23 +237,19 @@ namespace SimpleLLMChatGUI
             if (session != _session)
                 return;
 
-            sendButton.IsEnabled = true;   // The CLI is up: see StartSession.
             ApplyPendingMode();
 
             if (session.PendingCommand != null)
             {
                 string command = session.PendingCommand;
                 session.PendingCommand = null;
-                if (session.Process != null && session.Process.SendInput(command))
-                {
-                    SetInputControlsEnabled(false);
-                    return;
-                }
-                MessageBox.Show("Failed to load chat.");
+                if (!session.SendCommand(command))
+                    MessageBox.Show("Failed to load chat.");
             }
 
-            SetInputControlsEnabled(true);
-            chatInput.Focus();
+            UpdateInputControls();
+            if (session.IsReady)
+                chatInput.Focus();
         }
 
         private bool IsMarkdownParsingEnabled()
@@ -364,20 +370,11 @@ namespace SimpleLLMChatGUI
         }
 
 
-        private void SetInputControlsEnabled(bool enabled)
-        {
-            attachButton.IsEnabled = enabled;
-            chatInput.IsEnabled = enabled;
-            // While input is disabled, the send button acts as Stop.
-            sendButton.Content = enabled ? "Send" : "Stop";
-        }
-
         private void sendButton_Click(object sender, RoutedEventArgs e)
         {
-            if (!chatInput.IsEnabled)
+            if (_session.Generating)
             {
-                if (_session.Process != null)
-                    _session.Process.SendStop();
+                _session.Process.SendStop();
                 return;
             }
 
@@ -393,46 +390,29 @@ namespace SimpleLLMChatGUI
             _session.BeginReply();
             ScrollChatToEnd();
 
-            // Disable input controls while LLM is generating
-            SetInputControlsEnabled(false);
-
-            ProcessHandler process = _session.Process;
-            if (_session.IsProcessRunning)
-            {
-                if (imageHandler?.IsImageAttached == true && !string.IsNullOrEmpty(imageHandler.AttachedImagePath))
-                {
-                    // Send input with image
-                    if (!process.SendInputWithImage(imageHandler.AttachedImagePath, userInput))
-                    {
-                        MessageBox.Show("Failed to send input with image to the process.");
-                        SetInputControlsEnabled(true);
-                        return;
-                    }
-
-                    // Detach image after sending
-                    imageHandler.DetachImage();
-                    attachButton.IsChecked = false;
-                }
-                else
-                {
-                    // Normal input
-                    if (!process.SendInput(userInput))
-                    {
-                        MessageBox.Show("Failed to send input to the process.");
-                        SetInputControlsEnabled(true);
-                        return;
-                    }
-                }
-
-                _session.Generating = true;
-                chatInput.Clear();
-            }
-            else
+            if (!_session.IsProcessRunning)
             {
                 MessageBox.Show("Error: CLI is not running!");
-                SetInputControlsEnabled(false);
                 chatInput.Clear();
+                return;
             }
+
+            bool withImage = imageHandler.IsImageAttached && !string.IsNullOrEmpty(imageHandler.AttachedImagePath);
+            if (!_session.SendMessage(userInput, withImage ? imageHandler.AttachedImagePath : null))
+            {
+                MessageBox.Show(withImage
+                    ? "Failed to send input with image to the process."
+                    : "Failed to send input to the process.");
+                return;
+            }
+
+            if (withImage)
+            {
+                imageHandler.DetachImage();
+                attachButton.IsChecked = false;
+            }
+            chatInput.Clear();
+            UpdateInputControls();
         }
 
         protected override void OnClosed(EventArgs e)
@@ -525,7 +505,6 @@ namespace SimpleLLMChatGUI
             // Stop the old CLI first so no more of its output arrives.
             _session.Dispose();
             ShowSession(session);
-            SetInputControlsEnabled(false);
 
             // Started once pending UI work has run. BeginInvoke (fire-and-forget) so the UI
             // thread doesn't pump re-entrantly while waiting: that caused intermittent
