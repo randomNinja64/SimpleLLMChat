@@ -194,7 +194,8 @@ namespace SimpleLLMChatCLI.RAG
 
         /// <summary>
         /// Reads a store; <paramref name="loadedFile"/>, when given, maps each stored file
-        /// back to the path the chunks carry in memory.
+        /// back to the path the chunks carry in memory. A missing file, or one that can't be
+        /// read (cut short, garbage), is an empty store, never a partial one.
         /// </summary>
         public static VectorStore Load(string path, Func<string, string> loadedFile = null)
         {

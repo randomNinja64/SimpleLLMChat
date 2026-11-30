@@ -116,6 +116,14 @@ namespace SimpleLLMChatCLI.RAG
             index.Manifest = LoadManifest(index.ManifestPath) ?? new IndexManifest();
             index.Manifest.Files = MapFiles(index.Manifest.Files, index.FromStored);
             index.Vectors = VectorStore.Load(index.VectorsPath, index.FromStored);
+
+            // Files listed but no vectors: the vectors file is damaged or gone (a damaged one
+            // loads empty). Forget the manifest too, so the next pass sees every file as new
+            // and rebuilds the index; otherwise the files would count as indexed and
+            // unchanged, with nothing to retrieve, until each one changed. (An index of only
+            // blank files also lands here; re-reading them embeds nothing.)
+            if (index.Vectors.Count == 0 && index.Manifest.Files.Count > 0)
+                index.Manifest = new IndexManifest();
             return index;
         }
 
