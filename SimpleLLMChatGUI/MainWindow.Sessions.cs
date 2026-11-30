@@ -1,0 +1,231 @@
+using System;
+using System.IO;
+using System.Windows;
+using System.Windows.Threading;
+
+namespace SimpleLLMChatGUI
+{
+    /// <summary>
+    /// The running chats (see SessionManager): each keeps its CLI while another is shown.
+    /// The sidebar switches between them and saved chats alike; a saved one gets a CLI
+    /// when it is opened.
+    /// </summary>
+    public partial class MainWindow
+    {
+        private readonly SessionManager _sessions = new SessionManager();
+
+        // The chat the window shows. Never null once the window has loaded.
+        private ChatSession _session;
+
+        /// <summary>
+        /// A new running chat, not started yet (see StartLater), in the mode the shown chat is
+        /// in or was about to switch to.
+        /// </summary>
+        private ChatSession NewSession()
+        {
+            ChatSession session = new ChatSession(Dispatcher, CreateTurn);
+            if (_session != null)
+                session.Mode = _session.PendingMode ?? _session.Mode;
+            session.OutputChanged += OnSessionOutputChanged;
+            session.Ready += OnSessionReady;
+            session.TokensChanged += OnSessionTokensChanged;
+            session.ModeReported += OnModeReceived;
+            session.SessionSaved += OnSessionSaved;
+            session.TitleChanged += OnSessionTitleChanged;
+            session.WorkspaceReported += OnWorkspaceReceived;
+            session.ErrorOccurred += OnSessionError;
+            session.ApprovalHandler = OnApprovalRequested;
+            _sessions.Add(session);
+            return session;
+        }
+
+        /// <summary>
+        /// Opens a chat and shows it: a new one, or one from a file, which <paramref name="command"/>
+        /// (/load or /import) reads once its CLI is ready.
+        /// </summary>
+        private void OpenSession(string command, string chatPath)
+        {
+            ChatSession session = NewSession();
+            session.PendingCommand = command;
+            session.ChatPath = chatPath;
+            SwitchTo(session);
+            StartLater(session);
+        }
+
+        private static string LoadCommand(string path)
+        {
+            return "/load \"" + path + "\"";
+        }
+
+        /// <summary>
+        /// Starts <paramref name="session"/>'s CLI once pending UI work has run. BeginInvoke
+        /// (fire-and-forget) so the UI thread doesn't pump re-entrantly while waiting: that
+        /// caused intermittent crashes when switching chats.
+        /// </summary>
+        private void StartLater(ChatSession session)
+        {
+            Dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (_sessions.Contains(session))
+                    StartSession(session);
+            }), DispatcherPriority.Background);
+        }
+
+        private void StartSession(ChatSession session)
+        {
+            if (session == _session && tokenTracker != null)
+                tokenTracker.Reset();
+            TakeStartMode(session);
+
+            // CLI is always installed next to this executable. An absolute path
+            // and that folder as the working directory ignore the shortcut Start-in
+            // directory and any other SimpleLLMChatCLI.exe on PATH.
+            string cliPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "SimpleLLMChatCLI.exe");
+            bool started = session.Start(cliPath);
+            if (session != _session)
+                return;
+            // Send waits for the CLI's first ready line, or that line would end the first reply early.
+            UpdateInputControls();
+            if (!started)
+            {
+                MessageBox.Show("Failed to start LLM process. Please check if SimpleLLMChatCLI.exe exists.");
+                return;
+            }
+            chatInput.Focus();
+        }
+
+        /// <summary>Shows <paramref name="session"/> in place of the chat shown, which keeps running.</summary>
+        private void SwitchTo(ChatSession session)
+        {
+            if (session == _session)
+                return;
+
+            // What was typed stays with its chat.
+            _session.Draft = chatInput.Text;
+            _session.DraftImagePath = imageHandler.IsImageAttached ? imageHandler.AttachedImagePath : null;
+            ShowSession(session);
+        }
+
+        /// <summary>
+        /// Shows <paramref name="session"/>: its turns (at the end), draft, mode, effort, tokens
+        /// and Send/Stop. Settings read from its mode from now on, so Options edits that mode.
+        /// </summary>
+        private void ShowSession(ChatSession session)
+        {
+            _session = session;
+
+            // The pane may have been resized while another chat was shown.
+            foreach (ChatTurn turn in session.Turns)
+                ApplyDocumentPageWidth(turn);
+            chatList.ItemsSource = session.Turns;
+
+            chatInput.Text = session.Draft ?? "";
+            chatInput.CaretIndex = chatInput.Text.Length;
+            if (session.DraftImagePath != null)
+                imageHandler.AttachImage(session.DraftImagePath);
+            else if (imageHandler.IsImageAttached)
+                imageHandler.DetachImage();
+            session.Draft = null;
+            session.DraftImagePath = null;
+
+            App.UseMode(session.Mode);
+            ShowMode(session.PendingMode ?? session.Mode);
+            UpdateReasoningEffortLabel();
+            if (tokenTracker != null)
+                tokenTracker.SetTokens(session.Tokens);
+            UpdateInputControls();
+
+            if (historyPanel.Visibility == Visibility.Visible)
+                RefreshHistory();
+            ScrollChatToEndAfterLayout();
+        }
+
+        /// <summary>
+        /// Stops <paramref name="session"/>'s CLI. If it was shown, the blank new chat is
+        /// shown instead (a new one if there is none).
+        /// </summary>
+        private void CloseSession(ChatSession session)
+        {
+            _sessions.Remove(session);
+            session.Dispose();
+            if (session != _session)
+                return;
+
+            ChatSession blank = _sessions.FindBlank();
+            if (blank != null)
+                SwitchTo(blank);
+            else
+                OpenSession(null, null);
+        }
+
+        /// <summary>The shown chat's CLI has exited: a fresh one takes its place, reopening its saved file.</summary>
+        private void RestartShownSession()
+        {
+            ChatSession exited = _session;
+            ChatSession fresh = NewSession();
+            fresh.ChatPath = exited.ChatPath;
+            fresh.PendingCommand = exited.ChatPath != null ? LoadCommand(exited.ChatPath) : null;
+            fresh.Draft = chatInput.Text;
+            fresh.DraftImagePath = imageHandler.IsImageAttached ? imageHandler.AttachedImagePath : null;
+            SwitchTo(fresh);
+            _sessions.Remove(exited);
+            exited.Dispose();
+            StartLater(fresh);
+        }
+
+        private void newChatButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_session.IsBlank)
+                return;   // Already a new chat.
+
+            ChatSession blank = _sessions.FindBlank();
+            if (blank != null)
+                SwitchTo(blank);
+            else
+                OpenSession(null, null);
+        }
+
+        private void OnSessionTokensChanged(ChatSession session)
+        {
+            if (session == _session && tokenTracker != null)
+                tokenTracker.SetTokens(session.Tokens);
+        }
+
+        private void OnSessionOutputChanged(ChatSession session)
+        {
+            if (session == _session)
+                ScrollChatToEnd();
+        }
+
+        private void OnSessionError(ChatSession session, string errorMessage)
+        {
+            MessageBox.Show(errorMessage, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+
+        private bool OnApprovalRequested(ChatSession session, string toolName, string arguments, string confidence)
+        {
+            return ApprovalDialog.Ask(this, toolName, arguments, confidence);
+        }
+
+        // The CLI is ready for input: started, or done replying. Shown or not, a held
+        // mode pick and a /load or /import go now.
+        private void OnSessionReady(ChatSession session)
+        {
+            ApplyPendingMode(session);
+
+            if (session.PendingCommand != null)
+            {
+                string command = session.PendingCommand;
+                session.PendingCommand = null;
+                if (!session.SendCommand(command))
+                    MessageBox.Show("Failed to load chat.");
+            }
+
+            if (session != _session)
+                return;
+            UpdateInputControls();
+            if (session.IsReady)
+                chatInput.Focus();
+        }
+    }
+}

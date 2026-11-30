@@ -22,6 +22,7 @@ namespace SimpleLLMChatGUI
         public event Action<string> SessionSaved;
         public event Action<string> WorkspaceReceived;
         public event Action<string> ModeReceived;
+        public event Action<string> TitleReceived;
 
         private ChatPipeClient chatPipeClient;
 
@@ -71,6 +72,7 @@ namespace SimpleLLMChatGUI
                 chatPipeClient.SessionReceived += OnChatPipeSession;
                 chatPipeClient.WorkspaceReceived += OnChatPipeWorkspace;
                 chatPipeClient.ModeReceived += OnChatPipeMode;
+                chatPipeClient.TitleReceived += OnChatPipeTitle;
                 chatPipeClient.Start();
 
                 // Chat output arrives on the chat pipe. Stdout is only drained
@@ -140,6 +142,13 @@ namespace SimpleLLMChatGUI
                 handler(mode);
         }
 
+        private void OnChatPipeTitle(string title)
+        {
+            Action<string> handler = TitleReceived;
+            if (handler != null)
+                handler(title);
+        }
+
         private void OnChatPipeReady()
         {
             Action handler = GenerationComplete;
@@ -175,6 +184,7 @@ namespace SimpleLLMChatGUI
                 chatPipeClient.SessionReceived -= OnChatPipeSession;
                 chatPipeClient.WorkspaceReceived -= OnChatPipeWorkspace;
                 chatPipeClient.ModeReceived -= OnChatPipeMode;
+                chatPipeClient.TitleReceived -= OnChatPipeTitle;
                 chatPipeClient.Dispose();
                 chatPipeClient = null;
             }
@@ -341,6 +351,7 @@ namespace SimpleLLMChatGUI
             SessionSaved = null;
             WorkspaceReceived = null;
             ModeReceived = null;
+            TitleReceived = null;
             if (llmProcess != null && !llmProcess.HasExited)
             {
                 try { llmProcess.Kill(); }

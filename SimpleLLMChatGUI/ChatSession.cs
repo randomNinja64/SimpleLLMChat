@@ -16,6 +16,8 @@ namespace SimpleLLMChatGUI
         private readonly Func<ChatTurn> _createTurn;
         private ProcessHandler _process;
         private bool _ready;
+        private bool _used;
+        private bool _reloadPending;
         private bool _disposed;
 
         /// <param name="createTurn">Makes an empty turn sized for the chat pane.</param>
@@ -51,6 +53,21 @@ namespace SimpleLLMChatGUI
         /// <summary>The saved session file, or null for an unsaved new chat.</summary>
         public string ChatPath { get; set; }
 
+        /// <summary>The title the CLI reported (see ChatPipe.FormatTitle), or null before it has one.</summary>
+        public string Title { get; private set; }
+
+        /// <summary>A new chat nothing has been sent to, nor is about to be (a /load or /import).</summary>
+        public bool IsBlank
+        {
+            get { return !_used && PendingCommand == null && ChatPath == null; }
+        }
+
+        /// <summary>What was typed in the input while another chat was shown.</summary>
+        public string Draft { get; set; }
+
+        /// <summary>The image attached to <see cref="Draft"/>, or null.</summary>
+        public string DraftImagePath { get; set; }
+
         /// <summary>The mode the CLI is in, or will be started in.</summary>
         public string Mode { get; set; }
 
@@ -79,6 +96,7 @@ namespace SimpleLLMChatGUI
         public event Action<ChatSession> TokensChanged;
         public event Action<ChatSession, string> ModeReported;
         public event Action<ChatSession, string> SessionSaved;
+        public event Action<ChatSession> TitleChanged;
         public event Action<ChatSession, string> WorkspaceReported;
         public event Action<ChatSession, string> ErrorOccurred;
 
@@ -102,8 +120,9 @@ namespace SimpleLLMChatGUI
             _process.ApprovalRequested += OnApprovalRequested;
             _process.StatusReceived += OnStatusReceived;
             _process.SessionSaved += OnSessionSaved;
-            _process.WorkspaceReceived += OnWorkspaceReceived;
             _process.ModeReceived += OnModeReceived;
+            _process.TitleReceived += OnTitleReceived;
+            _process.WorkspaceReceived += OnWorkspaceReceived;
 
             return _process.StartProcess(executablePath, Mode);
         }
@@ -124,6 +143,7 @@ namespace SimpleLLMChatGUI
             {
                 Generating = true;
                 _ready = false;
+                _used = true;
             }
             return sent;
         }
@@ -134,7 +154,20 @@ namespace SimpleLLMChatGUI
             if (!IsProcessRunning || !_process.SendInput(command))
                 return false;
             _ready = false;
+            _used = true;
             return true;
+        }
+
+        /// <summary>
+        /// Has the CLI re-read its settings (Options were saved): now if it is waiting for
+        /// input, else when it is next ready. Mid-reply, stdin answers tool approvals.
+        /// </summary>
+        public void Reload()
+        {
+            if (IsReady)
+                _process.SendReload();
+            else
+                _reloadPending = true;
         }
 
         /// <summary>Adds an empty turn at the end of the chat.</summary>
@@ -285,6 +318,11 @@ namespace SimpleLLMChatGUI
                 EndStreamingTurn();
                 if (App.Config.Get(AppSettings.MarkdownParsing))
                     ApplyMarkdown();
+                if (_reloadPending)
+                {
+                    _reloadPending = false;
+                    _process.SendReload();
+                }
                 Raise(Ready);
             }));
         }
@@ -297,6 +335,17 @@ namespace SimpleLLMChatGUI
                     return;
                 ChatPath = path;
                 Raise(SessionSaved, path);
+            }));
+        }
+
+        private void OnTitleReceived(string title)
+        {
+            _dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (_disposed)
+                    return;
+                Title = title;
+                Raise(TitleChanged);
             }));
         }
 
@@ -345,6 +394,7 @@ namespace SimpleLLMChatGUI
             TokensChanged = null;
             ModeReported = null;
             SessionSaved = null;
+            TitleChanged = null;
             WorkspaceReported = null;
             ErrorOccurred = null;
             ApprovalHandler = null;

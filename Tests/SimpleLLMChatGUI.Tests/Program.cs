@@ -172,21 +172,124 @@ namespace SimpleLLMChatGUI.Tests
                     {
                         gui.WaitUntilReady(30000);
                         gui.ToggleHistory();
-                        TestAssert.True(gui.WaitForHistory("", 10000), "empty before any chat");
+                        TestAssert.True(gui.WaitForHistory("New chat*", 10000), "the new chat before any message");
 
                         // Saved after the turn; the open chat is listed and marked.
                         gui.SendTurn("first chat", 60000);
                         TestAssert.True(gui.WaitForHistory("first chat*", 10000),
                             "first chat listed as current: " + gui.ReadHistory());
 
-                        // New Chat: nothing is current until the new chat saves.
+                        // New Chat: listed on top until it saves; the first chat keeps running.
                         gui.NewChat();
-                        TestAssert.True(gui.WaitForHistory("first chat", 10000),
-                            "no current chat after New Chat: " + gui.ReadHistory());
+                        TestAssert.True(gui.WaitForHistory("New chat*|first chat", 10000),
+                            "new chat on top: " + gui.ReadHistory());
                         gui.WaitUntilReady(30000);
+
+                        // New Chat on a new chat does nothing.
+                        gui.NewChat();
+                        System.Threading.Thread.Sleep(500);
+                        TestAssert.Equal("New chat*|first chat", gui.ReadHistory(), "still one new chat");
+
                         gui.SendTurn("second chat", 60000);
                         TestAssert.True(gui.WaitForHistory("second chat*|first chat", 10000),
                             "newest first, new chat current: " + gui.ReadHistory());
+
+                        // Back to the first chat: still running, shown as it was.
+                        gui.OpenHistory("first chat");
+                        TestAssert.True(gui.WaitForHistory("second chat|first chat*", 10000),
+                            "first chat current: " + gui.ReadHistory());
+                        string chat = gui.ReadChatText();
+                        TestAssert.Contains(chat, "first-reply", "its turns");
+                        TestAssert.True(chat.IndexOf("second-reply", StringComparison.Ordinal) < 0, "not the other chat's");
+                        TestAssert.Equal(2, gui.CountCliProcesses(), "one CLI per chat");
+                    }
+
+                    // A new window lists the chats saved before it, none of them running: read from
+                    // the folder the CLI saves in (started in the app folder, the profile's workspace).
+                    using (GuiDriver gui = new GuiDriver(ws.Path))
+                    {
+                        gui.WaitUntilReady(30000);
+                        TestAssert.True(gui.WaitForHistory("New chat*|second chat|first chat", 10000),
+                            "saved chats listed: " + gui.ReadHistory());
+                        gui.OpenHistory("first chat");
+                        TestAssert.True(gui.WaitForChatText("first-reply", 20000), "opened from its file");
+                    }
+                }
+            });
+
+            // A reply keeps going while another chat is shown; each chat keeps its own draft.
+            TestRunner.Run("gui.switch_while_replying", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = PackageGuiWorkspace())
+                {
+                    string reply = new string('x', 480);
+                    server.StreamDelayMs = 100;   // 30 chunks: about 3 seconds of generating.
+                    server.EnqueueContent(reply);
+                    WriteGuiIni(ws.Path, server.BaseUrl + "/v1");
+
+                    using (GuiDriver gui = new GuiDriver(ws.Path))
+                    {
+                        gui.WaitUntilReady(30000);
+                        gui.ToggleHistory();
+                        gui.Submit("long one");
+                        Stopwatch sw = Stopwatch.StartNew();
+                        while (!gui.IsGenerating() && sw.ElapsedMilliseconds < 10000)
+                            System.Threading.Thread.Sleep(50);
+                        TestAssert.True(gui.IsGenerating(), "generating");
+
+                        // New Chat mid-reply: the replying chat is listed under the title its CLI reported.
+                        gui.NewChat();
+                        TestAssert.True(gui.WaitForHistory("New chat*|long one", 10000), "both listed: " + gui.ReadHistory());
+                        gui.WaitUntilReady(30000);
+                        TestAssert.True(!gui.IsGenerating(), "the new chat isn't replying");
+                        gui.TypeInput("draft in new chat");
+
+                        // The reply finishes while not shown, and is saved whole.
+                        TestAssert.True(WaitForChatFile(ws.Path, reply, 30000), "reply saved in the background");
+
+                        gui.OpenHistory("long one");
+                        TestAssert.True(gui.WaitForHistory("New chat|long one*", 10000), "long one current: " + gui.ReadHistory());
+                        TestAssert.True(gui.WaitForChatText(reply, 10000), "its whole reply shown");
+                        TestAssert.Equal("", gui.ReadInput(), "its own input");
+
+                        gui.OpenHistory("New chat");
+                        TestAssert.True(gui.WaitForHistory("New chat*|long one", 10000), "new chat current: " + gui.ReadHistory());
+                        TestAssert.Equal("draft in new chat", gui.ReadInput(), "draft kept");
+                    }
+                }
+            });
+
+            // With history off nothing is saved, but running chats are listed under the
+            // titles their CLIs report: the model's, else the first message.
+            TestRunner.Run("gui.history_off_titles", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = PackageGuiWorkspace())
+                {
+                    server.StreamDelayMs = 0;
+                    server.EnqueueContent("one-reply");
+                    server.EnqueueContent("two-reply");
+                    server.TitleReply = "Model Title";
+                    WriteGuiIni(ws.Path, server.BaseUrl + "/v1", new Dictionary<string, string> { { "chathistorylimit", "0" } });
+
+                    using (GuiDriver gui = new GuiDriver(ws.Path))
+                    {
+                        gui.WaitUntilReady(30000);
+                        gui.ToggleHistory();
+                        TestAssert.True(gui.WaitForHistory("New chat*", 10000), "a new chat: " + gui.ReadHistory());
+
+                        gui.SendTurn("first question", 60000);
+                        TestAssert.True(gui.WaitForHistory("Model Title*", 10000), "the model's title: " + gui.ReadHistory());
+
+                        gui.NewChat();
+                        TestAssert.True(gui.WaitForHistory("New chat*|Model Title", 10000), "new chat on top: " + gui.ReadHistory());
+                        gui.WaitUntilReady(30000);
+                        server.TitleReply = null;   // An empty answer: the first message stays the title.
+                        gui.SendTurn("second question", 60000);
+                        TestAssert.True(gui.WaitForHistory("second question*|Model Title", 10000),
+                            "the first-message title: " + gui.ReadHistory());
+                        TestAssert.True(!Directory.Exists(Path.Combine(ws.Path, "chats")), "nothing saved");
                     }
                 }
             });
@@ -409,7 +512,7 @@ namespace SimpleLLMChatGUI.Tests
 
                         // Another chat, in Default.
                         gui.NewChat();
-                        TestAssert.True(gui.WaitForHistory("research chat", 10000), "new chat started: " + gui.ReadHistory());
+                        TestAssert.True(gui.WaitForHistory("New chat*|research chat", 10000), "new chat started: " + gui.ReadHistory());
                         gui.WaitUntilReady(30000);
                         gui.SelectMode("Default");
                         TestAssert.True(WaitForFileContains(Path.Combine(ws.Path, "layout.ini"), "mode=Default", 10000), "in Default");
@@ -696,10 +799,15 @@ namespace SimpleLLMChatGUI.Tests
                 "\r\ntools=run_shell_command\r\ntoolsrequiringapproval=run_shell_command\r\n");
         }
 
-        static void WriteGuiIni(string dir, string llmServer)
+        static void WriteGuiIni(string dir, string llmServer, Dictionary<string, string> moreGlobal = null)
         {
-            SettingsIniWriter.Write(Path.Combine(dir, "globalsettings.ini"), SettingScope.Global,
-                new Dictionary<string, string> { { "apikey", "test-key" }, { "llmserver", llmServer } });
+            Dictionary<string, string> global = new Dictionary<string, string> { { "apikey", "test-key" }, { "llmserver", llmServer } };
+            if (moreGlobal != null)
+            {
+                foreach (KeyValuePair<string, string> setting in moreGlobal)
+                    global[setting.Key] = setting.Value;
+            }
+            SettingsIniWriter.Write(Path.Combine(dir, "globalsettings.ini"), SettingScope.Global, global);
             Directory.CreateDirectory(Path.GetDirectoryName(DefaultModeIni(dir)));
             SettingsIniWriter.Write(DefaultModeIni(dir), SettingScope.Mode, new Dictionary<string, string>
             {
@@ -741,6 +849,30 @@ namespace SimpleLLMChatGUI.Tests
             return (string)JObject.Parse(bodies[index])["model"];
         }
 
+        /// <summary>Waits for a saved chat in the workspace's history that contains <paramref name="needle"/>.</summary>
+        static bool WaitForChatFile(string workDir, string needle, int timeoutMs)
+        {
+            string chats = Path.Combine(workDir, "chats");
+            Stopwatch sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                try
+                {
+                    if (Directory.Exists(chats))
+                    {
+                        foreach (string file in Directory.GetFiles(chats, "*.json", SearchOption.AllDirectories))
+                        {
+                            if (ReadShared(file).Contains(needle))
+                                return true;
+                        }
+                    }
+                }
+                catch (IOException) { }
+                System.Threading.Thread.Sleep(100);
+            }
+            return false;
+        }
+
         static bool WaitForFileContains(string path, string needle, int timeoutMs)
         {
             Stopwatch sw = Stopwatch.StartNew();
@@ -748,13 +880,25 @@ namespace SimpleLLMChatGUI.Tests
             {
                 try
                 {
-                    if (File.Exists(path) && File.ReadAllText(path).Contains(needle))
+                    if (File.Exists(path) && ReadShared(path).Contains(needle))
                         return true;
                 }
                 catch (IOException) { }
                 System.Threading.Thread.Sleep(100);
             }
             return false;
+        }
+
+        /// <summary>
+        /// Reads a file the app may be writing at the same time, without blocking its write:
+        /// a plain read makes the GUI's save of layout.ini, or the CLI's swap of a chat
+        /// file, fail while it is open.
+        /// </summary>
+        static string ReadShared(string path)
+        {
+            using (FileStream file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            using (StreamReader reader = new StreamReader(file))
+                return reader.ReadToEnd();
         }
 
         static string DefaultModeIni(string dir)

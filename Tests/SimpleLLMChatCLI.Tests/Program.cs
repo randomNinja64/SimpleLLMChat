@@ -1234,11 +1234,13 @@ namespace SimpleLLMChatCLI.Tests
                         TestAssert.True(probe.WaitForReady(15000), "ready");
                         cli.WriteLine("do not save");
                         TestAssert.True(WaitStdoutContains(cli, "off-reply-ok", 20000), "reply");
+                        // Not saved, but still titled: the GUI lists the running chat under it.
+                        TestAssert.True(probe.WaitForTitle("do not save", 10000), "first-message title reported");
                         cli.WriteLine("/exit");
                         TestAssert.True(cli.WaitForExit(10000), "exit");
                         TestAssert.Equal(0, probe.Sessions().Count, "no session line");
                         TestAssert.True(!Directory.Exists(Path.Combine(ws.Path, "chats")), "no chats folder");
-                        TestAssert.Equal(0, server.TitleBodies.Count, "no title request");
+                        TestAssert.Equal(1, server.TitleBodies.Count, "model asked for a title with history off too");
                     }
                 }
             });

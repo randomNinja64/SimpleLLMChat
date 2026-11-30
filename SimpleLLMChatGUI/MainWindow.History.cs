@@ -12,16 +12,20 @@ using System.Windows.Threading;
 namespace SimpleLLMChatGUI
 {
     /// <summary>
-    /// The history sidebar: lists the current workspace's saved sessions and opens one on click.
+    /// The history sidebar: lists the window's running chats and its workspace's saved ones,
+    /// and shows (or opens) one on click.
     /// </summary>
     public partial class MainWindow
     {
-        private readonly ObservableCollection<ChatHistoryEntry> _historyEntries =
-            new ObservableCollection<ChatHistoryEntry>();
+        private readonly ObservableCollection<SidebarChat> _historyEntries =
+            new ObservableCollection<SidebarChat>();
 
         // The folder the CLI's tools run in, from its ready line; the sidebar lists
         // this workspace's chats only. Null until the CLI first reports it.
         private string _currentWorkspace;
+
+        // A running chat's row until its CLI reports a title (see ChatSession.Title).
+        private const string NewChatTitle = "New chat";
 
         // At most 250 the sidebar, handle (5) and chat (150 minimum) fit the smallest
         // window (MinWidth 415, less margins), so window resizes never need to re-fit it.
@@ -147,16 +151,16 @@ namespace SimpleLLMChatGUI
                 Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() => scroll.ScrollToEnd()));
         }
 
-        // The CLI saved the session after a turn: a new chat now has its file,
+        // A CLI saved its session after a turn: a new chat now has its file,
         // and its title and position in the list may have changed.
         private void OnSessionSaved(ChatSession session, string path)
         {
-            if (session == _session && historyPanel.Visibility == Visibility.Visible)
+            if (historyPanel.Visibility == Visibility.Visible)
                 RefreshHistory();
         }
 
-        // Sent with every ready line. It changes when a loaded chat switches to the
-        // workspace it was made in, and back on New Chat.
+        // Sent with every ready line. Every chat's CLI runs in the window's workspace, so
+        // the chat shown reports the same one as the rest.
         private void OnWorkspaceReceived(ChatSession session, string workspace)
         {
             if (session != _session || ChatWorkspace.SamePath(workspace, _currentWorkspace))
@@ -166,6 +170,17 @@ namespace SimpleLLMChatGUI
                 RefreshHistory();
         }
 
+        // A chat not saved yet (or never, with history off) is listed under its title.
+        private void OnSessionTitleChanged(ChatSession session)
+        {
+            if (historyPanel.Visibility == Visibility.Visible)
+                RefreshHistory();
+        }
+
+        /// <summary>
+        /// Lists the saved chats, newest first, under the running chats that have no saved file
+        /// (new chats, or every chat with history off), newest first too.
+        /// </summary>
         private void RefreshHistory()
         {
             if (historyList.ItemsSource == null)
@@ -173,11 +188,26 @@ namespace SimpleLLMChatGUI
 
             _historyEntries.Clear();
             bool enabled = IsHistoryEnabled();
-            if (enabled && _currentWorkspace != null)
+            List<ChatHistoryEntry> saved = enabled && _currentWorkspace != null
+                ? ChatHistoryStore.Read(ChatWorkspace.DirectoryFor(_currentWorkspace))
+                : new List<ChatHistoryEntry>();
+
+            HashSet<ChatSession> listed = new HashSet<ChatSession>();
+            foreach (ChatHistoryEntry entry in saved)
             {
-                foreach (ChatHistoryEntry entry in ChatHistoryStore.Read(ChatWorkspace.DirectoryFor(_currentWorkspace)))
-                    _historyEntries.Add(entry);
+                ChatSession session = _sessions.FindByPath(entry.Path);
+                if (session != null)
+                    listed.Add(session);
             }
+
+            for (int i = _sessions.All.Count - 1; i >= 0; i--)
+            {
+                ChatSession session = _sessions.All[i];
+                if (!listed.Contains(session))
+                    _historyEntries.Add(new SidebarChat(session.Title ?? NewChatTitle, session.ChatPath, session));
+            }
+            foreach (ChatHistoryEntry entry in saved)
+                _historyEntries.Add(new SidebarChat(entry.Title, entry.Path, _sessions.FindByPath(entry.Path)));
 
             historyEmptyText.Text = enabled ? "(empty)" : "Chat history disabled.";
             // Not "(empty)" before the CLI has said which workspace it is in (the
@@ -192,9 +222,9 @@ namespace SimpleLLMChatGUI
         private void SelectCurrentChat()
         {
             historyList.SelectedItem = null;
-            foreach (ChatHistoryEntry entry in _historyEntries)
+            foreach (SidebarChat entry in _historyEntries)
             {
-                entry.IsCurrent = string.Equals(entry.Path, _session.ChatPath, StringComparison.OrdinalIgnoreCase);
+                entry.IsCurrent = entry.Session != null && entry.Session == _session;
                 if (entry.IsCurrent)
                 {
                     historyList.SelectedItem = entry;
@@ -207,15 +237,15 @@ namespace SimpleLLMChatGUI
         {
             ListBoxItem item = sender as ListBoxItem;
             if (item != null)
-                OpenHistoryEntry(item.DataContext as ChatHistoryEntry);
+                OpenHistoryEntry(item.DataContext as SidebarChat);
         }
 
         // Opening is on click or Enter, not selection change, so arrowing through
-        // the list doesn't restart the CLI for every row passed. Delete acts on the
+        // the list doesn't start a CLI for every saved chat passed. Delete acts on the
         // selected row, as in Explorer.
         private void historyList_KeyDown(object sender, KeyEventArgs e)
         {
-            ChatHistoryEntry entry = historyList.SelectedItem as ChatHistoryEntry;
+            SidebarChat entry = historyList.SelectedItem as SidebarChat;
             if (e.Key == Key.Enter)
                 OpenHistoryEntry(entry);
             else if (e.Key == Key.Delete && entry != null)
@@ -237,13 +267,14 @@ namespace SimpleLLMChatGUI
             DependencyObject node = e.OriginalSource as DependencyObject;
             while (node != null && !(node is ListBoxItem))
                 node = node is Visual ? VisualTreeHelper.GetParent(node) : LogicalTreeHelper.GetParent(node);
-            ChatHistoryEntry entry = node != null ? ((ListBoxItem)node).DataContext as ChatHistoryEntry : null;
+            SidebarChat entry = node != null ? ((ListBoxItem)node).DataContext as SidebarChat : null;
 
             ContextMenu menu = historyList.ContextMenu;
             menu.Items.Clear();
             if (entry != null)
             {
-                menu.Items.Add(MenuItemFor("Export...", () => ExportChat(entry)));
+                if (entry.Path != null)   // Not saved yet: nothing to export.
+                    menu.Items.Add(MenuItemFor("Export...", () => ExportChat(entry)));
                 menu.Items.Add(MenuItemFor("Delete", () => DeleteChat(entry)));
                 menu.Items.Add(new Separator());
             }
@@ -260,7 +291,7 @@ namespace SimpleLLMChatGUI
         }
 
         // A copy of the saved file: auto-save keeps it current after every turn.
-        private void ExportChat(ChatHistoryEntry entry)
+        private void ExportChat(SidebarChat entry)
         {
             Microsoft.Win32.SaveFileDialog dialog = new Microsoft.Win32.SaveFileDialog();
             dialog.Filter = "Chat (*.json)|*.json";
@@ -287,29 +318,35 @@ namespace SimpleLLMChatGUI
             if (dialog.ShowDialog(this) != true)
                 return;
 
-            // The copy's path arrives with the CLI's first session message.
-            RestartChat("/import \"" + dialog.FileName + "\"", null);
+            // Opened as a new chat; the copy's path arrives with the CLI's first session message.
+            OpenSession("/import \"" + dialog.FileName + "\"", null);
         }
 
-        private void DeleteChat(ChatHistoryEntry entry)
+        private void DeleteChat(SidebarChat entry)
         {
+            ChatSession running = entry.Session;
+            string question = running != null && running.Generating
+                ? "\"" + entry.Title + "\" is still replying. Delete it anyway? This can't be undone."
+                : "Delete \"" + entry.Title + "\"? This can't be undone.";
             MessageBoxResult answer = MessageBox.Show(
-                "Delete \"" + entry.Title + "\"? This can't be undone.",
-                "Delete Chat", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                question, "Delete Chat", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
             if (answer != MessageBoxResult.Yes)
                 return;
 
-            // Stop the CLI first, or its next auto-save would write the chat back.
-            if (entry.IsCurrent && !RestartChat(null, null))
-                return;
+            // Stop its CLI first, or its next auto-save would write the chat back.
+            if (running != null)
+                CloseSession(running);
 
-            try
+            if (entry.Path != null)
             {
-                File.Delete(entry.Path);
-            }
-            catch (Exception ex)
-            {
-                ShowError("Failed to delete chat: " + ex.Message);
+                try
+                {
+                    File.Delete(entry.Path);
+                }
+                catch (Exception ex)
+                {
+                    ShowError("Failed to delete chat: " + ex.Message);
+                }
             }
             RefreshHistory();
         }
@@ -327,11 +364,18 @@ namespace SimpleLLMChatGUI
             return name.Trim().Length == 0 ? "chat" : name.Trim();
         }
 
-        private void OpenHistoryEntry(ChatHistoryEntry entry)
+        /// <summary>Shows the chat if it is running; otherwise opens its saved file in a new CLI.</summary>
+        private void OpenHistoryEntry(SidebarChat entry)
         {
-            if (entry == null
-                || string.Equals(entry.Path, _session.ChatPath, StringComparison.OrdinalIgnoreCase))
+            if (entry == null)
                 return;
+
+            ChatSession running = entry.Session ?? _sessions.FindByPath(entry.Path);
+            if (running != null)
+            {
+                SwitchTo(running);
+                return;
+            }
 
             if (!File.Exists(entry.Path))
             {
@@ -340,7 +384,7 @@ namespace SimpleLLMChatGUI
                 return;
             }
 
-            LoadChat(entry.Path);
+            OpenSession(LoadCommand(entry.Path), entry.Path);
         }
     }
 }

@@ -133,7 +133,7 @@ namespace SimpleLLMChatCLI
 
             // Image-only messages have no text, so the next one with text names the chat.
             if (_title == null)
-                _title = ChatTranscript.MakeTitle(textPrompt);
+                SetTitle(ChatTranscript.MakeTitle(textPrompt));
 
             int historyLimit = Program.Config.Get(AppSettings.ChatHistoryLimit);
             if (_sessionPath == null && historyLimit > 0)
@@ -147,15 +147,15 @@ namespace SimpleLLMChatCLI
 
             Cancel.Begin();
             _client.ProcessConversation(_conversation, textPrompt, imageBase64, imageMime, _settings);
-            // Titles name saved chats, so only with history on; and not if stopped.
-            if (newChat && historyLimit > 0 && !Cancel.Requested
+            // Not if stopped. With history off the title still names the chat while it runs.
+            if (newChat && !Cancel.Requested
                 && Program.Config.Get(AppSettings.ChatTitlesByModel))
                 TitleFromFirstReply(textPrompt);
             Cancel.End();
 
             // A first prompt stopped before any reply is dropped; the next one names the chat.
             if (_conversation.Count == 0)
-                _title = null;
+                SetTitle(null);
 
             // After every turn, finished or stopped.
             AutoSave(historyLimit);
@@ -178,7 +178,19 @@ namespace SimpleLLMChatCLI
 
             string title = ChatTranscript.CleanModelTitle(_client.GenerateTitle(prompt, reply));
             if (title != null)
-                _title = title;
+                SetTitle(title);
+        }
+
+        /// <summary>
+        /// Sets the title saved with the chat, and tells the front end: it lists a chat not
+        /// saved yet (or never, with history off) under it.
+        /// </summary>
+        private void SetTitle(string title)
+        {
+            if (title == _title)
+                return;
+            _title = title;
+            Program.Pipe.PublishDiscrete(ChatPipe.FormatTitle(title));
         }
 
         private void AutoSave(int historyLimit)
@@ -204,7 +216,7 @@ namespace SimpleLLMChatCLI
             _conversation.Clear();
             _client.ResetContextInjections();
             _client.ReasoningEffort = ReasoningEfforts.FromConfig(Program.Config);
-            _title = null;
+            SetTitle(null);
             _sessionPath = null;
             _registry.WorkingDirectoryOverride = null;
             _client.PublishStatusTokens(_client.GetBaseCharacterOverhead());
@@ -413,7 +425,7 @@ namespace SimpleLLMChatCLI
             _conversation.Clear();
             _conversation.AddRange(loaded);
             _client.ResetContextInjections();
-            _title = title;
+            SetTitle(title);
             _sessionPath = sessionPath;
             _client.PublishStatusTokens(
                 LLMClient.GetConversationCharacterCount(_conversation) + _client.GetBaseCharacterOverhead());

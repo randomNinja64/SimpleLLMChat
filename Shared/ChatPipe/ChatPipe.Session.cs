@@ -18,4 +18,27 @@ public static partial class ChatPipe
         path = DecodePipeArg(rest);
         return true;
     }
+
+    public const string TitlePrefix = "STATUS title=";
+
+    /// <summary>
+    /// Sent when the session's title changes: from its first message, the model's title, a
+    /// loaded chat's. Empty when it has none (a new or cleared chat, or a first prompt stopped).
+    /// </summary>
+    public static string FormatTitle(string title)
+    {
+        return TitlePrefix + EncodePipeArg(title);
+    }
+
+    public static bool TryParseTitleLine(string line, out string title)
+    {
+        title = null;
+        string rest;
+        if (!TryStripPrefix(line, TitlePrefix, out rest))
+            return false;
+
+        if (rest.Length > 0)
+            title = DecodePipeArg(rest);
+        return true;
+    }
 }

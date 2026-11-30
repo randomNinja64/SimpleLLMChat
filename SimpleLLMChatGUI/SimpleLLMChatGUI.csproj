@@ -155,6 +155,8 @@
     </Compile>
     <Compile Include="ChatPipeClient.cs" />
     <Compile Include="ChatSession.cs" />
+    <Compile Include="SessionManager.cs" />
+    <Compile Include="SidebarChat.cs" />
     <Compile Include="IndexingStatusHub.cs" />
     <Compile Include="ToolOptionsRegistry.cs" />
     <Compile Include="ModeEditor.cs" />
@@ -179,6 +181,9 @@
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
     <Compile Include="MainWindow.Modes.cs">
+      <DependentUpon>MainWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="MainWindow.Sessions.cs">
       <DependentUpon>MainWindow.xaml</DependentUpon>
     </Compile>
     <Page Include="Options.xaml">

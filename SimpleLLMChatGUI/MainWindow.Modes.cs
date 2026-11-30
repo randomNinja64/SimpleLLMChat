@@ -5,9 +5,9 @@ using System.Windows.Controls;
 namespace SimpleLLMChatGUI
 {
     /// <summary>
-    /// The mode dropdown: which mode (agent) the CLI runs in. A pick made while a reply is
-    /// generating is held and sent when the turn ends. The CLI reports every change
-    /// (STATUS mode=), and the dropdown, App.Config and layout.ini follow what it reports.
+    /// The mode dropdown: which mode (agent) the shown chat's CLI runs in. A pick made while a
+    /// reply is generating is held and sent when the turn ends. Each CLI reports every change
+    /// (STATUS mode=); for the chat shown, the dropdown, App.Config and layout.ini follow it.
     /// </summary>
     public partial class MainWindow
     {
@@ -61,19 +61,28 @@ namespace SimpleLLMChatGUI
             if (_session.IsProcessRunning)
                 _session.Process.SendMode(picked);   // The CLI reports it back: OnModeReceived.
             else
-                SetMode(picked);   // Started in it next time.
+                SetMode(_session, picked);   // Started in it next time.
         }
 
         private void OnModeReceived(ChatSession session, string mode)
         {
-            if (session == _session)
-                SetMode(mode);
+            SetMode(session, mode);
         }
 
-        /// <summary>The CLI is (or will start) in <paramref name="mode"/>: settings, dropdown and layout.ini follow.</summary>
-        private void SetMode(string mode)
+        /// <summary>
+        /// <paramref name="session"/>'s CLI is (or will start) in <paramref name="mode"/>, with the
+        /// mode's effort. For the chat shown, settings, dropdown and layout.ini follow.
+        /// </summary>
+        private void SetMode(ChatSession session, string mode)
         {
-            _session.Mode = mode;
+            session.Mode = mode;
+            if (session != _session)
+            {
+                session.ReasoningEffort = ReasoningEfforts.FromConfig(
+                    new ConfigHandler(App.ConfigFilePath, ModeRegistry.IniPathFor(mode)));
+                return;
+            }
+
             App.UseMode(mode);
             if (tokenTracker != null)
                 tokenTracker.Refresh();   // The context window size is per mode.
@@ -86,47 +95,54 @@ namespace SimpleLLMChatGUI
         }
 
         /// <summary>
-        /// When a turn ends: sends the mode picked while it ran. Otherwise shows the mode
-        /// the CLI is in, which undoes a pick the CLI refused (a mode deleted meanwhile).
+        /// When <paramref name="session"/>'s turn ends: sends the mode picked while it ran. Otherwise
+        /// shows the mode the CLI is in, which undoes a pick the CLI refused (a mode deleted meanwhile).
         /// </summary>
-        private void ApplyPendingMode()
+        private void ApplyPendingMode(ChatSession session)
         {
-            string pending = _session.PendingMode;
-            _session.PendingMode = null;
-            if (pending != null && _session.Process != null && _session.Process.SendMode(pending))
+            string pending = session.PendingMode;
+            session.PendingMode = null;
+            if (pending != null && session.Process != null && session.Process.SendMode(pending))
                 return;
-            ShowMode(_session.Mode);
+            if (session == _session)
+                ShowMode(session.Mode);
         }
 
         /// <summary>
-        /// Options renamed a mode (its folder has moved). The mode in use follows it at once,
-        /// so settings read from the new folder; the CLI is told (it is idle: Options doesn't
-        /// rename the mode in use during a reply).
+        /// Options renamed a mode (its folder has moved). Chats in it follow at once, so settings
+        /// read from the new folder; their CLIs are told (they are idle: Options doesn't rename
+        /// a mode while a chat in it replies).
         /// </summary>
         private void OnModeRenamed(string oldName, string newName)
         {
-            if (SameMode(_session.PendingMode, oldName))
-                _session.PendingMode = newName;
-            if (SameMode(_session.Mode, oldName))
-                SwitchNow(newName);
+            foreach (ChatSession session in _sessions.All)
+            {
+                if (SameMode(session.PendingMode, oldName))
+                    session.PendingMode = newName;
+                if (SameMode(session.Mode, oldName))
+                    SwitchNow(session, newName);
+            }
             RefreshModeSelector();
         }
 
-        /// <summary>Options deleted a mode. If it was in use, the chat goes on in Default.</summary>
+        /// <summary>Options deleted a mode. Chats that were in it go on in Default.</summary>
         private void OnModeDeleted(string name)
         {
-            if (SameMode(_session.PendingMode, name))
-                _session.PendingMode = null;
-            if (SameMode(_session.Mode, name))
-                SwitchNow(ModeRegistry.DefaultName);
+            foreach (ChatSession session in _sessions.All)
+            {
+                if (SameMode(session.PendingMode, name))
+                    session.PendingMode = null;
+                if (SameMode(session.Mode, name))
+                    SwitchNow(session, ModeRegistry.DefaultName);
+            }
             RefreshModeSelector();
         }
 
-        private void SwitchNow(string mode)
+        private void SwitchNow(ChatSession session, string mode)
         {
-            SetMode(mode);
-            if (_session.IsProcessRunning)
-                _session.Process.SendMode(mode);
+            SetMode(session, mode);
+            if (session.IsProcessRunning)
+                session.Process.SendMode(mode);
         }
 
         private static bool SameMode(string a, string b)
@@ -135,8 +151,8 @@ namespace SimpleLLMChatGUI
         }
 
         /// <summary>
-        /// Settles the mode to start <paramref name="session"/>'s CLI in (the chat shown): a held
-        /// pick, else the mode in use; Default if it is gone.
+        /// Settles the mode to start <paramref name="session"/>'s CLI in: a held pick, else the
+        /// mode in use; Default if it is gone.
         /// </summary>
         private void TakeStartMode(ChatSession session)
         {
@@ -146,7 +162,7 @@ namespace SimpleLLMChatGUI
             string resolved;
             try { resolved = ModeRegistry.Resolve(mode); }
             catch (Exception) { resolved = null; }
-            SetMode(resolved ?? ModeRegistry.DefaultName);
+            SetMode(session, resolved ?? ModeRegistry.DefaultName);
         }
     }
 }

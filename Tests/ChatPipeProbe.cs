@@ -225,6 +225,33 @@ public sealed class ChatPipeProbe : IDisposable
         return false;
     }
 
+    /// <summary>Waits until the latest title line names <paramref name="title"/> (null: none).</summary>
+    public bool WaitForTitle(string title, int timeoutMs)
+    {
+        DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (DateTime.UtcNow < deadline)
+        {
+            bool seen = false;
+            string last = null;
+            lock (_gate)
+            {
+                foreach (string line in _lines)
+                {
+                    string named;
+                    if (ChatPipe.TryParseTitleLine(line, out named))
+                    {
+                        seen = true;
+                        last = named;
+                    }
+                }
+            }
+            if (seen && string.Equals(last, title, StringComparison.Ordinal))
+                return true;
+            Thread.Sleep(25);
+        }
+        return false;
+    }
+
     public bool WaitForReady(int timeoutMs)
     {
         return WaitFor(line => ChatPipe.TryParseReadyLine(line), timeoutMs);

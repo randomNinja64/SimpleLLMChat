@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -15,6 +16,7 @@ namespace SimpleLLMChatGUI.Tests
         private Process _gui;
         private AutomationElement _window;
         private readonly string _workDir;
+        private readonly Dictionary<string, AutomationElement> _controls = new Dictionary<string, AutomationElement>();
 
         public Process GuiProcess { get { return _gui; } }
         public string WorkDir { get { return _workDir; } }
@@ -66,24 +68,41 @@ namespace SimpleLLMChatGUI.Tests
         public void Submit(string text)
         {
             AutomationElement input = FindById("chatInput");
-            AutomationElement send = FindById("sendButton");
-            if (input == null || send == null)
-                throw new TestFailureException("chatInput/sendButton not found");
-
+            if (input == null)
+                throw new TestFailureException("chatInput not found");
             input.SetFocus();
-            ValuePattern value = input.GetCurrentPattern(ValuePattern.Pattern) as ValuePattern;
-            if (value != null)
-                value.SetValue(text ?? "");
-            else
-            {
-                // Fallback: select-all then type via SendKeys-like Insert
-                throw new TestFailureException("chatInput does not support ValuePattern");
-            }
+            TypeInput(text);
+            AutomationElement send = FindById("sendButton");
+            if (send == null)
+                throw new TestFailureException("sendButton not found");
 
             InvokePattern invoke = send.GetCurrentPattern(InvokePattern.Pattern) as InvokePattern;
             if (invoke == null)
                 throw new TestFailureException("sendButton does not support InvokePattern");
             invoke.Invoke();
+        }
+
+        /// <summary>Puts <paramref name="text"/> in the chat input without sending it.</summary>
+        public void TypeInput(string text)
+        {
+            InputValue().SetValue(text ?? "");
+        }
+
+        /// <summary>The text in the chat input.</summary>
+        public string ReadInput()
+        {
+            return InputValue().Current.Value;
+        }
+
+        private ValuePattern InputValue()
+        {
+            AutomationElement input = FindById("chatInput");
+            if (input == null)
+                throw new TestFailureException("chatInput not found");
+            ValuePattern value = input.GetCurrentPattern(ValuePattern.Pattern) as ValuePattern;
+            if (value == null)
+                throw new TestFailureException("chatInput does not support ValuePattern");
+            return value;
         }
 
         public void WaitForTurnComplete(int timeoutMs)
@@ -253,21 +272,35 @@ namespace SimpleLLMChatGUI.Tests
 
         public Process FindCliProcess()
         {
+            List<Process> processes = CliProcesses();
+            return processes.Count > 0 ? processes[0] : null;
+        }
+
+        /// <summary>How many CLIs this GUI is running: one per running chat.</summary>
+        public int CountCliProcesses()
+        {
+            return CliProcesses().Count;
+        }
+
+        private List<Process> CliProcesses()
+        {
+            List<Process> found = new List<Process>();
             foreach (Process p in Process.GetProcessesByName("SimpleLLMChatCLI"))
             {
                 try
                 {
                     string path = p.MainModule.FileName;
                     if (path != null &&
-                        path.StartsWith(_workDir, StringComparison.OrdinalIgnoreCase))
-                        return p;
+                        path.StartsWith(_workDir, StringComparison.OrdinalIgnoreCase)
+                        && !p.HasExited)
+                        found.Add(p);
                 }
                 catch
                 {
                     // access denied / exited
                 }
             }
-            return null;
+            return found;
         }
 
         /// <summary>The mode dropdown's entries, top to bottom, joined by '|'.</summary>
@@ -527,11 +560,34 @@ namespace SimpleLLMChatGUI.Tests
             return false;
         }
 
+        /// <summary>
+        /// A control of the main window, by automation id. Found once, then kept: the window's
+        /// controls live as long as it does, and a search walks the chat list, which can miss
+        /// while switching chats swaps every turn in it.
+        /// </summary>
         private AutomationElement FindById(string automationId)
         {
             if (_window == null) return null;
+
+            AutomationElement element;
+            if (_controls.TryGetValue(automationId, out element))
+            {
+                try
+                {
+                    string unused = element.Current.AutomationId;   // Throws once the control is gone.
+                    return element;
+                }
+                catch (ElementNotAvailableException)
+                {
+                    _controls.Remove(automationId);
+                }
+            }
+
             Condition cond = new PropertyCondition(AutomationElement.AutomationIdProperty, automationId);
-            return _window.FindFirst(TreeScope.Descendants, cond);
+            element = _window.FindFirst(TreeScope.Descendants, cond);
+            if (element != null)
+                _controls[automationId] = element;
+            return element;
         }
 
         private static AutomationElement WaitForWindow(Process process, int timeoutMs)

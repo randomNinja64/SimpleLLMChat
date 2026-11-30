@@ -13,6 +13,7 @@ using System.Globalization;
 ///   STATUS indexing=cleared
 ///   STATUS indexing=error message=...
 ///   STATUS session=C:\path\to\chats\20261123-221530.json   (after each auto-save)
+///   STATUS title=Fix the login bug   (when the title changes; empty for none)
 /// Chat output, in order (what the terminal shows, minus input prompts and block tags):
 ///   TEXT escaped-chunk                 (\n, \r and \\ escaped)
 ///   STARTBLOCK Thinking|ToolCall|ToolOutput [name]

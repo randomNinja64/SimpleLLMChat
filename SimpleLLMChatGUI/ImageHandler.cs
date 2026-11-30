@@ -19,13 +19,19 @@ namespace SimpleLLMChatGUI
 
             if (openFileDialog.ShowDialog() == true)
             {
-                AttachedImagePath = openFileDialog.FileName;
-                IsImageAttached = true;
-                ImageSelected?.Invoke();
+                AttachImage(openFileDialog.FileName);
                 return true;
             }
 
             return false;
+        }
+
+        /// <summary>Attaches <paramref name="path"/> without asking (a chat's draft coming back into view).</summary>
+        public void AttachImage(string path)
+        {
+            AttachedImagePath = path;
+            IsImageAttached = true;
+            ImageSelected?.Invoke();
         }
 
         public void DetachImage()

@@ -218,7 +218,7 @@
                     </Style>
                 </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
-                    <DataTemplate DataType="{x:Type local:ChatHistoryEntry}">
+                    <DataTemplate DataType="{x:Type local:SidebarChat}">
                         <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
                     </DataTemplate>
                 </ListBox.ItemTemplate>

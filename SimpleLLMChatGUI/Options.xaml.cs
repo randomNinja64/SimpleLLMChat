@@ -37,8 +37,8 @@ namespace SimpleLLMChatGUI
         /// <summary>A mode was deleted.</summary>
         public event Action<string> ModeDeleted;
 
-        /// <summary>Whether a reply is generating: the mode in use can't be renamed or deleted until it ends.</summary>
-        public Func<bool> IsGenerating { get; set; }
+        /// <summary>Whether a chat in the named mode is replying: the mode can't be renamed or deleted until it ends.</summary>
+        public Func<string, bool> IsReplyingIn { get; set; }
 
         public Options()
             : this((Func<ProcessHandler>)null)
@@ -425,13 +425,12 @@ namespace SimpleLLMChatGUI
         }
 
         /// <summary>
-        /// The mode the CLI is in can't be renamed or deleted while it is replying: that would
+        /// A mode can't be renamed or deleted while a chat in it is replying: that would
         /// move or remove its folder under it.
         /// </summary>
         private bool BlockedWhileGenerating(ModeEditor mode, string action)
         {
-            bool inUse = string.Equals(mode.Name, App.Mode, StringComparison.OrdinalIgnoreCase);
-            if (!inUse || IsGenerating == null || !IsGenerating())
+            if (IsReplyingIn == null || !IsReplyingIn(mode.Name))
                 return false;
 
             ShowError("\"" + mode.Name + "\" is in use. Please wait for generation using this mode to complete before "

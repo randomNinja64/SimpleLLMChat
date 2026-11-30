@@ -24,6 +24,7 @@ public sealed class ChatPipeClient : IDisposable
     public event Action<string> SessionReceived;
     public event Action<string> WorkspaceReceived;
     public event Action<string> ModeReceived;
+    public event Action<string> TitleReceived;
 
     public ChatPipeClient(int processId)
     {
@@ -96,6 +97,15 @@ public sealed class ChatPipeClient : IDisposable
                             Action<string> handler = SessionReceived;
                             if (handler != null)
                                 handler(sessionPath);
+                            continue;
+                        }
+
+                        string title;
+                        if (ChatPipe.TryParseTitleLine(line, out title))
+                        {
+                            Action<string> handler = TitleReceived;
+                            if (handler != null)
+                                handler(title);
                             continue;
                         }
 
@@ -182,6 +192,7 @@ public sealed class ChatPipeClient : IDisposable
         SessionReceived = null;
         WorkspaceReceived = null;
         ModeReceived = null;
+        TitleReceived = null;
 
         NamedPipeClientStream pipe = _pipe;
         _pipe = null;
