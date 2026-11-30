@@ -26,6 +26,7 @@ SimpleLLMChat is a lightweight C# CLI and GUI application that makes LLMs access
 - **Multiple Agents/Profiles** - Multiple agents/profiles can be created, each with their own system prompt, tool settings, and data folders. For more information, see [Modes](#modes).
 - **OpenAI-Compatible Endpoint Support** - In addition to OpenAI, any service/server offering the OpenAI v1 chat endpoint can be used, including [llama.cpp](https://github.com/ggerganov/llama.cpp) and [LM Studio](https://lmstudio.ai/).
 - **Retrieval Augmented Generation (RAG)** - Retrieve information from documents via a local knowledge folder (see [Configuration](#configuration)).
+- **Scheduled Tasks** - The application can work with the Windows Task Scheduler to run prompts at a scheduled time or at a specified interval. For more information, see [Scheduled Tasks](#scheduled-tasks).
 - **Script-Friendly** - Output without tool calls, tool outputs, and reasoning can be piped out of the CLI using the `-o` or `--output-only` flag. **Note**: Tool calls requiring manual approval will automatically be denied.
 - **Tools** - A modular, extensible tool system is available. For information about the included tools, see [Tools](#tools).
 
@@ -130,6 +131,30 @@ The options available within the INI files are as follows:
 
 Tool-specific configuration options for the included tools are available in the [Tools](#tools) section.
 
+### Scheduled Tasks
+
+Scheduled tasks are stored, similarly to modes, in subfolders of `<user data folder>\tasks\`. Each task folder contains its `task.ini` (explained below), `lastrun.ini` (file containing the time and result of the last task run), and, by default, `responses.txt` (response log).
+
+Task information is defined in `task.ini`. The GUI uses this information to register a task with the Windows Task Scheduler.
+
+**Note**: Editing `task.ini` will change a task's prompt, mode, working directory, and logging settings on its next run but will not change its schedule or enabled/disabled state. Saving the task via the GUI will reregister the task with Task Scheduler and apply any changes.
+
+Tasks themselves run the same as if you ran the prompt via `SimpleLLMChatCLI.exe -o` using the mode and working folder set in `task.ini`.
+
+- `enabled`: Enables a task getting registered with the Windows Task Scheduler (`1` or `0`; `1` by default)
+- `interval`: Numeric value stored for how often a task runs (i.e. every `<interval>` `<unit>`)
+- `mode`: Agent profile/mode to run a task as (default: `Default`)
+- `monthday`: Day of the month to run a task
+- `monthweek`: Week of the month that a monthly task runs in (`first`, `second`, `third`, `fourth`, `last`)
+- `monthweekday`: Day of the week that a monthly task runs on
+- `outputfile`: File where response logs will be stored for the task
+- `overwriteoutput`: Overwrites the response log with a fresh file (`1` or `0`; `0` by default)
+- `prompt`: Prompt to send to the model for the task
+- `schedule`: How a task is triggered (`repeat` to run at an interval, `once` to run once at `start`, `atlogon` to run at every Windows logon)
+- `start`: Date and time the schedule begins, in the format `yyyy-MM-ddTHH:mm` (system time in 24-hour format; i.e `2026-12-01T20:00`)
+- `unit`: Time unit for `interval` (`minutes`, `hours`, `days`, `weeks`, or `months`)
+- `workingdirectory`: Folder that the task runs in (folder that the CLI is launched from); environment variables are expanded
+
 ## Usage
 
 **GUI**: To launch the GUI interface, open `SimpleLLMChatGUI.exe`.
@@ -141,6 +166,7 @@ Tool-specific configuration options for the included tools are available in the 
 - To start a new chat, press `New Chat`.
 - To open a previous chat, press the history button icon in the upper left and select a chat in the sidebar.
 - To manage history, open the sidebar with the history button. Chats can be exported or deleted via the context menu. In the same context menu, chats can be imported.
+- To manage scheduled prompts/tasks, press the clock button to the left of `Options`.
 - To set a working directory, create a shortcut to `SimpleLLMChatGUI.exe` and set its "Start in" directory to that folder.
 - To send a message, type it into the input box and press `Enter` or `Send`. To create multi-line messages, press `Shift+Enter`.
 - To cancel the currently generating response, press `Stop` (shown while generating).
@@ -170,8 +196,9 @@ To pass in an image alongside a prompt, use `SimpleLLMChatCLI.exe --image <path>
 
 CLI mode provides the following additional flags:
 - `--no-banners`: Suppresses instructional prompts
-- `-o`, `--output-only`: Outputs only the model's response text (no thinking, tool-call, or tool-output UI). Tools that do not require approval still run silently. If the model calls a tool that requires approval, the session ends with `Error: Model called <tool> which requires approval`.
+- `-o`, `--output-only`: Outputs only the model's response text (no thinking, tool-call, or tool-output UI). Tools that do not require approval still run silently. If the model calls a tool that requires approval, the call does not run and is recorded as a failed tool call.
 - `--mode <name>`: Sets the mode used to start the session (default `Default`)
+- `--run-task <name>`: Runs a scheduled task on demand
 - `--reasoning-effort`: Sets initial reasoning effort for supported models (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`)
 
 To manually set the user data folder for both GUI and CLI modes, run the appropriate executable with `--data-dir "<path>"`.
