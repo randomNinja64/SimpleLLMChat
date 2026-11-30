@@ -69,6 +69,7 @@ public sealed class FakeOpenAiServer : IDisposable
         public string ToolName;
         public string ToolId;
         public string ToolArguments;
+        public string RawSse;
     }
 
     private readonly HttpListener _listener;
@@ -117,6 +118,69 @@ public sealed class FakeOpenAiServer : IDisposable
         return count;
     }
 
+    private readonly List<string> _embeddingsInputs = new List<string>();
+
+    /// <summary>Every text sent for embedding, oldest first (chunks and queries alike).</summary>
+    public List<string> EmbeddingsInputs
+    {
+        get { lock (_scriptGate) return new List<string>(_embeddingsInputs); }
+    }
+
+    /// <summary>
+    /// When set, the vector for each embedded text (so tests can rank chunks); otherwise
+    /// every text gets [1, 0] and every chunk matches every query equally.
+    /// </summary>
+    public Func<string, float[]> EmbeddingFor { get; set; }
+
+    /// <summary>When set, embeddings requests wait (up to a minute) until it is open.</summary>
+    public ManualResetEventSlim EmbeddingsGate { get; set; }
+
+    /// <summary>The strings of the request's "input" array, unescaped.</summary>
+    private static List<string> InputStrings(string body)
+    {
+        List<string> result = new List<string>();
+        int i = body.IndexOf("\"input\":[", StringComparison.Ordinal);
+        if (i < 0)
+            return result;
+        StringBuilder current = null;
+        for (i += "\"input\":[".Length; i < body.Length; i++)
+        {
+            char c = body[i];
+            if (current != null)
+            {
+                if (c == '"')
+                {
+                    result.Add(current.ToString());
+                    current = null;
+                }
+                else if (c == '\\' && i + 1 < body.Length)
+                {
+                    char e = body[++i];
+                    switch (e)
+                    {
+                        case 'n': current.Append('\n'); break;
+                        case 'r': current.Append('\r'); break;
+                        case 't': current.Append('\t'); break;
+                        case 'b': current.Append('\b'); break;
+                        case 'f': current.Append('\f'); break;
+                        case 'u':
+                            current.Append((char)Convert.ToInt32(body.Substring(i + 1, 4), 16));
+                            i += 4;
+                            break;
+                        default: current.Append(e); break;
+                    }
+                }
+                else
+                    current.Append(c);
+            }
+            else if (c == '"')
+                current = new StringBuilder();
+            else if (c == ']')
+                break;
+        }
+        return result;
+    }
+
     /// <summary>Status for /v1/embeddings; anything but 200 fails the request.</summary>
     public int EmbeddingsStatusCode { get; set; }
 
@@ -154,6 +218,9 @@ public sealed class FakeOpenAiServer : IDisposable
     public string SystemOneChoice { get; set; }
     public double? SystemOneConfidence { get; set; }
     public int SystemOneStatusCode { get; set; }
+
+    /// <summary>When set, the decision endpoint answers 200 with this body as is.</summary>
+    public string SystemOneRawBody { get; set; }
 
     /// <summary>When true, chat replies include ~2KB markdown with a turn index.</summary>
     public bool LongMarkdownReplies { get; set; }
@@ -273,6 +340,18 @@ public sealed class FakeOpenAiServer : IDisposable
         }
     }
 
+    /// <summary>
+    /// Answers the next chat request with <paramref name="sse"/> exactly as given, as
+    /// one text/event-stream body: for tests of how the client parses odd streams.
+    /// </summary>
+    public void EnqueueRawSse(string sse)
+    {
+        lock (_scriptGate)
+        {
+            _script.Enqueue(new ScriptedReply { RawSse = sse ?? "" });
+        }
+    }
+
     public void EnqueueToolCall(string name, string id, string argumentsJson)
     {
         lock (_scriptGate)
@@ -356,6 +435,12 @@ public sealed class FakeOpenAiServer : IDisposable
                 return;
             }
 
+            if (SystemOneRawBody != null)
+            {
+                WriteJson(ctx, 200, SystemOneRawBody);
+                return;
+            }
+
             string choice = string.IsNullOrEmpty(SystemOneChoice) ? "confirm" : SystemOneChoice;
             string confidenceField = "";
             if (SystemOneConfidence.HasValue)
@@ -393,8 +478,15 @@ public sealed class FakeOpenAiServer : IDisposable
 
         if (path.IndexOf("/v1/embeddings", StringComparison.OrdinalIgnoreCase) >= 0)
         {
+            ManualResetEventSlim embeddingsGate = EmbeddingsGate;
+            if (embeddingsGate != null)
+                embeddingsGate.Wait(60000);
+
             EmbeddingsRequestCount++;
             EmbeddingsInputCount += CountInputStrings(body);
+            List<string> inputs = InputStrings(body);
+            lock (_scriptGate)
+                _embeddingsInputs.AddRange(inputs);
             if (EmbeddingsStatusCode != 200)
             {
                 WriteJson(ctx, EmbeddingsStatusCode, "{\"error\":{\"message\":\"forced\"}}");
@@ -402,12 +494,24 @@ public sealed class FakeOpenAiServer : IDisposable
             }
             // Every input gets the same vector, so every chunk matches every query.
             // A full batch (32) is returned by default; the client ignores the surplus.
+            // With EmbeddingFor set, each input gets its own vector instead.
+            Func<string, float[]> embeddingFor = EmbeddingFor;
+            int vectorCount = embeddingFor != null ? Math.Min(inputs.Count, EmbeddingsVectorCount) : EmbeddingsVectorCount;
             StringBuilder data = new StringBuilder();
-            for (int i = 0; i < EmbeddingsVectorCount; i++)
+            for (int i = 0; i < vectorCount; i++)
             {
                 if (i > 0)
                     data.Append(',');
-                data.Append("{\"object\":\"embedding\",\"index\":" + i + ",\"embedding\":[1.0,0.0]}");
+                string vector = "1.0,0.0";
+                if (embeddingFor != null)
+                {
+                    float[] v = embeddingFor(inputs[i]);
+                    string[] parts = new string[v.Length];
+                    for (int k = 0; k < v.Length; k++)
+                        parts[k] = v[k].ToString("R", CultureInfo.InvariantCulture);
+                    vector = string.Join(",", parts);
+                }
+                data.Append("{\"object\":\"embedding\",\"index\":" + i + ",\"embedding\":[" + vector + "]}");
             }
             WriteJson(ctx, 200, "{\"object\":\"list\",\"data\":[" + data + "]}");
             return;
@@ -451,7 +555,13 @@ public sealed class FakeOpenAiServer : IDisposable
 
         using (Stream output = ctx.Response.OutputStream)
         {
-            if (scripted != null && scripted.IsApiError)
+            if (scripted != null && scripted.RawSse != null)
+            {
+                byte[] raw = Encoding.UTF8.GetBytes(scripted.RawSse);
+                output.Write(raw, 0, raw.Length);
+                output.Flush();
+            }
+            else if (scripted != null && scripted.IsApiError)
                 WriteApiErrorSse(output, scripted.Content);
             else if (scripted != null && scripted.IsToolCall)
                 WriteToolCallSse(output, scripted);

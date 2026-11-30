@@ -1,50 +1,14 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System;
-using System.Collections.Generic;
 using System.IO;
 
 namespace SimpleLLMChatCLI.Tests
 {
-    /// <summary>Records what the parser tells a sink, in order.</summary>
-    internal sealed class RecordingSink : StreamSink
-    {
-        public readonly List<string> Events = new List<string>();
-        public bool ShowReasoning;
-
-        public override bool ShowsReasoning { get { return ShowReasoning; } }
-        public override void Error(string text) { Events.Add("error:" + text); }
-        public override void ContentStart() { Events.Add("content-start"); }
-        public override void Content(string text) { Events.Add("content:" + text); }
-        public override void ReasoningStarted() { Events.Add("reasoning-start"); }
-        public override void Reasoning(string text) { Events.Add("reasoning:" + text); }
-        public override void ReasoningEnded() { Events.Add("reasoning-end"); }
-        public override void ToolCallStarted(string name) { Events.Add("tool:" + name); }
-        public override void ToolCallArgs(string chunk) { Events.Add("args:" + chunk); }
-
-        public string Joined() { return string.Join("|", Events.ToArray()); }
-    }
-
-    /// <summary>Yields its lines, then fails like a dropped connection.</summary>
-    internal sealed class ThrowingReader : TextReader
-    {
-        private readonly Queue<string> _lines;
-
-        public ThrowingReader(params string[] lines)
-        {
-            _lines = new Queue<string>(lines);
-        }
-
-        public override string ReadLine()
-        {
-            if (_lines.Count > 0)
-                return _lines.Dequeue();
-            throw new IOException("connection dropped");
-        }
-    }
-
     /// <summary>
-    /// SseStreamParser, the sinks and ChatOutput, driven in-process.
+    /// Stream parsing and console output, through the packaged CLI: the fake server sends
+    /// a hand-built event stream, and the test checks what the CLI prints and what it
+    /// sends back on the next request (what it kept of the reply).
     /// </summary>
     internal static class StreamingTests
     {
@@ -53,7 +17,7 @@ namespace SimpleLLMChatCLI.Tests
         public static void Run()
         {
             ParserTests();
-            SinkTests();
+            OutputTests();
         }
 
         // ---- SSE event builders ----
@@ -114,404 +78,329 @@ namespace SimpleLLMChatCLI.Tests
             return Choice(delta);
         }
 
-        private static LLMClient.LLMCompletionResponse Parse(StreamSink sink, params string[] events)
+        // ---- Running the CLI ----
+
+        /// <summary>A packaged CLI and a fake server with no stream delay.</summary>
+        private sealed class Rig : IDisposable
         {
-            return new SseStreamParser(sink).Read(new StringReader(string.Concat(events)));
+            public readonly FakeOpenAiServer Server = new FakeOpenAiServer();
+            public readonly TempWorkspace Ws = Program.PackageCliWorkspace();
+
+            public Rig(string tools = "", string approval = "")
+            {
+                Server.StreamDelayMs = 0;
+                Server.FixedReply = "follow-up";
+                Program.WriteFixtureTools(Ws);
+                Program.WriteCliIni(Ws.Path, Server.BaseUrl + "/v1", tools, approval);
+            }
+
+            public void Ini(string text)
+            {
+                Program.AppendCliIni(Ws.Path, text);
+            }
+
+            /// <summary>
+            /// Sends one prompt from the command line with <paramref name="sse"/> as the
+            /// reply. Returns stdout with line ends as \n.
+            /// </summary>
+            public string Prompt(string sse, string flags = "--no-banners")
+            {
+                Server.EnqueueRawSse(sse);
+                ProcessResult r = CliProcess.Run(
+                    Path.Combine(Ws.Path, "SimpleLLMChatCLI.exe"), flags + " ping", Ws.Path, null, 20000);
+                TestAssert.Equal(0, r.ExitCode, "exit");
+                return r.Stdout.Replace("\r\n", "\n");
+            }
+
+            /// <summary>
+            /// Sends "ping" with <paramref name="sse"/> as the reply, then "again", and
+            /// returns the assistant message the second request carried: what the CLI
+            /// kept of the reply.
+            /// </summary>
+            public JObject Kept(string sse)
+            {
+                int before = Server.ChatBodies.Count;
+                Server.EnqueueRawSse(sse);
+                ProcessResult r = CliProcess.Run(
+                    Path.Combine(Ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", Ws.Path, "ping\nagain\n", 20000);
+                TestAssert.Equal(0, r.ExitCode, "exit");
+                TestAssert.Equal(before + 2, Server.ChatBodies.Count, "two requests");
+                JArray messages = Program.MessagesOf(Server.ChatBodies[before + 1]);
+                JObject reply = (JObject)messages[messages.Count - 2];
+                TestAssert.Equal("assistant", (string)reply["role"], "kept reply role");
+                TestAssert.Equal("again", (string)messages[messages.Count - 1]["content"], "second prompt");
+                return reply;
+            }
+
+            /// <summary>
+            /// The assistant message with tool calls in the request that followed the
+            /// tool round (the turn's second request, after the prompt at index before).
+            /// </summary>
+            public JObject ToolRound(int before)
+            {
+                JArray messages = Program.MessagesOf(Server.ChatBodies[before + 1]);
+                foreach (JToken m in messages)
+                {
+                    if ((string)m["role"] == "assistant" && m["tool_calls"] != null)
+                        return (JObject)m;
+                }
+                throw new TestFailureException("no assistant tool call in the follow-up request");
+            }
+
+            public void Dispose()
+            {
+                Ws.Dispose();
+                Server.Dispose();
+            }
         }
 
-        // ---- Parser ----
+        // ---- Parsing ----
 
         private static void ParserTests()
         {
             TestRunner.Run("sse.content_chunks", () =>
             {
-                RecordingSink sink = new RecordingSink();
-                LLMClient.LLMCompletionResponse r = Parse(sink,
-                    Text("\n\nHel"), Text("lo"), Finish("stop"), Done, Text("after-done"));
-                TestAssert.Equal("content-start|content:Hel|content:lo", sink.Joined(), "events");
-                TestAssert.Equal("Hello", r.Content, "content");
-                TestAssert.Equal("stop", r.FinishReason, "finish reason");
-                TestAssert.Equal(0, r.ToolCalls.Count, "no tool calls");
+                using (Rig rig = new Rig())
+                {
+                    string sse = Text("\n\nHel") + Text("lo") + Finish("stop") + Done + Text("after-done");
+                    string output = rig.Prompt(sse);
+                    TestAssert.Contains(output, "LLM: Hello\n", "joined, leading breaks dropped");
+                    TestAssert.True(output.IndexOf("after-done", StringComparison.Ordinal) < 0, "nothing after [DONE]");
+                    TestAssert.Equal("Hello", (string)rig.Kept(sse)["content"], "kept");
 
-                // A first chunk that is only line breaks is dropped, and the next one still counts as first.
-                sink = new RecordingSink();
-                r = Parse(sink, Text("\n"), Text("\nA\n"), Text("\nB"), Done);
-                TestAssert.Equal("content-start|content:A\n|content:\nB", sink.Joined(), "leading breaks trimmed once");
-                TestAssert.Equal("A\n\nB", r.Content, "inner breaks kept");
+                    // A first chunk that is only line breaks is dropped, and the next one still counts as first.
+                    sse = Text("\n") + Text("\nA\n") + Text("\nB") + Done;
+                    TestAssert.Contains(rig.Prompt(sse), "LLM: A\n\nB", "leading breaks trimmed once");
+                    TestAssert.Equal("A\n\nB", (string)rig.Kept(sse)["content"], "inner breaks kept");
+                }
             });
 
             TestRunner.Run("sse.line_framing", () =>
             {
-                RecordingSink sink = new RecordingSink();
-                LLMClient.LLMCompletionResponse r = new SseStreamParser(sink).Read(new StringReader(
-                    ": keep-alive\r\n" +
-                    "event: message\r\n" +
-                    "data:{\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\r\n" +
-                    "\r\n" +
-                    "data: this is not json\n" +
-                    "data: {\"object\":\"chat.completion.chunk\"}\n" +
-                    "data: {\"choices\":[{\"delta\":null}]}\n" +
-                    "data: {\"choices\":[{\"delta\":{\"content\":\"b\"}}]}\n"));
-                TestAssert.Equal("content-start|content:a|content:b", sink.Joined(), "events");
-                TestAssert.Equal("ab", r.Content, "content without [DONE]");
-                TestAssert.Equal("", r.FinishReason, "no finish reason");
-            });
-
-            TestRunner.Run("sse.error_field", () =>
-            {
-                RecordingSink sink = new RecordingSink();
-                LLMClient.LLMCompletionResponse r = Parse(sink,
-                    "data: {\"error\":{\"message\":\"quota-exceeded\"}}\n\n",
-                    Done);
-                TestAssert.Equal(1, sink.Events.Count, "one event");
-                TestAssert.True(sink.Events[0].StartsWith("error:[API Error] ", StringComparison.Ordinal), "error prefix");
-                TestAssert.Contains(sink.Events[0], "quota-exceeded", "error body");
-                TestAssert.Equal("", r.Content, "no content");
-
-                sink = new RecordingSink();
-                r = Parse(sink,
-                    "data: {\"error\":null,\"choices\":[{\"delta\":{\"content\":\"error\"}}]}\n\n",
-                    Done);
-                TestAssert.Equal("content-start|content:error", sink.Joined(), "null error and the word error are content");
+                using (Rig rig = new Rig())
+                {
+                    string sse =
+                        ": keep-alive\r\n" +
+                        "event: message\r\n" +
+                        "data:{\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\r\n" +
+                        "\r\n" +
+                        "data: this is not json\n" +
+                        "data: {\"object\":\"chat.completion.chunk\"}\n" +
+                        "data: {\"choices\":[{\"delta\":null}]}\n" +
+                        "data: {\"choices\":[{\"delta\":{\"content\":\"b\"}}]}\n";
+                    TestAssert.Contains(rig.Prompt(sse), "LLM: ab\n", "comments, bad lines and no [DONE]");
+                    TestAssert.Equal("ab", (string)rig.Kept(sse)["content"], "kept");
+                }
             });
 
             TestRunner.Run("sse.reasoning", () =>
             {
-                // Both field names; reasoning is not part of the reply text.
-                RecordingSink sink = new RecordingSink();
-                LLMClient.LLMCompletionResponse r = Parse(sink,
-                    Reasoning("one"), Reasoning("two", "reasoning"), Text("answer"), Finish("stop"), Done);
-                TestAssert.Equal(
-                    "reasoning-start|reasoning:one|reasoning:two|reasoning-end|content-start|content:answer",
-                    sink.Joined(), "events");
-                TestAssert.Equal("answer", r.Content, "content");
+                using (Rig rig = new Rig())
+                {
+                    rig.Ini("[Appearance]\r\nthinkingdisplay=shown\r\n");
 
-                // Content after a shown thinking block starts a block of its own.
-                sink = new RecordingSink { ShowReasoning = true };
-                Parse(sink, Text("a"), Reasoning("r"), Text("\nb"), Done);
-                TestAssert.Equal(
-                    "content-start|content:a|reasoning-start|reasoning:r|reasoning-end|content-start|content:b",
-                    sink.Joined(), "shown reasoning restarts content");
+                    // Both field names; reasoning is not part of the reply text.
+                    string sse = Reasoning("one") + Reasoning("two", "reasoning") + Text("answer") + Finish("stop") + Done;
+                    TestAssert.Contains(rig.Prompt(sse), "[thinking]\nonetwo\n[/thinking]\n\nanswer\n", "both fields shown");
+                    TestAssert.Equal("answer", (string)rig.Kept(sse)["content"], "reasoning not kept as content");
 
-                sink = new RecordingSink { ShowReasoning = false };
-                Parse(sink, Text("a"), Reasoning("r"), Text("b"), Done);
-                TestAssert.Equal(
-                    "content-start|content:a|reasoning-start|reasoning:r|reasoning-end|content:b",
-                    sink.Joined(), "hidden reasoning continues content");
+                    // Content after a shown thinking block starts a block of its own.
+                    TestAssert.Contains(rig.Prompt(Text("a") + Reasoning("r") + Text("\nb") + Done),
+                        "LLM: a\n\n[thinking]\nr\n[/thinking]\n\nb\n", "shown reasoning restarts content");
 
-                // Closed when the stream ends or a tool call follows.
-                sink = new RecordingSink();
-                Parse(sink, Reasoning("r"));
-                TestAssert.Equal("reasoning-start|reasoning:r|reasoning-end", sink.Joined(), "closed at end of stream");
+                    // Not shown (output only): content runs on.
+                    TestAssert.Equal("ab", rig.Prompt(Text("a") + Reasoning("r") + Text("b") + Done, "-o --no-banners").Trim(),
+                        "hidden reasoning continues content");
 
-                sink = new RecordingSink();
-                Parse(sink, Reasoning("r"), Tool(0, "call_1", "lookup", ""), Done);
-                TestAssert.Equal("reasoning-start|reasoning:r|reasoning-end|tool:lookup", sink.Joined(), "closed before tool call");
+                    // Closed when the stream ends or a tool call follows.
+                    TestAssert.Contains(rig.Prompt(Reasoning("r")), "[thinking]\nr\n[/thinking]", "closed at end of stream");
+                    string beforeTool = rig.Prompt(Reasoning("r") + Tool(0, "call_1", "lookup", "") + Done);
+                    TestAssert.Contains(beforeTool, "[thinking]\nr\n[/thinking]\n\n[tool call] lookup", "closed before tool call");
+                }
             });
 
             TestRunner.Run("sse.tool_call_streaming", () =>
             {
-                RecordingSink sink = new RecordingSink();
-                LLMClient.LLMCompletionResponse r = Parse(sink,
-                    Text("Let me check."),
-                    Tool(0, "call_1", "read_file", ""),
-                    Tool(0, null, null, "{\"a\":"),
-                    Tool(0, null, null, "1}"),
-                    Finish("tool_calls"),
-                    Done);
-                TestAssert.Equal(
-                    "content-start|content:Let me check.|tool:read_file|args:{\"a\":|args:1}",
-                    sink.Joined(), "events");
-                TestAssert.Equal("Let me check.", r.Content, "text beside the call kept");
-                TestAssert.Equal("tool_calls", r.FinishReason, "finish reason");
-                TestAssert.Equal(1, r.ToolCalls.Count, "one call");
-                TestAssert.Equal("call_1", r.ToolCalls[0].Id, "id");
-                TestAssert.Equal("read_file", r.ToolCalls[0].Name, "name");
-                TestAssert.Equal("{\"a\":1}", r.ToolCalls[0].Arguments, "arguments joined");
+                using (Rig rig = new Rig())
+                {
+                    int before = rig.Server.ChatBodies.Count;
+                    string output = rig.Prompt(
+                        Text("Let me check.") +
+                        Tool(0, "call_1", "read_file", "") +
+                        Tool(0, null, null, "{\"a\":") +
+                        Tool(0, null, null, "1}") +
+                        Finish("tool_calls") +
+                        Done);
+                    TestAssert.Contains(output, "LLM: Let me check.", "text");
+                    TestAssert.Contains(output, "[tool call] read_file\n{\"a\":1}\n[/tool call]", "call streamed");
+
+                    JObject call = rig.ToolRound(before);
+                    TestAssert.Equal("Let me check.", (string)call["content"], "text beside the call kept");
+                    JArray calls = (JArray)call["tool_calls"];
+                    TestAssert.Equal(1, calls.Count, "one call");
+                    TestAssert.Equal("call_1", (string)calls[0]["id"], "id");
+                    TestAssert.Equal("read_file", (string)calls[0]["function"]["name"], "name");
+                    TestAssert.Equal("{\"a\":1}", (string)calls[0]["function"]["arguments"], "arguments joined");
+                }
             });
 
             TestRunner.Run("sse.tool_call_parallel", () =>
             {
-                RecordingSink sink = new RecordingSink();
-                LLMClient.LLMCompletionResponse r = Parse(sink,
-                    Tool(0, "call_a", "first", ""),
-                    Tool(1, "call_b", "second", ""),
-                    Tool(0, null, null, "{\"x\":1}"),
-                    Tool(1, null, null, "{\"y\":2}"),
-                    Done);
-                TestAssert.Equal(2, r.ToolCalls.Count, "two calls");
-                TestAssert.Equal("call_a", r.ToolCalls[0].Id, "first id");
-                TestAssert.Equal("first", r.ToolCalls[0].Name, "first name");
-                TestAssert.Equal("{\"x\":1}", r.ToolCalls[0].Arguments, "first arguments");
-                TestAssert.Equal("call_b", r.ToolCalls[1].Id, "second id");
-                TestAssert.Equal("second", r.ToolCalls[1].Name, "second name");
-                TestAssert.Equal("{\"y\":2}", r.ToolCalls[1].Arguments, "second arguments");
+                using (Rig rig = new Rig())
+                {
+                    int before = rig.Server.ChatBodies.Count;
+                    rig.Prompt(
+                        Tool(0, "call_a", "first", "") +
+                        Tool(1, "call_b", "second", "") +
+                        Tool(0, null, null, "{\"x\":1}") +
+                        Tool(1, null, null, "{\"y\":2}") +
+                        Done);
+                    JArray calls = (JArray)rig.ToolRound(before)["tool_calls"];
+                    TestAssert.Equal(2, calls.Count, "two calls");
+                    TestAssert.Equal("call_a", (string)calls[0]["id"], "first id");
+                    TestAssert.Equal("first", (string)calls[0]["function"]["name"], "first name");
+                    TestAssert.Equal("{\"x\":1}", (string)calls[0]["function"]["arguments"], "first arguments");
+                    TestAssert.Equal("call_b", (string)calls[1]["id"], "second id");
+                    TestAssert.Equal("second", (string)calls[1]["function"]["name"], "second name");
+                    TestAssert.Equal("{\"y\":2}", (string)calls[1]["function"]["arguments"], "second arguments");
+                }
             });
 
             TestRunner.Run("sse.tool_call_edge_cases", () =>
             {
-                // Arguments that arrive before the name are held, then streamed whole.
-                RecordingSink sink = new RecordingSink();
-                LLMClient.LLMCompletionResponse r = Parse(sink,
-                    Tool(0, "call_late", null, "{\"q\":"),
-                    Tool(0, null, "late", "2}"),
-                    Done);
-                TestAssert.Equal("tool:late|args:{\"q\":2}", sink.Joined(), "late name");
-                TestAssert.Equal("{\"q\":2}", r.ToolCalls[0].Arguments, "late name arguments");
-
-                // A server that repeats the name on every chunk announces the call once.
-                sink = new RecordingSink();
-                r = Parse(sink,
-                    Tool(0, "call_rep", "repeat", "{\"k\":"),
-                    Tool(0, "call_rep", "repeat", "3}"),
-                    Done);
-                TestAssert.Equal("tool:repeat|args:{\"k\":|args:3}", sink.Joined(), "repeated name");
-                TestAssert.Equal(1, r.ToolCalls.Count, "repeated name is one call");
-
-                // No index means index 0; an entry with no function is not a crash.
-                sink = new RecordingSink();
-                r = Parse(sink,
-                    Tool(null, "call_noidx", null, null),
-                    Tool(null, null, "noindex", "{}"),
-                    Done);
-                TestAssert.Equal("tool:noindex|args:{}", sink.Joined(), "missing index");
-                TestAssert.Equal(1, r.ToolCalls.Count, "missing index is one call");
-                TestAssert.Equal("call_noidx", r.ToolCalls[0].Id, "id from the function-less entry");
-            });
-
-            TestRunner.Run("sse.dropped_connection", () =>
-            {
-                string first = Text("partial").TrimEnd('\n');
-
-                // Not a stop: the failure reaches the caller.
-                bool threw = false;
-                try
+                using (Rig rig = new Rig())
                 {
-                    new SseStreamParser(new RecordingSink()).Read(new ThrowingReader(first));
-                }
-                catch (IOException)
-                {
-                    threw = true;
-                }
-                TestAssert.True(threw, "read failure propagates");
+                    // Arguments that arrive before the name are held, then streamed whole.
+                    int before = rig.Server.ChatBodies.Count;
+                    string output = rig.Prompt(Tool(0, "call_late", null, "{\"q\":") + Tool(0, null, "late", "2}") + Done);
+                    TestAssert.Contains(output, "[tool call] late\n{\"q\":2}\n[/tool call]", "late name");
+                    JArray calls = (JArray)rig.ToolRound(before)["tool_calls"];
+                    TestAssert.Equal("{\"q\":2}", (string)calls[0]["function"]["arguments"], "late name arguments");
 
-                // A stop aborts the connection; what streamed so far is kept.
-                Cancel.Requested = true;
-                try
-                {
-                    RecordingSink sink = new RecordingSink();
-                    LLMClient.LLMCompletionResponse r =
-                        new SseStreamParser(sink).Read(new ThrowingReader(first));
-                    TestAssert.Equal("partial", r.Content, "partial content kept");
-                    TestAssert.Equal("content-start|content:partial", sink.Joined(), "events");
-                }
-                finally
-                {
-                    Cancel.Requested = false;
+                    // A server that repeats the name on every chunk announces the call once.
+                    before = rig.Server.ChatBodies.Count;
+                    output = rig.Prompt(Tool(0, "call_rep", "repeat", "{\"k\":") + Tool(0, "call_rep", "repeat", "3}") + Done);
+                    TestAssert.Contains(output, "[tool call] repeat\n{\"k\":3}\n[/tool call]", "repeated name");
+                    TestAssert.Equal(1, ((JArray)rig.ToolRound(before)["tool_calls"]).Count, "repeated name is one call");
+
+                    // No index means index 0; an entry with no function is not a crash.
+                    before = rig.Server.ChatBodies.Count;
+                    output = rig.Prompt(Tool(null, "call_noidx", null, null) + Tool(null, null, "noindex", "{}") + Done);
+                    TestAssert.Contains(output, "[tool call] noindex\n{}\n[/tool call]", "missing index");
+                    calls = (JArray)rig.ToolRound(before)["tool_calls"];
+                    TestAssert.Equal(1, calls.Count, "missing index is one call");
+                    TestAssert.Equal("call_noidx", (string)calls[0]["id"], "id from the function-less entry");
                 }
             });
         }
 
-        // ---- Sinks and ChatOutput ----
+        // ---- Console output ----
 
-        /// <summary>Runs the action with console output captured, from a block-separated start.</summary>
-        internal static string Capture(Action action)
+        private static void OutputTests()
         {
-            TextWriter original = Console.Out;
-            StringWriter captured = new StringWriter();
-            Console.SetOut(captured);
-            ChatOutput.MarkSeparated();
-            try
+            TestRunner.Run("output.blank_line_rules", () =>
             {
-                action();
-            }
-            finally
-            {
-                Console.SetOut(original);
-                ChatOutput.MarkSeparated();
-            }
-            return captured.ToString();
-        }
-
-        private static TurnSettings Settings()
-        {
-            return new TurnSettings
-            {
-                AssistantName = "LLM",
-                EnabledTools = new List<string>(),
-                EnabledSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-                ApprovalSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-                AutoApprovalSet = new HashSet<string>(StringComparer.OrdinalIgnoreCase),
-                ThinkingDisplay = ChatBlockDisplayMode.Shown,
-                ToolCallDisplay = ChatBlockDisplayMode.Shown,
-                ToolOutputDisplay = ChatBlockDisplayMode.Shown
-            };
-        }
-
-        private static void SinkTests()
-        {
-            TestRunner.Run("chatoutput.blank_line_rules", () =>
-            {
-                TestAssert.Equal("a\n\nb", Capture(() => ChatOutput.Write("a\n\n\n\nb")), "blank run capped at one");
-                TestAssert.Equal("a\n\nb", Capture(() => ChatOutput.Write("a\n   \n\t\nb")), "whitespace-only lines are blank");
-                TestAssert.Equal("x", Capture(() => ChatOutput.Write("\n\nx")), "no blank lines at a separated start");
-                TestAssert.Equal("  indented\nnext", Capture(() => ChatOutput.Write("  indented\r\nnext")), "indent kept, CRLF folded");
-                TestAssert.Equal("a\n\nb", Capture(() =>
+                using (Rig rig = new Rig())
                 {
-                    ChatOutput.Write("a");
-                    ChatOutput.StartBlock();
-                    ChatOutput.StartBlock();
-                    ChatOutput.Write("b");
-                }), "StartBlock pads to one blank line");
-                TestAssert.Equal("a\nb\n", Capture(() =>
-                {
-                    ChatOutput.Write("a");
-                    ChatOutput.EndLine();
-                    ChatOutput.EndLine();
-                    ChatOutput.Write("b\n");
-                    ChatOutput.EndLine();
-                }), "EndLine only ends an open line");
+                    const string OutputOnly = "-o --no-banners";
+                    TestAssert.Equal("a\n\nb", rig.Prompt(Text("a\n\n\n\nb") + Done, OutputOnly), "blank run capped at one");
+                    TestAssert.Equal("a\n\nb", rig.Prompt(Text("a\n   \n\t\nb") + Done, OutputOnly), "whitespace-only lines are blank");
+                    TestAssert.Equal("  indented\nnext", rig.Prompt(Text("  indented\r\nnext") + Done, OutputOnly), "indent kept, CRLF folded");
+                }
             });
 
-            TestRunner.Run("sink.console_plain_reply", () =>
+            TestRunner.Run("output.plain_reply", () =>
             {
-                string output = Capture(() =>
+                using (Rig rig = new Rig())
                 {
-                    StreamSink sink = StreamSink.For(Settings());
-                    Parse(sink, Text("hello "), Text("there"), Finish("stop"), Done);
-                    sink.EndResponse();
-                    sink.EndLine();
-                });
-                TestAssert.Equal("LLM: hello there\n", output, "name and reply on one line");
+                    TestAssert.Equal("LLM: hello there\n",
+                        rig.Prompt(Text("hello ") + Text("there") + Finish("stop") + Done),
+                        "name and reply on one line");
+                }
             });
 
-            TestRunner.Run("sink.console_thinking", () =>
+            TestRunner.Run("output.thinking", () =>
             {
-                string shown = Capture(() =>
+                using (Rig rig = new Rig())
                 {
-                    StreamSink sink = StreamSink.For(Settings());
-                    Parse(sink, Reasoning("mulling"), Text("answer"), Finish("stop"), Done);
-                    sink.EndResponse();
-                    sink.EndLine();
-                });
-                TestAssert.Equal("LLM:\n\n[thinking]\nmulling\n[/thinking]\n\nanswer\n", shown, "shown");
-
-                TurnSettings hiddenSettings = Settings();
-                hiddenSettings.ThinkingDisplay = ChatBlockDisplayMode.Hidden;
-                string hidden = Capture(() =>
-                {
-                    StreamSink sink = StreamSink.For(hiddenSettings);
-                    Parse(sink, Reasoning("mulling"), Text("answer"), Finish("stop"), Done);
-                    sink.EndResponse();
-                    sink.EndLine();
-                });
-                TestAssert.Equal("LLM:\n\n[thought for 1 second]\n\nanswer\n", hidden, "hidden");
+                    string sse = Reasoning("mulling") + Text("answer") + Finish("stop") + Done;
+                    rig.Ini("[Appearance]\r\nthinkingdisplay=shown\r\n");
+                    TestAssert.Equal("LLM:\n\n[thinking]\nmulling\n[/thinking]\n\nanswer\n", rig.Prompt(sse), "shown");
+                    rig.Ini("[Appearance]\r\nthinkingdisplay=hidden\r\n");
+                    TestAssert.Equal("LLM:\n\n[thought for 1 second]\n\nanswer\n", rig.Prompt(sse), "hidden");
+                }
             });
 
-            TestRunner.Run("sink.console_tool_blocks", () =>
+            TestRunner.Run("output.tool_blocks", () =>
             {
-                string output = Capture(() =>
+                using (Rig rig = new Rig("fix_echo"))
                 {
-                    StreamSink sink = StreamSink.For(Settings());
-                    Parse(sink,
-                        Tool(0, "call_1", "read_file", ""),
-                        Tool(0, null, null, "{\"a\":1}"),
-                        Finish("tool_calls"),
-                        Done);
-                    sink.EndResponse();
-                    sink.ToolOutput("out", 0);
-                    Parse(sink, Text("final"), Finish("stop"), Done);
-                    sink.EndResponse();
-                    sink.EndLine();
-                });
-                TestAssert.Equal(
-                    "LLM:\n\n[tool call] read_file\n{\"a\":1}\n[/tool call]\n\n" +
-                    "[tool output]\nout\n[/tool output]\n\nfinal\n",
-                    output, "tool call, output, then reply");
+                    rig.Ini("[Appearance]\r\ntoolcalldisplay=shown\r\ntooloutputdisplay=shown\r\n");
+                    rig.Server.FixedReply = "final";
+                    string output = rig.Prompt(
+                        Tool(0, "call_1", "fix_echo", "") + Tool(0, null, null, "{\"text\":\"hi\"}") + Finish("tool_calls") + Done);
+                    TestAssert.Equal(
+                        "LLM:\n\n[tool call] fix_echo\n{\"text\":\"hi\"}\n[/tool call]\n\n" +
+                        "[tool output]\nCommand: fix_echo\nExit Code: 0\nOutput:\necho-ok\n[/tool output]\n\nfinal\n",
+                        output, "tool call, output, then reply");
+                }
             });
 
-            TestRunner.Run("sink.console_tool_call_awaiting_approval", () =>
+            TestRunner.Run("output.tool_call_awaiting_approval", () =>
             {
                 // The approval prompt shows the call, so the block is not also streamed.
-                TurnSettings manual = Settings();
-                manual.ApprovalSet.Add("read_file");
-                string suppressed = Capture(() =>
+                using (Rig rig = new Rig("fix_echo", "fix_echo"))
                 {
-                    StreamSink sink = StreamSink.For(manual);
-                    Parse(sink, Tool(0, "call_1", "READ_FILE", "{\"a\":1}"), Done);
-                    sink.EndResponse();
-                });
-                TestAssert.Equal("", suppressed, "suppressed under manual approval");
-
-                TurnSettings auto = Settings();
-                auto.ApprovalSet.Add("read_file");
-                auto.AutoApprovalSet.Add("read_file");
-                string streamed = Capture(() =>
-                {
-                    StreamSink sink = StreamSink.For(auto);
-                    Parse(sink, Tool(0, "call_1", "read_file", "{\"a\":1}"), Done);
-                    sink.EndResponse();
-                });
-                TestAssert.Equal("LLM:\n\n[tool call] read_file\n{\"a\":1}\n[/tool call]\n", streamed, "streamed under auto approval");
+                    rig.Ini("[Appearance]\r\ntoolcalldisplay=shown\r\n");
+                    rig.Server.EnqueueRawSse(Tool(0, "call_1", "FIX_ECHO", "{\"text\":\"hi\"}") + Done);
+                    ProcessResult r = CliProcess.Run(
+                        Path.Combine(rig.Ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", rig.Ws.Path, "go\nN\n", 20000);
+                    TestAssert.Contains(r.Stdout, ToolApprovalPromptText, "approval asked");
+                    TestAssert.True(r.Stdout.IndexOf("[tool call]", StringComparison.Ordinal) < 0, "call block not streamed");
+                }
             });
 
-            TestRunner.Run("sink.console_hidden_display_modes", () =>
+            TestRunner.Run("output.hidden_display_modes", () =>
             {
-                TurnSettings settings = Settings();
-                settings.ToolCallDisplay = ChatBlockDisplayMode.Hidden;
-                settings.ToolOutputDisplay = ChatBlockDisplayMode.Hidden;
-
-                string call = Capture(() =>
+                using (Rig rig = new Rig("fix_fail"))
                 {
-                    StreamSink sink = StreamSink.For(settings);
-                    Parse(sink, Tool(0, "call_1", "read_file", "{\"a\":1}"), Done);
-                    sink.EndResponse();
-                });
-                TestAssert.Equal("LLM:\n\n[tool call] read_file\n[/tool call]\n", call, "arguments hidden");
-
-                string toolOutput = Capture(() => StreamSink.For(settings).ToolOutput("lots of text", 3));
-                TestAssert.Equal("LLM:\n\n[tool output]\nExit Code: 3\n[/tool output]\n", toolOutput, "output reduced to exit code");
+                    rig.Ini("[Appearance]\r\ntoolcalldisplay=hidden\r\ntooloutputdisplay=hidden\r\n");
+                    string output = rig.Prompt(Tool(0, "call_1", "fix_fail", "{\"a\":1}") + Done);
+                    TestAssert.Contains(output, "LLM:\n\n[tool call] fix_fail\n[/tool call]\n", "arguments hidden");
+                    TestAssert.Contains(output, "[tool output]\nExit Code: 3\n[/tool output]\n", "output reduced to exit code");
+                    TestAssert.True(output.IndexOf("boom", StringComparison.Ordinal) < 0, "tool text not shown");
+                }
             });
 
-            TestRunner.Run("sink.output_only", () =>
+            TestRunner.Run("output.output_only", () =>
             {
-                TurnSettings settings = Settings();
-                settings.OutputOnly = true;
-
-                string output = Capture(() =>
+                using (Rig rig = new Rig("fix_echo"))
                 {
-                    StreamSink sink = StreamSink.For(settings);
-                    sink.Notice("[a notice]");
-                    Parse(sink,
-                        Reasoning("mulling"),
-                        Tool(0, "call_1", "read_file", "{\"a\":1}"),
-                        Finish("tool_calls"),
-                        Done);
-                    sink.EndResponse();
-                    sink.BeginApproval();
-                    sink.ToolOutput("tool text", 0);
-                    Parse(sink, Text("answer"), Finish("stop"), Done);
-                    sink.EndResponse();
-                    sink.EndLine();
-                });
-                TestAssert.Equal("answer", output, "reply text and nothing else");
+                    rig.Server.FixedReply = "answer";
+                    string output = rig.Prompt(
+                        Reasoning("mulling") + Tool(0, "call_1", "fix_echo", "{\"text\":\"hi\"}") + Finish("tool_calls") + Done,
+                        "-o --no-banners");
+                    TestAssert.Equal("answer", output, "reply text and nothing else");
 
-                string error = Capture(() => StreamSink.For(settings).Error("it broke"));
-                TestAssert.Equal("it broke\n", error, "errors are still shown");
+                    rig.Server.EnqueueHttpError(500, "it broke");
+                    ProcessResult r = CliProcess.Run(
+                        Path.Combine(rig.Ws.Path, "SimpleLLMChatCLI.exe"), "-o --no-banners ping", rig.Ws.Path, null, 20000);
+                    TestAssert.Contains(r.Stdout + r.Stderr, "it broke", "errors are still shown");
+                }
             });
 
-            TestRunner.Run("sink.inline_think_tags_on_console", () =>
+            TestRunner.Run("output.inline_think_tags", () =>
             {
-                TurnSettings settings = Settings();
-                settings.OutputOnly = true;
-                string output = Capture(() =>
+                using (Rig rig = new Rig())
                 {
-                    StreamSink sink = StreamSink.For(settings);
-                    sink.Content("pre<THINK>hidden</think>post<think>open");
-                    sink.EndResponse();
-                });
-                TestAssert.Equal("pre<THINK>hidden</think>post<think>open", output, "terminal shows tags as sent");
+                    TestAssert.Equal("pre<THINK>hidden</think>post<think>open",
+                        rig.Prompt(Text("pre<THINK>hidden</think>post<think>open") + Done, "-o --no-banners"),
+                        "terminal shows tags as sent");
+                }
             });
         }
+
+        // The CLI's approval prompt (Shared/ToolApproval.cs).
+        private const string ToolApprovalPromptText = "Approve? (Y/N)";
     }
 }

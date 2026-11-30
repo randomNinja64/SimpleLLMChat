@@ -1,6 +1,5 @@
 using Newtonsoft.Json.Linq;
 using SimpleLLMChatCLI;
-using SimpleLLMChatCLI.RAG;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -13,6 +12,10 @@ namespace SimpleLLMChatCLI.Tests
     {
         static int Main(string[] args)
         {
+            // Started by a ConsoleSession to type into and read another program's console.
+            if (args.Length == 2 && args[0] == ConsoleDriver.Flag)
+                return ConsoleDriver.Run(int.Parse(args[1]));
+
             // In-process code (RAG index, chats) uses the test folder, never %APPDATA%.
             AppPaths.DataDirectoryOverride = AppDomain.CurrentDomain.BaseDirectory;
             return SuiteMain.Run("SimpleLLMChatCLI", args, Run);
@@ -20,13 +23,13 @@ namespace SimpleLLMChatCLI.Tests
 
         static void Run()
         {
-            // In-process tests of the linked CLI sources.
+            // Black-box tests: the packaged CLI, driven through its arguments, stdin, the
+            // chat pipe and the GUI's stop event, against the fake OpenAI server.
             StreamingTests.Run();
             ToolRegistryTests.Run();
             RagTests.Run();
             ModeTests.Run();
             TaskTests.Run();
-
             CoreTests.Run();
             CliBasicTests.Run();
             ContextTests.Run();
@@ -34,12 +37,11 @@ namespace SimpleLLMChatCLI.Tests
             RagCliTests.Run();
             PipeTests.Run();
             ApprovalTests.Run();
-            InputBarTests.Run();
-
-            // More black-box tests against the packaged CLI.
             CliHttpTests.Run();
             ModeTests.RunCli();
             TaskTests.RunCli();
+            // The input bar: the CLI in a console window of its own, typed into and read back.
+            InputBarTests.Run();
         }
 
         internal static TempWorkspace PackageCliWorkspace()
@@ -88,6 +90,26 @@ namespace SimpleLLMChatCLI.Tests
                 ["tools"] = new JArray(new JObject { ["name"] = "snap_noop", ["description"] = "noop" })
             };
             File.WriteAllText(Path.Combine(dir, "Snap.json"), manifest.ToString(), Encoding.UTF8);
+        }
+
+        /// <summary>
+        /// A tool package in the workspace's tools folder whose executable is a batch
+        /// file: fix_echo prints {"text":"echo-ok"}, fix_fail writes "boom" to stderr and
+        /// exits 3, fix_stdin echoes the JSON payload it was sent, fix_hang and fix_spin
+        /// never finish, fix_cwd prints its working directory. Its context injector
+        /// returns "  injected-context  ". fix_image returns text "hi" with a PNG image;
+        /// fix_image_err returns text "captured" with a JPEG image and writes a curl error
+        /// to stderr.
+        /// </summary>
+        internal static void WriteFixtureTools(TempWorkspace ws)
+        {
+            FixtureTools.Write(ws.Path);
+        }
+
+        /// <summary>The messages array of a chat request body.</summary>
+        internal static JArray MessagesOf(string body)
+        {
+            return (JArray)JObject.Parse(body)["messages"];
         }
 
         internal static string SystemPromptOf(string body)
@@ -215,7 +237,7 @@ namespace SimpleLLMChatCLI.Tests
         /// </summary>
         internal static void WriteToolChat(string path, string workingDirectory, string oldOutput, string turnOutput)
         {
-            var conversation = new List<LLMClient.ChatMessage>();
+            JArray messages = new JArray();
             string[][] turns =
             {
                 new[] { "first-question", "old_call", "c1", oldOutput, "first-answer" },
@@ -223,14 +245,74 @@ namespace SimpleLLMChatCLI.Tests
             };
             foreach (string[] t in turns)
             {
-                conversation.Add(new LLMClient.ChatMessage("user", t[0]));
-                var call = new LLMClient.ChatMessage("assistant", "");
-                call.ToolCalls.Add(new ToolRegistry.ToolCall { Id = t[2], Name = t[1], Arguments = "{}" });
-                conversation.Add(call);
-                conversation.Add(new LLMClient.ChatMessage("tool", ToolRegistry.FormatCommandResult(t[1], t[3], 0)) { ToolCallId = t[2] });
-                conversation.Add(new LLMClient.ChatMessage("assistant", t[4]));
+                messages.Add(Message("user", t[0]));
+                messages.Add(ToolCallMessage(t[2], t[1]));
+                messages.Add(ToolResultMessage(t[2], t[1], t[3]));
+                messages.Add(Message("assistant", t[4]));
             }
-            ChatTranscript.Save(path, "tool chat", workingDirectory, null, conversation);
+            SaveChat(path, "tool chat", workingDirectory, messages);
+        }
+
+        /// <summary>
+        /// Writes a chat as the CLI saves one: question (with retrieved context when
+        /// <paramref name="questionContext"/> is set), a tool call and its output when
+        /// <paramref name="toolOutput"/> is set, answer, then an optional second exchange.
+        /// </summary>
+        internal static void WriteExchangeChat(string path, string title, string workingDirectory,
+            string question, string toolOutput, string answer, string followUp, string followUpAnswer,
+            string questionContext = null)
+        {
+            JArray messages = new JArray();
+            JObject first = Message("user", question);
+            if (questionContext != null)
+                first["context"] = questionContext;
+            messages.Add(first);
+            if (toolOutput != null)
+            {
+                messages.Add(ToolCallMessage("c1", "run_shell_command"));
+                messages.Add(ToolResultMessage("c1", "run_shell_command", toolOutput));
+            }
+            messages.Add(Message("assistant", answer));
+            if (followUp != null)
+            {
+                messages.Add(Message("user", followUp));
+                messages.Add(Message("assistant", followUpAnswer));
+            }
+            SaveChat(path, title, workingDirectory, messages);
+        }
+
+        internal static JObject Message(string role, string content)
+        {
+            return new JObject { ["role"] = role, ["content"] = content };
+        }
+
+        private static JObject ToolCallMessage(string id, string name)
+        {
+            JObject message = Message("assistant", "");
+            message["tool_calls"] = new JArray(new JObject { ["id"] = id, ["name"] = name, ["arguments"] = "{}" });
+            return message;
+        }
+
+        /// <summary>A tool result as the CLI records it: "Command / Exit Code / Output".</summary>
+        private static JObject ToolResultMessage(string id, string name, string output)
+        {
+            JObject message = Message("tool", "Command: " + name + "\nExit Code: 0\nOutput:\n" + output);
+            message["tool_call_id"] = id;
+            return message;
+        }
+
+        /// <summary>Writes a chat file in the CLI's format: indented JSON, UTF-8 without a BOM.</summary>
+        internal static void SaveChat(string path, string title, string workingDirectory, JArray messages, string mode = null)
+        {
+            JObject root = new JObject();
+            if (!string.IsNullOrEmpty(title))
+                root["title"] = title;
+            if (!string.IsNullOrEmpty(workingDirectory))
+                root["workingDirectory"] = workingDirectory;
+            if (!string.IsNullOrEmpty(mode))
+                root["mode"] = mode;
+            root["messages"] = messages;
+            File.WriteAllText(path, root.ToString(Newtonsoft.Json.Formatting.Indented) + "\n", new UTF8Encoding(false));
         }
 
         /// <summary>

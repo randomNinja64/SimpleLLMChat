@@ -12,6 +12,10 @@ namespace SimpleLLMChatGUI.Tests
     {
         static int Main(string[] args)
         {
+            // Copied beside the GUI as schtasks.exe: stand in for Task Scheduler.
+            if (FakeSchtasks.IsRunningAsFake())
+                return FakeSchtasks.Run(args);
+
             // In-process code uses the test folder, never %APPDATA%.
             AppPaths.DataDirectoryOverride = AppDomain.CurrentDomain.BaseDirectory;
             return SuiteMain.Run("SimpleLLMChatGUI", args, Run);
@@ -19,122 +23,10 @@ namespace SimpleLLMChatGUI.Tests
 
         static void Run()
         {
+            // Only the XP schtasks options stay in-process (see SchedulerTests).
             SchedulerTests.Run();
-
-            TestRunner.Run("ConfigHandler.encode_prompt", () =>
-            {
-                string escaped = ConfigHandler.EncodeStoredPrompt("a\\b\nc\td");
-                TestAssert.Contains(escaped, "\\\\", "backslash");
-                TestAssert.Contains(escaped, "\\n", "newline");
-                TestAssert.Contains(escaped, "\\t", "tab");
-            });
-
-            TestRunner.Run("SettingsIniWriter.write_by_scope", () =>
-            {
-                using (TempWorkspace ws = new TempWorkspace("gui-ini"))
-                {
-                    var values = new Dictionary<string, string>
-                    {
-                        { "llmserver", "http://127.0.0.1:9" },
-                        { "model", "test-model" },
-                        { "sysprompt", ConfigHandler.EncodeStoredPrompt("Hello\nthere") }
-                    };
-                    string global = ws.Combine("globalsettings.ini");
-                    string mode = ws.Combine("mode.ini");
-                    SettingsIniWriter.Write(global, SettingScope.Global, values);
-                    SettingsIniWriter.Write(mode, SettingScope.Mode, values, new[]
-                    {
-                        new KeyValuePair<string, List<string>>("Tools", new List<string> { "tooltimeout.x=5" }),
-                        new KeyValuePair<string, List<string>>("Other", new List<string>())
-                    });
-
-                    var config = new ConfigHandler(global, mode);
-                    TestAssert.Equal("http://127.0.0.1:9", config.Get(AppSettings.LlmServer), "global value");
-                    TestAssert.Equal("test-model", config.Get(AppSettings.Model), "mode value");
-                    TestAssert.Equal("Hello\nthere", ConfigHandler.DecodeStoredPrompt(config.Get(AppSettings.SysPrompt)), "prompt round trip");
-                    TestAssert.Equal(50, config.Get(AppSettings.ChatHistoryLimit), "missing value: default");
-                    TestAssert.Equal("5", config.GetConfigValue("tooltimeout.x"), "extra line");
-
-                    string globalText = File.ReadAllText(global);
-                    string modeText = File.ReadAllText(mode);
-                    TestAssert.True(!HasKey(globalText, "model"), "no mode keys in globalsettings.ini");
-                    TestAssert.True(!HasKey(modeText, "llmserver"), "no global keys in mode.ini");
-                    TestAssert.True(!modeText.Contains("[Other]"), "empty section left out");
-                    TestAssert.Equal(1, modeText.Split(new[] { "[Tools]" }, StringSplitOptions.None).Length - 1, "extra lines join their section");
-                }
-            });
-
-            TestRunner.Run("ChatHistoryStore.read", () =>
-            {
-                using (TempWorkspace ws = new TempWorkspace("gui-history"))
-                {
-                    TestAssert.Equal(0, ChatHistoryStore.Read(ws.Combine("missing")).Count, "no folder");
-
-                    string titled = ws.Combine("titled.json");
-                    File.WriteAllText(titled,
-                        "{\"title\":\"Fix the build\",\"messages\":[{\"role\":\"user\",\"content\":\"x\"}]}");
-                    string legacy = ws.Combine("legacy chat.json");
-                    File.WriteAllText(legacy, "[{\"role\":\"user\",\"content\":\"old\"}]");
-                    string broken = ws.Combine("broken.json");
-                    File.WriteAllText(broken, "{\"title\":");
-                    File.WriteAllText(ws.Combine("notes.txt"), "not a chat");
-
-                    File.SetLastWriteTime(legacy, new DateTime(2026, 1, 1));
-                    File.SetLastWriteTime(broken, new DateTime(2026, 2, 1));
-                    File.SetLastWriteTime(titled, new DateTime(2026, 3, 1));
-
-                    List<ChatHistoryEntry> entries = ChatHistoryStore.Read(ws.Path);
-                    TestAssert.Equal(3, entries.Count, "json files only");
-                    TestAssert.Equal("Fix the build", entries[0].Title, "newest, stored title");
-                    TestAssert.Equal("broken", entries[1].Title, "unreadable falls back to file name");
-                    TestAssert.Equal("legacy chat", entries[2].Title, "untitled falls back to file name");
-                    TestAssert.Equal(titled, entries[0].Path, "path");
-                }
-            });
-
-            TestRunner.Run("ToolArgumentsFormatter.fields_and_blocks", () =>
-            {
-                string text = ToolArgumentsFormatter.Format(
-                    "{\"path\":\"C:\\\\temp\\\\new.cs\",\"content\":\"line one\\nline two\",\"overwrite\":true,\"count\":3}");
-                TestAssert.Contains(text, "path: C:\\temp\\new.cs", "single-line field, backslashes kept");
-                TestAssert.Contains(text, "content:\r\n    line one\r\n    line two", "multi-line field indented as a block");
-                TestAssert.Contains(text, "overwrite: true", "boolean");
-                TestAssert.Contains(text, "count: 3", "number");
-            });
-
-            TestRunner.Run("ToolArgumentsFormatter.nested_edits", () =>
-            {
-                string text = ToolArgumentsFormatter.Format(
-                    "{\"path\":\"a.txt\",\"edits\":[{\"old_string\":\"x\",\"new_string\":\"y\\nz\"}]}");
-                TestAssert.Contains(text, "edits:\r\n    [1]:\r\n        old_string: x", "array items numbered and indented");
-                TestAssert.Contains(text, "        new_string:\r\n            y\r\n            z", "nested block");
-            });
-
-            TestRunner.Run("ToolArgumentsFormatter.fallbacks", () =>
-            {
-                TestAssert.Equal("(no arguments)", ToolArgumentsFormatter.Format(""), "empty");
-                TestAssert.Equal("(no arguments)", ToolArgumentsFormatter.Format("{}"), "empty object");
-                TestAssert.Equal("{\"command\": \"echo\n", ToolArgumentsFormatter.Format("{\"command\": \"echo\\n"),
-                    "invalid JSON shown raw, unescaped as before");
-            });
-
-            TestRunner.Run("ModelsClient.list_models", () =>
-            {
-                using (FakeOpenAiServer server = new FakeOpenAiServer())
-                {
-                    IList<string> models = ModelsClient.ListModels(server.BaseUrl + "/v1", "test-key");
-                    TestAssert.True(models.Count >= 1, "count");
-                    TestAssert.Equal("test-model", models[0], "id");
-                }
-            });
-
-            TestRunner.Run("ModelsClient.empty_url", () =>
-            {
-                bool threw = false;
-                try { ModelsClient.ListModels("", ""); }
-                catch (Exception) { threw = true; }
-                TestAssert.True(threw, "should throw");
-            });
+            // Options, Tasks, the sidebar, the approval dialog and the model list, driven through the GUI.
+            GuiLogicTests.Run();
 
             TestRunner.Run("gui.model_you_line_kept", () =>
             {
@@ -960,7 +852,7 @@ namespace SimpleLLMChatGUI.Tests
             }
         }
 
-        static TempWorkspace PackageGuiWorkspace()
+        internal static TempWorkspace PackageGuiWorkspace()
         {
             TempWorkspace ws = new TempWorkspace("gui-run");
             string[] files = { "SimpleLLMChatGUI.exe", "SimpleLLMChatCLI.exe", "Newtonsoft.Json.dll" };
@@ -999,31 +891,32 @@ namespace SimpleLLMChatGUI.Tests
                 "\r\ntools=run_shell_command\r\ntoolsrequiringapproval=run_shell_command\r\n");
         }
 
-        static void WriteGuiIni(string dir, string llmServer, Dictionary<string, string> moreGlobal = null)
+        internal static void WriteGuiIni(string dir, string llmServer, Dictionary<string, string> moreGlobal = null)
         {
+            // Settings are looked up by key, whatever section they are in.
             Dictionary<string, string> global = new Dictionary<string, string> { { "apikey", "test-key" }, { "llmserver", llmServer } };
             if (moreGlobal != null)
             {
                 foreach (KeyValuePair<string, string> setting in moreGlobal)
                     global[setting.Key] = setting.Value;
             }
-            SettingsIniWriter.Write(Path.Combine(dir, "globalsettings.ini"), SettingScope.Global, global);
+            StringBuilder text = new StringBuilder("[System]\r\n");
+            foreach (KeyValuePair<string, string> setting in global)
+                text.Append(setting.Key + "=" + setting.Value + "\r\n");
+            File.WriteAllText(Path.Combine(dir, "globalsettings.ini"), text.ToString(), new UTF8Encoding(false));
             Directory.CreateDirectory(Path.GetDirectoryName(DefaultModeIni(dir)));
-            SettingsIniWriter.Write(DefaultModeIni(dir), SettingScope.Mode, new Dictionary<string, string>
-            {
-                { "model", "test-model" },
-                { "sysprompt", ConfigHandler.EncodeStoredPrompt("You are a test assistant.") },
-                { "contextWindowSize", "8192" }
-            });
+            File.WriteAllText(DefaultModeIni(dir),
+                "[System]\r\nmodel=test-model\r\nsysprompt=" + ConfigHandler.EncodeStoredPrompt("You are a test assistant.") +
+                "\r\ncontextWindowSize=8192\r\n", new UTF8Encoding(false));
         }
 
         /// <summary>Whether the INI text has a <c>key=</c> line (not just a key ending in <paramref name="key"/>).</summary>
-        static bool HasKey(string iniText, string key)
+        internal static bool HasKey(string iniText, string key)
         {
             return System.Text.RegularExpressions.Regex.IsMatch(iniText, "(?m)^" + key + "=");
         }
 
-        static bool WaitForGone(string directory, int timeoutMs)
+        internal static bool WaitForGone(string directory, int timeoutMs)
         {
             Stopwatch sw = Stopwatch.StartNew();
             while (Directory.Exists(directory) && sw.ElapsedMilliseconds < timeoutMs)
@@ -1032,7 +925,7 @@ namespace SimpleLLMChatGUI.Tests
         }
 
         /// <summary>A Research mode: Default's settings with its own model.</summary>
-        static void WriteResearchMode(string dir)
+        internal static void WriteResearchMode(string dir)
         {
             string research = Path.Combine(dir, "modes", "Research");
             Directory.CreateDirectory(research);
@@ -1041,7 +934,7 @@ namespace SimpleLLMChatGUI.Tests
         }
 
         /// <summary>The model the <paramref name="index"/>th chat request asked for.</summary>
-        static string RequestModel(FakeOpenAiServer server, int index)
+        internal static string RequestModel(FakeOpenAiServer server, int index)
         {
             List<string> bodies = server.ChatBodies;
             if (bodies.Count <= index)
@@ -1050,7 +943,7 @@ namespace SimpleLLMChatGUI.Tests
         }
 
         /// <summary>Waits for a saved chat in the workspace's history that contains <paramref name="needle"/>.</summary>
-        static bool WaitForChatFile(string workDir, string needle, int timeoutMs)
+        internal static bool WaitForChatFile(string workDir, string needle, int timeoutMs)
         {
             string chats = Path.Combine(workDir, "chats");
             Stopwatch sw = Stopwatch.StartNew();
@@ -1073,7 +966,7 @@ namespace SimpleLLMChatGUI.Tests
             return false;
         }
 
-        static bool WaitForFileContains(string path, string needle, int timeoutMs)
+        internal static bool WaitForFileContains(string path, string needle, int timeoutMs)
         {
             Stopwatch sw = Stopwatch.StartNew();
             while (sw.ElapsedMilliseconds < timeoutMs)
@@ -1094,14 +987,14 @@ namespace SimpleLLMChatGUI.Tests
         /// a plain read makes the GUI's save of layout.ini, or the CLI's swap of a chat
         /// file, fail while it is open.
         /// </summary>
-        static string ReadShared(string path)
+        internal static string ReadShared(string path)
         {
             using (FileStream file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
             using (StreamReader reader = new StreamReader(file))
                 return reader.ReadToEnd();
         }
 
-        static string DefaultModeIni(string dir)
+        internal static string DefaultModeIni(string dir)
         {
             return Path.Combine(dir, "modes", "Default", "mode.ini");
         }

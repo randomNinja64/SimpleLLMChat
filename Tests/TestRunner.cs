@@ -7,6 +7,12 @@ public static class TestRunner
     [ThreadStatic]
     private static long _currentProcessMs;
 
+    /// <summary>
+    /// When set (--only &lt;prefix&gt;), only cases whose names start with it run; the
+    /// rest are left out of the counts.
+    /// </summary>
+    public static string Only;
+
     public static int PassCount;
     public static int FailCount;
     public static int SkipCount;
@@ -26,6 +32,8 @@ public static class TestRunner
 
     public static void Run(string name, Action action)
     {
+        if (Only != null && !name.StartsWith(Only, StringComparison.OrdinalIgnoreCase))
+            return;
         _currentProcessMs = 0;
         Stopwatch sw = Stopwatch.StartNew();
         string detail = null;
@@ -78,9 +86,21 @@ public static class SuiteMain
         return null;
     }
 
+    public static string ParseOnly(string[] args)
+    {
+        if (args == null) return null;
+        for (int i = 0; i < args.Length; i++)
+        {
+            if (args[i] == "--only" && i + 1 < args.Length)
+                return args[i + 1];
+        }
+        return null;
+    }
+
     public static int Run(string suiteName, string[] args, Action runTests)
     {
         TestRunner.ResetCounts();
+        TestRunner.Only = ParseOnly(args);
         string logPath = ParseLogPath(args);
         TestLog.Open(suiteName, logPath);
         Stopwatch sw = Stopwatch.StartNew();

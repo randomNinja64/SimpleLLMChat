@@ -139,10 +139,10 @@ namespace SimpleLLMChatCLI
                 return 0;
             if (char.IsHighSurrogate(c))
                 return 2;
-            if ((c >= 'ᄀ' && c <= 'ᅟ') || (c >= '⺀' && c <= '꓏')
-                || (c >= '가' && c <= '힣') || (c >= '豈' && c <= '﫿')
-                || (c >= '︰' && c <= '﹏') || (c >= '＀' && c <= '｠')
-                || (c >= '￠' && c <= '￦'))
+            if ((c >= '\u1100' && c <= '\u115f') || (c >= '\u2e80' && c <= '\ua4cf')
+                || (c >= '\uac00' && c <= '\ud7a3') || (c >= '\uf900' && c <= '\ufaff')
+                || (c >= '\ufe30' && c <= '\ufe4f') || (c >= '\uff00' && c <= '\uff60')
+                || (c >= '\uffe0' && c <= '\uffe6'))
                 return 2;
             return 1;
         }

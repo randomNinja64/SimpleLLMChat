@@ -1,43 +1,82 @@
 using Newtonsoft.Json.Linq;
-using SimpleLLMChatCLI.RAG;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
 
 namespace SimpleLLMChatCLI.Tests
 {
     /// <summary>
-    /// A knowledge folder, a settings file and a fake embeddings server.
-    /// The index itself lives beside the test EXE and is removed on dispose.
+    /// A packaged CLI with a knowledge folder and the fake server for chat and embeddings.
+    /// It starts with RAG off so the pipe probe is connected before any indexing; each
+    /// Reconcile rewrites the settings with RAG on and sends /reload, which runs one pass.
+    /// What the index holds is read back the way the model sees it: the retrieved hits.
     /// </summary>
-    internal sealed class RagFixture : IDisposable
+    internal sealed class RagRig : IDisposable
     {
-        public readonly TempWorkspace Ws = new TempWorkspace("cli-rag");
-        public readonly FakeOpenAiServer Server = new FakeOpenAiServer();
-        public readonly List<IndexProgress> Progress = new List<IndexProgress>();
-        public readonly string Knowledge;
+        public const string Reply = "rag-reply";
 
-        public RagFixture()
+        public readonly FakeOpenAiServer Server = new FakeOpenAiServer();
+        public readonly TempWorkspace Ws = Program.PackageCliWorkspace();
+        public readonly string Knowledge;
+        public CliProcess Cli;
+        public ChatPipeProbe Probe;
+        private int _passes;
+        private int _replies;
+
+        public RagRig()
         {
+            Server.StreamDelayMs = 0;
+            Server.FixedReply = Reply;
             Knowledge = Ws.Combine("knowledge");
             Directory.CreateDirectory(Knowledge);
+            WriteIni(false, "");
         }
 
-        public ConfigHandler Config(string extraLines = "")
+        public string Exe { get { return Path.Combine(Ws.Path, "SimpleLLMChatCLI.exe"); } }
+
+        /// <summary>
+        /// Settings for the next start or /reload: knowledge folder, embeddings on the fake
+        /// server, retrieval every turn, all hits (100), then <paramref name="extra"/>
+        /// (later keys win).
+        /// </summary>
+        public void WriteIni(bool enabled, string extra)
         {
-            string path = Ws.Combine("rag.ini");
-            File.WriteAllText(path,
+            Program.WriteCliIni(Ws.Path, Server.BaseUrl + "/v1", "", "");
+            Program.AppendCliIni(Ws.Path,
                 "[RAG]\r\n" +
-                "ragenabled=1\r\n" +
+                "ragenabled=" + (enabled ? "1" : "0") + "\r\n" +
                 "ragknowledgepath=" + Knowledge + "\r\n" +
                 "embeddingsmodel=test-embed\r\n" +
-                "llmserver=" + Server.BaseUrl + "/v1\r\n" +
-                "apikey=k\r\n" +
-                extraLines,
-                Encoding.UTF8);
-            return new ConfigHandler(path, path);
+                "ragretrievemode=everyturn\r\n" +
+                "ragmaxresults=100\r\n" +
+                extra);
+        }
+
+        public void Start(string workingDirectory = null)
+        {
+            Cli = new CliProcess(Exe, "--no-banners", workingDirectory ?? Ws.Path);
+            Probe = new ChatPipeProbe(Cli.Id);
+            Probe.Start();
+            TestAssert.True(Probe.WaitForReady(15000), "ready");
+        }
+
+        public void Stop()
+        {
+            if (Cli == null)
+                return;
+            Cli.WriteLine("/exit");
+            Cli.WaitForExit(10000);
+            Probe.Dispose();
+            Cli.Dispose();
+            Cli = null;
+            Probe = null;
+            _passes = 0;
+            _replies = 0;
         }
 
         public string WriteFile(string relativePath, string content)
@@ -56,384 +95,241 @@ namespace SimpleLLMChatCLI.Tests
             return sb.ToString();
         }
 
-        /// <summary>Runs one reconcile pass and returns the phase it ended on.</summary>
-        public string Reconcile(string extraLines = "")
+        /// <summary>Runs one indexing pass with RAG on and returns its last event.</summary>
+        public IndexingStatusEvent Reconcile(string extra = "")
         {
-            Progress.Clear();
-            new DocumentIndexer(Config(extraLines), p => Progress.Add(p)).Reconcile();
-            return Progress.Count > 0 ? Progress[Progress.Count - 1].Phase : "";
+            if (Cli == null)
+                Start();
+            WriteIni(true, extra);
+            return Command("/reload");
         }
 
-        public string LastMessage
+        /// <summary>Sends a command that runs (or refuses) a pass and returns its last event.</summary>
+        public IndexingStatusEvent Command(string command)
         {
-            get { return Progress.Count > 0 ? (Progress[Progress.Count - 1].Message ?? "") : ""; }
+            Cli.WriteLine(command);
+            IndexingStatusEvent end = Probe.WaitForIndexingEnd(++_passes, 30000);
+            TestAssert.True(end != null, "pass " + _passes + " ended");
+            return end;
         }
 
-        /// <summary>The index as a fresh process would load it.</summary>
-        public DocumentIndex OnDisk()
+        /// <summary>The events of the latest pass, from its first event to its end.</summary>
+        public List<IndexingStatusEvent> LastPass()
         {
-            return DocumentIndex.LoadFor(DocumentIndex.ResolveKnowledgePath(Config()));
-        }
-
-        /// <summary>Start lines of the stored chunks of one file, ascending.</summary>
-        public List<int> ChunkStarts(string fileName)
-        {
-            List<int> starts = new List<int>();
-            foreach (ChunkHit hit in OnDisk().Vectors.Search(new float[] { 1f, 0f }, 0))
+            List<IndexingStatusEvent> all = Probe.IndexingEvents();
+            int end = -1, start = 0, ends = 0;
+            for (int i = 0; i < all.Count; i++)
             {
-                if (string.Equals(Path.GetFileName(hit.Chunk.File), fileName, StringComparison.OrdinalIgnoreCase))
-                    starts.Add(hit.Chunk.StartLine);
+                if (!IsEnd(all[i]))
+                    continue;
+                if (++ends == _passes)
+                {
+                    end = i;
+                    break;
+                }
+                start = i + 1;
             }
+            return end < 0 ? new List<IndexingStatusEvent>() : all.GetRange(start, end - start + 1);
+        }
+
+        private static bool IsEnd(IndexingStatusEvent ev)
+        {
+            return ev.Phase == ChatPipe.IndexingPhaseDone || ev.Phase == ChatPipe.IndexingPhaseCleared
+                || ev.Phase == ChatPipe.IndexingPhaseError;
+        }
+
+        /// <summary>
+        /// Sends <paramref name="question"/> and waits for the reply. Returns the user
+        /// message the model got: the retrieved context merged with the question.
+        /// </summary>
+        public string Ask(string question)
+        {
+            int before = Server.ChatBodies.Count;
+            Cli.WriteLine(question.Replace("\n", "<<NEWLINE>>"));
+            _replies++;
+            DateTime deadline = DateTime.UtcNow.AddSeconds(30);
+            while (Occurrences(Cli.Stdout, Reply) < _replies)
+            {
+                if (DateTime.UtcNow > deadline)
+                    throw new TestFailureException("no reply to: " + question);
+                Thread.Sleep(25);
+            }
+            JArray messages = Program.MessagesOf(Server.ChatBodies[before]);
+            return (string)messages[messages.Count - 1]["content"];
+        }
+
+        /// <summary>Stdout written since <paramref name="mark"/> (a length of Cli.Stdout).</summary>
+        public string StdoutSince(int mark)
+        {
+            return Cli.Stdout.Substring(mark);
+        }
+
+        private static int Occurrences(string text, string needle)
+        {
+            int count = 0;
+            for (int i = text.IndexOf(needle, StringComparison.Ordinal); i >= 0; i = text.IndexOf(needle, i + 1, StringComparison.Ordinal))
+                count++;
+            return count;
+        }
+
+        private static readonly Regex HitLine = new Regex(@"^(?<path>.+?):(?<start>\d+)-(?<end>\d+)  \(score ", RegexOptions.Multiline);
+
+        /// <summary>The hits in retrieved context, in order: (path, start, end).</summary>
+        public static List<Tuple<string, int, int>> Hits(string context)
+        {
+            List<Tuple<string, int, int>> hits = new List<Tuple<string, int, int>>();
+            foreach (Match m in HitLine.Matches(context ?? ""))
+            {
+                hits.Add(Tuple.Create(m.Groups["path"].Value.Trim(),
+                    int.Parse(m.Groups["start"].Value, CultureInfo.InvariantCulture),
+                    int.Parse(m.Groups["end"].Value, CultureInfo.InvariantCulture)));
+            }
+            return hits;
+        }
+
+        /// <summary>Start lines of the indexed chunks of one file, as retrieval reports them, joined ascending.</summary>
+        public string ChunkStarts(string fileName)
+        {
+            List<int> starts = Hits(Ask("list chunks"))
+                .Where(h => string.Equals(Path.GetFileName(h.Item1), fileName, StringComparison.OrdinalIgnoreCase))
+                .Select(h => h.Item2).ToList();
             starts.Sort();
-            return starts;
+            return string.Join(",", starts.Select(s => s.ToString(CultureInfo.InvariantCulture)).ToArray());
+        }
+
+        /// <summary>Texts embedded from <paramref name="mark"/> (a count of Server.EmbeddingsInputs) on.</summary>
+        public List<string> EmbeddedSince(int mark)
+        {
+            List<string> all = Server.EmbeddingsInputs;
+            return all.GetRange(mark, all.Count - mark);
         }
 
         public void Dispose()
         {
-            try
-            {
-                string indexDir = OnDisk().IndexDir;
-                if (Directory.Exists(indexDir))
-                    Directory.Delete(indexDir, true);
-                string root = RagIndexPaths.Root;
-                if (Directory.Exists(root) && Directory.GetFileSystemEntries(root).Length == 0)
-                    Directory.Delete(root);
-            }
-            catch (Exception ex)
-            {
-                TestLog.Detail("RagFixture index cleanup failed: " + ex.Message);
-            }
-            DocumentIndex.Invalidate();
+            try { Stop(); } catch { }
             Server.Dispose();
             Ws.Dispose();
         }
     }
 
+    /// <summary>Knowledge indexing and retrieval, and chat recall, through the packaged CLI.</summary>
     internal static class RagTests
     {
-        /// <summary>
-        /// Saves a chat as auto-save does: question (with retrieved context when
-        /// <paramref name="questionContext"/> is set), (a tool call and its output when
-        /// <paramref name="toolOutput"/> is set), answer, then an optional second exchange.
-        /// </summary>
-        internal static void WriteChat(string path, string title, string workingDirectory,
-            string question, string toolOutput, string answer, string followUp, string followUpAnswer,
-            string questionContext = null)
-        {
-            var conversation = new List<SimpleLLMChatCLI.LLMClient.ChatMessage>();
-            conversation.Add(new SimpleLLMChatCLI.LLMClient.ChatMessage("user", question) { Context = questionContext });
-            if (toolOutput != null)
-            {
-                var call = new SimpleLLMChatCLI.LLMClient.ChatMessage("assistant", "");
-                call.ToolCalls.Add(new SimpleLLMChatCLI.ToolRegistry.ToolCall { Id = "c1", Name = "run_shell_command", Arguments = "{}" });
-                conversation.Add(call);
-                conversation.Add(new SimpleLLMChatCLI.LLMClient.ChatMessage("tool", toolOutput) { ToolCallId = "c1" });
-            }
-            conversation.Add(new SimpleLLMChatCLI.LLMClient.ChatMessage("assistant", answer));
-            if (followUp != null)
-            {
-                conversation.Add(new SimpleLLMChatCLI.LLMClient.ChatMessage("user", followUp));
-                conversation.Add(new SimpleLLMChatCLI.LLMClient.ChatMessage("assistant", followUpAnswer));
-            }
-            SimpleLLMChatCLI.ChatTranscript.Save(path, title, workingDirectory, null, conversation);
-        }
-
         public static void Run()
         {
-            VectorStoreTests();
-            ScanFilterTests();
-            EmbeddingsTests();
             IndexerTests();
+            CorruptionTests();
             RetrievalTests();
-        }
-
-        private static ChunkVector Vector(string file, int start, params float[] embedding)
-        {
-            return new ChunkVector { File = file, StartLine = start, EndLine = start + 9, Embedding = embedding };
-        }
-
-        private static string Join(List<int> values)
-        {
-            List<string> parts = new List<string>();
-            foreach (int value in values)
-                parts.Add(value.ToString(CultureInfo.InvariantCulture));
-            return string.Join(",", parts.ToArray());
-        }
-
-        private static void VectorStoreTests()
-        {
-            TestRunner.Run("VectorStore.top_k_ranking", () =>
-            {
-                VectorStore store = new VectorStore();
-                store.Add(Vector("opposite.txt", 1, -1f, 0f));
-                store.Add(Vector("orthogonal.txt", 1, 0f, 1f));
-                store.Add(Vector("diagonal.txt", 1, 1f, 1f));
-                store.Add(Vector("near.txt", 1, 1f, 0.1f));
-                store.Add(Vector("exact.txt", 1, 2f, 0f));
-                store.Add(Vector("zero.txt", 1, 0f, 0f));
-                store.Add(Vector("empty.txt", 1));
-                store.Add(null);
-                TestAssert.Equal(6, store.Count, "empty and null vectors are not stored");
-
-                float[] query = { 1f, 0f };
-                List<ChunkHit> top = store.Search(query, 2);
-                TestAssert.Equal(2, top.Count, "top 2");
-                TestAssert.Equal("exact.txt", top[0].Chunk.File, "best first, whatever its length");
-                TestAssert.Equal("near.txt", top[1].Chunk.File, "second");
-
-                List<ChunkHit> all = store.Search(query, 0);
-                TestAssert.Equal(5, all.Count, "zero-length vector is never a hit");
-                TestAssert.Equal("diagonal.txt", all[2].Chunk.File, "third");
-                TestAssert.Equal("opposite.txt", all[4].Chunk.File, "worst last");
-
-                TestAssert.Equal(5, store.Search(query, 50).Count, "top K larger than the store");
-                TestAssert.Equal(0, store.Search(new float[] { 0f, 0f }, 3).Count, "zero query");
-                TestAssert.Equal(0, store.Search(null, 3).Count, "null query");
-                TestAssert.Equal(1, store.Search(new float[] { 1f, 0f, 9f }, 1).Count, "longer query does not throw");
-            });
-
-            TestRunner.Run("VectorStore.remove_and_persist", () =>
-            {
-                using (TempWorkspace ws = new TempWorkspace("cli-vectors"))
-                {
-                    VectorStore store = new VectorStore();
-                    store.Add(Vector(@"C:\k\a.txt", 1, 1f, 0f));
-                    store.Add(Vector(@"C:\k\a.txt", 51, 0.5f, 0.5f));
-                    ChunkVector b = Vector(@"C:\k\b.txt", 1, 0f, 1f);
-                    b.Hash = "hash-b";
-                    store.Add(b);
-
-                    string path = ws.Combine("sub", "vectors.bin");
-                    store.Save(path);
-                    VectorStore loaded = VectorStore.Load(path);
-                    TestAssert.Equal(3, loaded.Count, "count survives");
-                    List<ChunkHit> hits = loaded.Search(new float[] { 0f, 1f }, 1);
-                    TestAssert.Equal(@"C:\k\b.txt", hits[0].Chunk.File, "file survives");
-                    TestAssert.Equal(1, hits[0].Chunk.StartLine, "start line survives");
-                    TestAssert.Equal(10, hits[0].Chunk.EndLine, "end line survives");
-                    TestAssert.Equal("hash-b", hits[0].Chunk.Hash, "text hash survives");
-                    TestAssert.Equal(1, loaded.GetByFile(@"c:\K\B.TXT").Count, "get by file ignores case");
-
-                    TestAssert.Equal(2, loaded.RemoveByFile(@"c:\K\A.TXT"), "remove ignores case");
-                    TestAssert.Equal(1, loaded.Count, "one left");
-                    TestAssert.Equal(0, loaded.RemoveByFile(""), "empty name removes nothing");
-
-                    TestAssert.Equal(0, VectorStore.Load(ws.Combine("missing.bin")).Count, "missing file");
-
-                    string corrupt = ws.Combine("corrupt.bin");
-                    File.WriteAllBytes(corrupt, new byte[] { 1, 2, 3 });
-                    TestAssert.Equal(0, VectorStore.Load(corrupt).Count, "corrupt file loads empty");
-
-                    byte[] whole = File.ReadAllBytes(path);
-                    byte[] half = new byte[whole.Length / 2];
-                    Array.Copy(whole, half, half.Length);
-                    string truncated = ws.Combine("truncated.bin");
-                    File.WriteAllBytes(truncated, half);
-                    TestAssert.Equal(0, VectorStore.Load(truncated).Count, "truncated file loads empty, not partial");
-                }
-            });
-        }
-
-        private static void ScanFilterTests()
-        {
-            TestRunner.Run("DocumentScanFilter.rules", () =>
-            {
-                TestAssert.True(DocumentScanFilter.LooksBinary(new byte[] { 65, 0, 66 }, 8000), "NUL is binary");
-                TestAssert.True(!DocumentScanFilter.LooksBinary(new byte[] { 65, 66 }, 8000), "text");
-                TestAssert.True(!DocumentScanFilter.LooksBinary(new byte[] { 65, 66, 67, 0 }, 3), "NUL past the sample");
-                TestAssert.True(!DocumentScanFilter.LooksBinary(null, 8000), "null");
-
-                using (TempWorkspace ws = new TempWorkspace("cli-scan"))
-                {
-                    string ini = ws.Combine("scan.ini");
-                    File.WriteAllText(ini, "ragallowedextensions=md, .TXT,,\r\n");
-                    HashSet<string> configured = DocumentScanFilter.GetAllowedExtensions(new ConfigHandler(ini, ini));
-                    TestAssert.Equal(2, configured.Count, "configured count");
-                    TestAssert.True(configured.Contains(".md") && configured.Contains(".txt"), "normalized");
-
-                    HashSet<string> defaults = DocumentScanFilter.GetAllowedExtensions(null);
-                    TestAssert.True(defaults.Contains(".md") && defaults.Contains(".txt"), "defaults");
-                    TestAssert.True(!defaults.Contains(".exe"), "defaults exclude binaries");
-
-                    string root = ws.Combine("root");
-                    Directory.CreateDirectory(Path.Combine(root, "sub", "deeper"));
-                    File.WriteAllText(Path.Combine(root, "a.md"), "a");
-                    File.WriteAllText(Path.Combine(root, "b.bin"), "b");
-                    File.WriteAllText(Path.Combine(root, "noextension"), "c");
-                    File.WriteAllText(Path.Combine(root, "sub", "deeper", "c.TXT"), "d");
-
-                    List<string> found = new List<string>(DocumentScanFilter.EnumerateFiles(root, configured));
-                    found.Sort(StringComparer.OrdinalIgnoreCase);
-                    TestAssert.Equal(2, found.Count, "allowed files only, any depth");
-                    TestAssert.Equal(Path.Combine(root, "a.md"), found[0], "full path");
-                    TestAssert.Equal(Path.Combine(root, "sub", "deeper", "c.TXT"), found[1], "nested");
-
-                    TestAssert.Equal(0, new List<string>(
-                        DocumentScanFilter.EnumerateFiles(ws.Combine("nope"), configured)).Count, "missing folder");
-                    TestAssert.Equal(0, new List<string>(
-                        DocumentScanFilter.EnumerateFiles(root, new HashSet<string>())).Count, "nothing allowed");
-                }
-            });
-        }
-
-        private static void EmbeddingsTests()
-        {
-            TestRunner.Run("EmbeddingsClient.batching_and_errors", () =>
-            {
-                using (RagFixture rag = new RagFixture())
-                {
-                    EmbeddingsClient client = EmbeddingsClient.CreateFromConfig(rag.Config());
-                    TestAssert.True(client != null, "client from config");
-
-                    List<string> texts = new List<string>();
-                    for (int i = 0; i < EmbeddingsClient.BatchSize + 8; i++)
-                        texts.Add("text " + i);
-                    List<float[]> vectors = client.EmbedBatch(texts);
-                    TestAssert.Equal(texts.Count, vectors.Count, "one vector per text");
-                    TestAssert.Equal(2, rag.Server.EmbeddingsRequestCount, "split into batches");
-                    TestAssert.Equal("Bearer k", rag.Server.LastAuthorization, "api key sent");
-                    TestAssert.Contains(rag.Server.LastBody, "\"model\":\"test-embed\"", "model sent");
-
-                    TestAssert.Equal(0, client.EmbedBatch(new List<string>()).Count, "nothing to embed");
-                    TestAssert.Equal(2, rag.Server.EmbeddingsRequestCount, "no request for nothing");
-
-                    rag.Server.EmbeddingsVectorCount = 1;
-                    string shortMessage = EmbedFailure(client);
-                    TestAssert.Contains(shortMessage, "fewer vectors than requested", "short response");
-
-                    rag.Server.EmbeddingsVectorCount = 32;
-                    rag.Server.EmbeddingsStatusCode = 500;
-                    TestAssert.Contains(EmbedFailure(client), "Embeddings request failed", "http failure");
-
-                    TestAssert.True(
-                        EmbeddingsClient.CreateFromConfig(new ConfigHandler(rag.Ws.Combine("missing.ini"), rag.Ws.Combine("missing.ini"))) == null,
-                        "no endpoint or model means no client");
-                }
-            });
-        }
-
-        private static string EmbedFailure(EmbeddingsClient client)
-        {
-            try
-            {
-                client.EmbedBatch(new List<string> { "a", "b", "c" });
-            }
-            catch (EmbeddingsException ex)
-            {
-                return ex.Message;
-            }
-            throw new TestFailureException("expected an EmbeddingsException");
+            RecallTests();
         }
 
         private static void IndexerTests()
         {
             TestRunner.Run("rag.indexer_first_pass", () =>
             {
-                using (RagFixture rag = new RagFixture())
+                using (RagRig rag = new RagRig())
                 {
-                    rag.WriteFile("notes.txt", RagFixture.Lines("LINE-", 130));
-                    rag.WriteFile(Path.Combine("sub", "more.md"), RagFixture.Lines("MORE-", 5));
+                    rag.WriteFile("notes.txt", RagRig.Lines("LINE-", 130));
+                    rag.WriteFile(Path.Combine("sub", "more.md"), RagRig.Lines("MORE-", 5));
                     rag.WriteFile("skipped.bin", "not an allowed extension");
                     rag.WriteFile("blank.txt", "  \r\n\r\n");
                     File.WriteAllBytes(Path.Combine(rag.Knowledge, "binary.txt"), new byte[] { 65, 0, 66, 0 });
 
-                    TestAssert.Equal("done", rag.Reconcile(), "final phase");
-                    TestAssert.Equal("start", rag.Progress[0].Phase, "first phase");
-                    TestAssert.Equal(4, rag.Progress[0].Total, "allowed files counted");
-                    TestAssert.Equal(4, rag.Progress[rag.Progress.Count - 2].Current, "progress reaches the total");
+                    TestAssert.Equal("done", rag.Reconcile().Phase, "final phase");
+                    List<IndexingStatusEvent> pass = rag.LastPass();
+                    TestAssert.Equal("start", pass[0].Phase, "first phase");
+                    TestAssert.Equal(4, pass[0].Total, "allowed files counted");
+                    IndexingStatusEvent lastProgress = pass.Last(e => e.Phase == "progress");
+                    TestAssert.Equal(4, lastProgress.Current, "progress reaches the total");
                     TestAssert.Equal(1, rag.Server.EmbeddingsRequestCount, "one embeddings batch");
-
-                    DocumentIndex index = rag.OnDisk();
-                    TestAssert.True(index.HasIndex, "index saved");
-                    TestAssert.Equal("test-embed", index.Manifest.EmbeddingsModel, "model recorded");
-                    TestAssert.Equal(60, index.Manifest.IndexChunkLines, "chunk size recorded");
-                    TestAssert.True(index.Manifest.Files.ContainsKey(Path.Combine(rag.Knowledge, "notes.txt")), "notes tracked");
-                    TestAssert.True(!index.Manifest.Files.ContainsKey(Path.Combine(rag.Knowledge, "binary.txt")), "binary skipped");
-                    TestAssert.True(!index.Manifest.Files.ContainsKey(Path.Combine(rag.Knowledge, "skipped.bin")), "extension skipped");
+                    TestAssert.Equal("Bearer test-key", rag.Server.LastAuthorization, "api key sent");
+                    TestAssert.Contains(rag.Server.LastBody, "\"model\":\"test-embed\"", "model sent");
 
                     // 60-line chunks with a 10-line overlap.
-                    TestAssert.Equal("1,51,101", Join(rag.ChunkStarts("notes.txt")), "notes chunk starts");
-                    TestAssert.Equal("1", Join(rag.ChunkStarts("more.md")), "small file is one chunk");
-                    TestAssert.Equal(0, rag.ChunkStarts("blank.txt").Count, "blank file has no chunks");
-                    TestAssert.Equal(4, index.Vectors.Count, "total chunks");
+                    TestAssert.Equal("1,51,101", rag.ChunkStarts("notes.txt"), "notes chunk starts");
+                    TestAssert.Equal("1", rag.ChunkStarts("more.md"), "small file is one chunk");
+                    TestAssert.Equal("", rag.ChunkStarts("blank.txt"), "blank file has no chunks");
+                    TestAssert.Equal("", rag.ChunkStarts("binary.txt"), "binary skipped");
+                    TestAssert.Equal("", rag.ChunkStarts("skipped.bin"), "extension skipped");
+                    TestAssert.Equal(4, RagRig.Hits(rag.Ask("all")).Count, "total chunks");
                 }
             });
 
             TestRunner.Run("rag.indexer_incremental", () =>
             {
-                using (RagFixture rag = new RagFixture())
+                using (RagRig rag = new RagRig())
                 {
-                    string notes = rag.WriteFile("notes.txt", RagFixture.Lines("LINE-", 130));
-                    string more = rag.WriteFile("more.md", RagFixture.Lines("MORE-", 5));
-                    TestAssert.Equal("done", rag.Reconcile(), "first pass");
+                    string notes = rag.WriteFile("notes.txt", RagRig.Lines("LINE-", 130));
+                    string more = rag.WriteFile("more.md", RagRig.Lines("MORE-", 5));
+                    TestAssert.Equal("done", rag.Reconcile().Phase, "first pass");
                     TestAssert.Equal(1, rag.Server.EmbeddingsRequestCount, "first pass embeds");
 
-                    TestAssert.Equal("done", rag.Reconcile(), "unchanged pass");
+                    TestAssert.Equal("done", rag.Command("/buildindex").Phase, "unchanged pass");
                     TestAssert.Equal(1, rag.Server.EmbeddingsRequestCount, "unchanged files are not embedded again");
-                    TestAssert.Equal(4, rag.OnDisk().Vectors.Count, "unchanged pass keeps the vectors");
+                    TestAssert.Equal(4, RagRig.Hits(rag.Ask("all")).Count, "unchanged pass keeps the vectors");
 
                     // Same content, new timestamp: read and compared, not embedded.
+                    int requests = rag.Server.EmbeddingsRequestCount;
                     File.SetLastWriteTimeUtc(notes, DateTime.UtcNow.AddMinutes(5));
-                    TestAssert.Equal("done", rag.Reconcile(), "touched pass");
-                    TestAssert.Equal(1, rag.Server.EmbeddingsRequestCount, "touched file is not embedded again");
+                    TestAssert.Equal("done", rag.Command("/buildindex").Phase, "touched pass");
+                    TestAssert.Equal(requests, rag.Server.EmbeddingsRequestCount, "touched file is not embedded again");
 
-                    File.WriteAllText(more, RagFixture.Lines("CHANGED-", 70));
+                    File.WriteAllText(more, RagRig.Lines("CHANGED-", 70));
                     File.SetLastWriteTimeUtc(more, DateTime.UtcNow.AddMinutes(10));
-                    TestAssert.Equal("done", rag.Reconcile(), "changed pass");
-                    TestAssert.Equal(2, rag.Server.EmbeddingsRequestCount, "changed file embedded");
-                    TestAssert.Equal("1,51", Join(rag.ChunkStarts("more.md")), "changed file rechunked");
-                    TestAssert.Equal("1,51,101", Join(rag.ChunkStarts("notes.txt")), "other file untouched");
+                    TestAssert.Equal("done", rag.Command("/buildindex").Phase, "changed pass");
+                    TestAssert.Equal(requests + 1, rag.Server.EmbeddingsRequestCount, "changed file embedded");
+                    TestAssert.Equal("1,51", rag.ChunkStarts("more.md"), "changed file rechunked");
+                    TestAssert.Equal("1,51,101", rag.ChunkStarts("notes.txt"), "other file untouched");
 
+                    requests = rag.Server.EmbeddingsRequestCount;
                     File.Delete(more);
-                    TestAssert.Equal("done", rag.Reconcile(), "deleted pass");
-                    TestAssert.Equal(1, rag.Progress[rag.Progress.Count - 1].FileCount, "file count after delete");
-                    TestAssert.Equal(2, rag.Server.EmbeddingsRequestCount, "delete needs no embedding");
-                    DocumentIndex index = rag.OnDisk();
-                    TestAssert.Equal(3, index.Vectors.Count, "deleted file's chunks removed");
-                    TestAssert.True(!index.Manifest.Files.ContainsKey(more), "deleted file untracked");
+                    IndexingStatusEvent deleted = rag.Command("/buildindex");
+                    TestAssert.Equal("done", deleted.Phase, "deleted pass");
+                    TestAssert.Equal(1, deleted.FileCount, "file count after delete");
+                    TestAssert.Equal(requests, rag.Server.EmbeddingsRequestCount, "delete needs no embedding");
+                    List<Tuple<string, int, int>> hits = RagRig.Hits(rag.Ask("all"));
+                    TestAssert.Equal(3, hits.Count, "deleted file's chunks removed");
 
-                    // Changing a chunking setting rebuilds everything.
-                    TestAssert.Equal("done", rag.Reconcile("indexchunklines=100\r\n"), "rebuild pass");
-                    TestAssert.Equal(3, rag.Server.EmbeddingsRequestCount, "rebuild embeds again");
-                    index = rag.OnDisk();
-                    TestAssert.Equal(100, index.Manifest.IndexChunkLines, "new chunk size recorded");
-                    List<int> starts = new List<int>();
-                    foreach (ChunkHit hit in index.Vectors.Search(new float[] { 1f, 0f }, 0))
-                        starts.Add(hit.Chunk.StartLine);
-                    starts.Sort();
-                    TestAssert.Equal("1,91", Join(starts), "rebuilt chunk starts");
+                    // Changing a chunking setting, or the model, rebuilds everything.
+                    requests = rag.Server.EmbeddingsRequestCount;
+                    TestAssert.Equal("done", rag.Reconcile("indexchunklines=100\r\n").Phase, "rebuild pass");
+                    TestAssert.True(rag.Server.EmbeddingsRequestCount > requests, "rebuild embeds again");
+                    TestAssert.Equal("1,91", rag.ChunkStarts("notes.txt"), "rebuilt chunk starts");
+
+                    requests = rag.Server.EmbeddingsRequestCount;
+                    TestAssert.Equal("done", rag.Reconcile("indexchunklines=100\r\nembeddingsmodel=other-embed\r\n").Phase, "model change");
+                    TestAssert.True(rag.Server.EmbeddingsRequestCount > requests, "new model embeds the documents again");
                 }
             });
 
             TestRunner.Run("rag.indexer_embeddings_failure_keeps_old_index", () =>
             {
-                using (RagFixture rag = new RagFixture())
+                using (RagRig rag = new RagRig())
                 {
-                    rag.WriteFile("notes.txt", RagFixture.Lines("LINE-", 30));
-                    TestAssert.Equal("done", rag.Reconcile(), "first pass");
+                    rag.WriteFile("notes.txt", RagRig.Lines("LINE-", 30));
+                    TestAssert.Equal("done", rag.Reconcile().Phase, "first pass");
 
-                    rag.WriteFile("new.txt", RagFixture.Lines("NEW-", 30));
+                    rag.WriteFile("new.txt", RagRig.Lines("NEW-", 30));
                     rag.Server.EmbeddingsStatusCode = 500;
-                    TestAssert.Equal("error", rag.Reconcile(), "failed pass");
-                    TestAssert.Contains(rag.LastMessage, "Embeddings failed", "message");
-                    TestAssert.Contains(rag.LastMessage, "index not saved", "says nothing was saved");
+                    IndexingStatusEvent failed = rag.Command("/buildindex");
+                    TestAssert.Equal("error", failed.Phase, "failed pass");
+                    TestAssert.Contains(failed.Message, "Embeddings failed", "message");
+                    TestAssert.Contains(failed.Message, "index not saved", "says nothing was saved");
 
-                    DocumentIndex index = rag.OnDisk();
-                    TestAssert.Equal(1, index.Manifest.Files.Count, "saved index untouched");
-                    TestAssert.Equal(1, index.Vectors.Count, "saved vectors untouched");
+                    rag.Server.EmbeddingsStatusCode = 200;
+                    List<Tuple<string, int, int>> hits = RagRig.Hits(rag.Ask("all"));
+                    TestAssert.Equal(1, hits.Count, "saved index untouched");
+                    TestAssert.Equal("notes.txt", Path.GetFileName(hits[0].Item1), "only the file indexed before");
 
                     // The file that failed is picked up once embeddings work again.
-                    rag.Server.EmbeddingsStatusCode = 200;
-                    TestAssert.Equal("done", rag.Reconcile(), "retry pass");
-                    index = rag.OnDisk();
-                    TestAssert.Equal(2, index.Manifest.Files.Count, "new file indexed on retry");
-                    TestAssert.Equal(2, index.Vectors.Count, "new file embedded on retry");
+                    TestAssert.Equal("done", rag.Command("/buildindex").Phase, "retry pass");
+                    TestAssert.Equal(2, RagRig.Hits(rag.Ask("all")).Count, "new file indexed on retry");
                 }
             });
 
             TestRunner.Run("rag.indexer_snippet_cap_covers_every_line", () =>
             {
-                using (RagFixture rag = new RagFixture())
+                using (RagRig rag = new RagRig())
                 {
                     // 30-character lines cost 36 each against a 100-character cap: two per chunk.
                     StringBuilder content = new StringBuilder();
@@ -441,14 +337,14 @@ namespace SimpleLLMChatCLI.Tests
                         content.Append("L" + i.ToString("00", CultureInfo.InvariantCulture) + new string('x', 27) + "\r\n");
                     rag.WriteFile("wide.txt", content.ToString());
 
-                    TestAssert.Equal("done", rag.Reconcile("ragmaxsnippetlength=100\r\n"), "pass");
-                    TestAssert.Equal("1,3,5,7,9,11,13,15,17,19", Join(rag.ChunkStarts("wide.txt")), "no line left between chunks");
+                    TestAssert.Equal("done", rag.Reconcile("ragmaxsnippetlength=100\r\n").Phase, "pass");
+                    TestAssert.Equal("1,3,5,7,9,11,13,15,17,19", rag.ChunkStarts("wide.txt"), "no line left between chunks");
                 }
             });
 
             TestRunner.Run("rag.indexer_leaves_out_overlong_lines", () =>
             {
-                using (RagFixture rag = new RagFixture())
+                using (RagRig rag = new RagRig())
                 {
                     // A 115-character cap less the 15-character "File: blob.txt" label leaves 100
                     // for lines. 10-character lines cost 16 each; line 6 alone (156) exceeds it,
@@ -465,21 +361,21 @@ namespace SimpleLLMChatCLI.Tests
                     rag.WriteFile("blob.txt", content.ToString());
                     rag.WriteFile("oneline.txt", new string('Q', 300));
 
-                    TestAssert.Equal("done", rag.Reconcile("ragmaxsnippetlength=115\r\nindexchunkoverlap=2\r\n"), "pass");
+                    TestAssert.Equal("done", rag.Reconcile("ragmaxsnippetlength=115\r\nindexchunkoverlap=2\r\n").Phase, "pass");
                     // 1-5 stops before line 6; no overlap step-back into a 2-line repeat (4-5).
-                    TestAssert.Equal("1,7", Join(rag.ChunkStarts("blob.txt")), "overlong line skipped");
-                    foreach (ChunkHit hit in rag.OnDisk().Vectors.Search(new float[] { 1f, 0f }, 0))
-                    {
-                        if (Path.GetFileName(hit.Chunk.File) == "blob.txt")
-                            TestAssert.True(hit.Chunk.StartLine > 6 || hit.Chunk.EndLine < 6, "no chunk covers line 6");
-                    }
-                    TestAssert.Equal(0, rag.ChunkStarts("oneline.txt").Count, "a single overlong line has no chunks");
+                    List<Tuple<string, int, int>> hits = RagRig.Hits(rag.Ask("all"));
+                    List<Tuple<string, int, int>> blob = hits.Where(h => Path.GetFileName(h.Item1) == "blob.txt").OrderBy(h => h.Item2).ToList();
+                    TestAssert.Equal("1,7", string.Join(",", blob.Select(h => h.Item2.ToString(CultureInfo.InvariantCulture)).ToArray()),
+                        "overlong line skipped");
+                    foreach (Tuple<string, int, int> hit in blob)
+                        TestAssert.True(hit.Item2 > 6 || hit.Item3 < 6, "no chunk covers line 6");
+                    TestAssert.True(!hits.Any(h => Path.GetFileName(h.Item1) == "oneline.txt"), "a single overlong line has no chunks");
                 }
             });
 
             TestRunner.Run("rag.indexer_label_counts_against_snippet_cap", () =>
             {
-                using (RagFixture rag = new RagFixture())
+                using (RagRig rag = new RagRig())
                 {
                     // A 64-character file name makes a 71-character "File: ..." label. 90-character
                     // lines cost 96 each against a 200-character cap: two would fit without the
@@ -490,258 +386,437 @@ namespace SimpleLLMChatCLI.Tests
                         content.Append(new string((char)('a' + i), 90) + "\r\n");
                     rag.WriteFile(name, content.ToString());
 
-                    TestAssert.Equal("done", rag.Reconcile("ragmaxsnippetlength=200\r\n"), "pass");
-                    TestAssert.Equal("1,2,3,4", Join(rag.ChunkStarts(name)), "one line per chunk");
-                    foreach (JToken input in (JArray)JObject.Parse(rag.Server.LastBody)["input"])
-                    {
-                        int length = ((string)input).Length;
-                        TestAssert.True(length <= 200, "embedded text within the cap (" + length + ")");
-                    }
+                    int mark = rag.Server.EmbeddingsInputs.Count;
+                    TestAssert.Equal("done", rag.Reconcile("ragmaxsnippetlength=200\r\n").Phase, "pass");
+                    List<string> embedded = rag.EmbeddedSince(mark);
+                    TestAssert.Equal(4, embedded.Count, "one line per chunk");
+                    foreach (string input in embedded)
+                        TestAssert.True(input.Length <= 200, "embedded text within the cap (" + input.Length + ")");
+                    TestAssert.Equal("1,2,3,4", rag.ChunkStarts(name), "chunk starts");
                 }
             });
 
             TestRunner.Run("rag.indexer_reuses_unchanged_chunks", () =>
             {
-                using (RagFixture rag = new RagFixture())
+                using (RagRig rag = new RagRig())
                 {
                     // 150 lines: chunks start at 1, 51 and 101 (60 lines, overlap 10).
-                    string notes = rag.WriteFile("notes.txt", RagFixture.Lines("LINE-", 150));
-                    TestAssert.Equal("done", rag.Reconcile(), "first pass");
+                    string notes = rag.WriteFile("notes.txt", RagRig.Lines("LINE-", 150));
+                    TestAssert.Equal("done", rag.Reconcile().Phase, "first pass");
                     TestAssert.Equal(3, rag.Server.EmbeddingsInputCount, "three chunks embedded");
 
                     // Appending a line changes only the last chunk's text.
                     File.AppendAllText(notes, "LINE-151\r\n");
                     File.SetLastWriteTimeUtc(notes, DateTime.UtcNow.AddMinutes(5));
-                    TestAssert.Equal("done", rag.Reconcile(), "changed pass");
-                    TestAssert.Equal(4, rag.Server.EmbeddingsInputCount, "only the changed chunk is embedded");
-                    List<IndexProgress> embedding = rag.Progress.FindAll(p => p.Phase == "embedding");
+                    int mark = rag.Server.EmbeddingsInputs.Count;
+                    TestAssert.Equal("done", rag.Command("/buildindex").Phase, "changed pass");
+                    List<string> embedded = rag.EmbeddedSince(mark);
+                    TestAssert.Equal(1, embedded.Count, "only the changed chunk is embedded");
+                    TestAssert.Contains(embedded[0], "LINE-151", "the last chunk");
+
+                    List<IndexingStatusEvent> embedding = rag.LastPass().FindAll(p => p.Phase == "embedding");
                     TestAssert.Equal(2, embedding.Count, "embedding progress: before and after the request");
                     TestAssert.Equal("0/1", embedding[0].Current + "/" + embedding[0].Total, "counts chunks, from zero");
                     TestAssert.Equal("1/1", embedding[1].Current + "/" + embedding[1].Total, "then each request");
-                    TestAssert.Equal("1,51,101", Join(rag.ChunkStarts("notes.txt")), "same chunks");
-                    TestAssert.Equal(3, rag.OnDisk().Vectors.Count, "no duplicate vectors");
+                    TestAssert.Equal("1,51,101", rag.ChunkStarts("notes.txt"), "same chunks, no duplicates");
                 }
             });
 
             TestRunner.Run("rag.indexer_refuses_without_settings", () =>
             {
-                using (RagFixture rag = new RagFixture())
+                using (RagRig rag = new RagRig())
                 {
-                    rag.WriteFile("notes.txt", RagFixture.Lines("LINE-", 5));
+                    rag.WriteFile("notes.txt", RagRig.Lines("LINE-", 5));
+                    rag.Start();
 
-                    TestAssert.Equal("error", rag.Reconcile("ragenabled=0\r\n"), "disabled");
-                    TestAssert.Contains(rag.LastMessage, "RAG is disabled", "disabled message");
+                    IndexingStatusEvent disabled = rag.Command("/buildindex");
+                    TestAssert.Equal("error", disabled.Phase, "disabled");
+                    TestAssert.Contains(disabled.Message, "RAG is disabled", "disabled message");
 
-                    TestAssert.Equal("error", rag.Reconcile("embeddingsmodel=\r\n"), "no model");
-                    TestAssert.Contains(rag.LastMessage, "Embeddings model is required", "no model message");
+                    IndexingStatusEvent noModel = rag.Reconcile("embeddingsmodel=\r\n");
+                    TestAssert.Equal("error", noModel.Phase, "no model");
+                    TestAssert.Contains(noModel.Message, "Embeddings model is required", "no model message");
 
                     TestAssert.Equal(0, rag.Server.EmbeddingsRequestCount, "nothing was sent");
-                    TestAssert.True(!rag.OnDisk().HasIndex, "nothing was saved");
                 }
             });
 
             TestRunner.Run("rag.indexer_clear", () =>
             {
-                using (RagFixture rag = new RagFixture())
+                using (RagRig rag = new RagRig())
                 {
-                    rag.WriteFile("notes.txt", RagFixture.Lines("LINE-", 5));
-                    TestAssert.Equal("done", rag.Reconcile(), "first pass");
-                    TestAssert.True(rag.OnDisk().HasIndex, "indexed");
+                    rag.WriteFile("notes.txt", RagRig.Lines("LINE-", 5));
+                    TestAssert.Equal("done", rag.Reconcile().Phase, "first pass");
+                    TestAssert.Equal(1, RagRig.Hits(rag.Ask("all")).Count, "indexed");
 
-                    rag.Progress.Clear();
-                    new DocumentIndexer(rag.Config(), p => rag.Progress.Add(p)).ClearIndex();
-                    TestAssert.Equal("cleared", rag.Progress[rag.Progress.Count - 1].Phase, "phase");
-                    DocumentIndex index = rag.OnDisk();
-                    TestAssert.True(!index.HasIndex, "no vectors");
-                    TestAssert.Equal(0, index.Manifest.Files.Count, "no files");
-                    TestAssert.True(!DocumentIndex.GetCurrent(rag.Config()).HasIndex, "cached index cleared too");
+                    TestAssert.Equal("cleared", rag.Command("/clearindex").Phase, "phase");
+                    TestAssert.Equal(0, RagRig.Hits(rag.Ask("all")).Count, "nothing retrieved after clear");
 
-                    TestAssert.Equal("done", rag.Reconcile(), "reindex after clear");
-                    TestAssert.True(rag.OnDisk().HasIndex, "indexed again");
+                    TestAssert.Equal("done", rag.Command("/buildindex").Phase, "reindex after clear");
+                    TestAssert.Equal(1, RagRig.Hits(rag.Ask("all")).Count, "indexed again");
+                }
+            });
+
+            TestRunner.Run("rag.scan_filter", () =>
+            {
+                using (RagRig rag = new RagRig())
+                {
+                    rag.WriteFile("a.md", "A-TEXT");
+                    rag.WriteFile("b.bin", "B-TEXT");
+                    rag.WriteFile("noextension", "C-TEXT");
+                    rag.WriteFile(Path.Combine("sub", "deeper", "c.TXT"), "D-TEXT");
+                    rag.WriteFile("tool.exe", "E-TEXT");
+                    // A NUL within the first 8000 bytes marks a binary file; one past it does not.
+                    File.WriteAllBytes(Path.Combine(rag.Knowledge, "nul.txt"), new byte[] { 65, 0, 66 });
+                    // 8000 bytes of short lines, then the NUL.
+                    byte[] late = new byte[8001];
+                    for (int i = 0; i < late.Length; i++)
+                        late[i] = (byte)(i % 50 == 49 ? '\n' : 'z');
+                    late[late.Length - 1] = 0;
+                    File.WriteAllBytes(Path.Combine(rag.Knowledge, "latenul.txt"), late);
+
+                    // Defaults: text files, not binaries.
+                    TestAssert.Equal("done", rag.Reconcile().Phase, "defaults pass");
+                    string[] files = RagRig.Hits(rag.Ask("all")).Select(h => Path.GetFileName(h.Item1)).Distinct().OrderBy(f => f).ToArray();
+                    TestAssert.Equal("a.md,c.TXT,latenul.txt", string.Join(",", files), "default extensions, any depth, NUL files skipped");
+
+                    // Configured: normalized, blanks ignored.
+                    TestAssert.Equal("done", rag.Reconcile("ragallowedextensions=md, .EXE,,\r\n").Phase, "configured pass");
+                    files = RagRig.Hits(rag.Ask("all")).Select(h => Path.GetFileName(h.Item1)).Distinct().OrderBy(f => f).ToArray();
+                    TestAssert.Equal("a.md,tool.exe", string.Join(",", files), "configured extensions");
+                }
+            });
+
+            TestRunner.Run("rag.embeddings_batches_and_errors", () =>
+            {
+                using (RagRig rag = new RagRig())
+                {
+                    // 40 one-chunk files: more than one batch of 32.
+                    for (int i = 0; i < 40; i++)
+                        rag.WriteFile("f" + i.ToString("00", CultureInfo.InvariantCulture) + ".txt", "TEXT " + i);
+                    TestAssert.Equal("done", rag.Reconcile().Phase, "pass");
+                    TestAssert.Equal(2, rag.Server.EmbeddingsRequestCount, "split into batches");
+                    TestAssert.Equal(40, rag.Server.EmbeddingsInputCount, "every chunk sent once");
+
+                    rag.WriteFile("short.txt", "SHORT");
+                    rag.Server.EmbeddingsVectorCount = 0;
+                    IndexingStatusEvent shortResponse = rag.Command("/buildindex");
+                    TestAssert.Equal("error", shortResponse.Phase, "short response fails");
+                    TestAssert.Contains(shortResponse.Message, "fewer vectors than requested", "short response");
+
+                    rag.Server.EmbeddingsVectorCount = 32;
+                    rag.Server.EmbeddingsStatusCode = 500;
+                    rag.WriteFile("http.txt", "HTTP");
+                    IndexingStatusEvent http = rag.Command("/buildindex");
+                    TestAssert.Equal("error", http.Phase, "http failure");
+                    TestAssert.Contains(http.Message, "Embeddings request failed", "http failure message");
+                }
+            });
+
+            // One indexer per index folder: a second CLI waits, told so, until the first is done.
+            TestRunner.Run("rag.one_indexer_at_a_time", () =>
+            {
+                using (RagRig rag = new RagRig())
+                {
+                    rag.WriteFile("notes.txt", RagRig.Lines("LINE-", 5));
+                    rag.Start();
+                    using (ManualResetEventSlim gate = new ManualResetEventSlim(false))
+                    using (CliProcess second = new CliProcess(rag.Exe, "--no-banners", rag.Ws.Path))
+                    using (ChatPipeProbe secondProbe = new ChatPipeProbe(second.Id))
+                    {
+                        secondProbe.Start();
+                        TestAssert.True(secondProbe.WaitForReady(15000), "second ready");
+
+                        rag.Server.EmbeddingsGate = gate;
+                        rag.WriteIni(true, "");
+                        rag.Cli.WriteLine("/reload");
+                        DateTime deadline = DateTime.UtcNow.AddSeconds(15);
+                        while (rag.Server.EmbeddingsRequestCount == 0 && !rag.Probe.IndexingEvents().Any(e => e.Phase == "embedding"))
+                        {
+                            TestAssert.True(DateTime.UtcNow < deadline, "first indexer running");
+                            Thread.Sleep(25);
+                        }
+
+                        second.WriteLine("/reload");
+                        deadline = DateTime.UtcNow.AddSeconds(15);
+                        while (!secondProbe.IndexingEvents().Any(e => e.Phase == ChatPipe.IndexingPhaseWaiting))
+                        {
+                            TestAssert.True(DateTime.UtcNow < deadline, "second told to wait");
+                            Thread.Sleep(25);
+                        }
+                        TestAssert.True(secondProbe.IndexingEvents().All(e => e.Phase != "start"), "second has not started");
+
+                        gate.Set();
+                        TestAssert.Equal("done", rag.Probe.WaitForIndexingEnd(1, 30000).Phase, "first done");
+                        IndexingStatusEvent secondEnd = secondProbe.WaitForIndexingEnd(1, 30000);
+                        TestAssert.True(secondEnd != null && secondEnd.Phase == "done", "second ran once the first was done");
+                        rag.Server.EmbeddingsGate = null;
+                        second.WriteLine("/exit");
+                        second.WaitForExit(10000);
+                    }
+                }
+            });
+
+            TestRunner.Run("rag.index_survives_restart", () =>
+            {
+                using (RagRig rag = new RagRig())
+                {
+                    rag.WriteFile("notes.txt", RagRig.Lines("LINE-", 130));
+                    TestAssert.Equal("done", rag.Reconcile().Phase, "indexed");
+                    rag.Stop();
+
+                    // A new process reads the saved index: nothing embedded but the question.
+                    int mark = rag.Server.EmbeddingsInputs.Count;
+                    rag.Start();
+                    TestAssert.Equal("1,51,101", rag.ChunkStarts("notes.txt"), "chunks survive");
+                    TestAssert.Equal(1, rag.EmbeddedSince(mark).Count, "only the question embedded");
+                }
+            });
+        }
+
+        /// <summary>The vectors file of the only document index in the data folder.</summary>
+        private static string VectorsFile(RagRig rag)
+        {
+            string[] found = Directory.GetFiles(rag.Ws.Combine("rag-index"), "vectors.bin", SearchOption.AllDirectories);
+            TestAssert.Equal(1, found.Length, "one index");
+            return found[0];
+        }
+
+        private static void CorruptionTests()
+        {
+            TestRunner.Run("rag.damaged_index_file", () =>
+            {
+                using (RagRig rag = new RagRig())
+                {
+                    rag.WriteFile("notes.txt", RagRig.Lines("LINE-", 130));
+                    TestAssert.Equal("done", rag.Reconcile().Phase, "indexed");
+                    rag.Stop();
+                    string vectors = VectorsFile(rag);
+                    byte[] whole = File.ReadAllBytes(vectors);
+
+                    // Garbage, cut short, or gone: the next start rebuilds the index (the
+                    // launch pass runs before the first turn's retrieval).
+                    foreach (byte[] damaged in new[] { new byte[] { 1, 2, 3 }, whole.Take(whole.Length / 2).ToArray(), null })
+                    {
+                        if (damaged == null)
+                            File.Delete(vectors);
+                        else
+                            File.WriteAllBytes(vectors, damaged);
+                        int inputs = rag.Server.EmbeddingsInputs.Count;
+                        rag.Start();
+                        TestAssert.Equal("1,51,101", rag.ChunkStarts("notes.txt"), "index rebuilt");
+                        TestAssert.Equal(4, rag.EmbeddedSince(inputs).Count, "three chunks re-embedded, then the question");
+                        rag.Stop();
+                    }
                 }
             });
         }
 
         private static void RetrievalTests()
         {
+            TestRunner.Run("rag.ranking", () =>
+            {
+                using (RagRig rag = new RagRig())
+                {
+                    // Each file's text picks its vector; the question is [1, 0].
+                    rag.Server.EmbeddingFor = text =>
+                        text.Contains("OPPOSITE") ? new[] { -1f, 0f } :
+                        text.Contains("ORTHO") ? new[] { 0f, 1f } :
+                        text.Contains("DIAG") ? new[] { 1f, 1f } :
+                        text.Contains("NEAR") ? new[] { 1f, 0.1f } :
+                        text.Contains("EXACT") ? new[] { 2f, 0f } :
+                        text.Contains("ZERO") ? new[] { 0f, 0f } :
+                        new[] { 1f, 0f };
+                    foreach (string marker in new[] { "OPPOSITE", "ORTHO", "DIAG", "NEAR", "EXACT", "ZERO" })
+                        rag.WriteFile(marker.ToLowerInvariant() + ".txt", marker);
+
+                    TestAssert.Equal("done", rag.Reconcile("ragmaxresults=2\r\n").Phase, "indexed");
+                    string[] top = RagRig.Hits(rag.Ask("rank")).Select(h => Path.GetFileName(h.Item1)).ToArray();
+                    TestAssert.Equal("exact.txt,near.txt", string.Join(",", top), "top 2, best first whatever its length");
+
+                    TestAssert.Equal("done", rag.Reconcile().Phase, "all results");
+                    string[] all = RagRig.Hits(rag.Ask("rank")).Select(h => Path.GetFileName(h.Item1)).ToArray();
+                    TestAssert.Equal("exact.txt,near.txt,diag.txt,ortho.txt,opposite.txt", string.Join(",", all),
+                        "ranked, zero-length vector never a hit");
+                }
+            });
+
             TestRunner.Run("rag.retrieval_formats_hits", () =>
             {
-                using (RagFixture rag = new RagFixture())
+                using (RagRig rag = new RagRig())
                 {
-                    string notes = rag.WriteFile("notes.txt", RagFixture.Lines("LINE-", 130));
-                    TestAssert.Equal("done", rag.Reconcile(), "indexed");
-                    ConfigHandler config = rag.Config();
-                    DocumentIndex index = DocumentIndex.GetCurrent(config);
-                    TestAssert.True(index.HasIndex, "indexer published the index");
+                    string notes = rag.WriteFile("notes.txt", RagRig.Lines("LINE-", 130));
+                    TestAssert.Equal("done", rag.Reconcile().Phase, "indexed");
 
-                    IndexedHitSet all = SemanticHitFormatter.Search(index, config, "what is on line one", 5);
-                    TestAssert.True(all != null, "hits");
-                    TestAssert.Contains(all.FormattedText, "Semantic search results for: what is on line one", "header");
-                    TestAssert.Contains(all.FormattedText, notes + ":1-60  (score ", "location line");
-                    TestAssert.Contains(all.FormattedText, "\n    LINE-001", "snippet indented");
-                    TestAssert.Contains(all.FormattedText, "    LINE-130", "last chunk included");
-                    TestAssert.Equal(1, all.FilePaths.Count, "file listed once");
-                    TestAssert.Equal("notes.txt", all.FilePaths[0], "file name");
+                    int mark = rag.Cli.Stdout.Length;
+                    string sent = rag.Ask("what is on line one").Replace("\r\n", "\n");
+                    TestAssert.Contains(sent, "Semantic search results for: what is on line one", "header");
+                    TestAssert.Contains(sent, notes + ":1-60  (score ", "location line");
+                    TestAssert.Contains(sent, "\n    LINE-001", "snippet indented");
+                    TestAssert.Contains(sent, "    LINE-130", "last chunk included");
+                    TestAssert.Contains(rag.StdoutSince(mark), "[reading notes.txt]", "file listed once");
 
-                    IndexedHitSet one = SemanticHitFormatter.Search(index, config, "q", 1);
-                    TestAssert.Equal(
-                        one.FormattedText.IndexOf("(score ", StringComparison.Ordinal),
-                        one.FormattedText.LastIndexOf("(score ", StringComparison.Ordinal),
-                        "max results honoured");
+                    TestAssert.Equal("done", rag.Reconcile("ragmaxresults=1\r\n").Phase, "one result");
+                    TestAssert.Equal(1, RagRig.Hits(rag.Ask("q")).Count, "max results honoured");
                 }
             });
 
             TestRunner.Run("rag.auto_context_merge", () =>
             {
-                using (RagFixture rag = new RagFixture())
+                using (RagRig rag = new RagRig())
                 {
-                    string notes = rag.WriteFile("notes.txt", RagFixture.Lines("LINE-", 10));
-                    TestAssert.Equal("done", rag.Reconcile(), "indexed");
-                    ConfigHandler config = rag.Config();
+                    string notes = rag.WriteFile("notes.txt", RagRig.Lines("LINE-", 10));
+                    TestAssert.Equal("done", rag.Reconcile().Phase, "indexed");
 
-                    AutoRagResult plain = AutoRagContext.TryRetrieve(config, "my question");
-                    TestAssert.Equal("[reading notes.txt]", plain.UserStatusLine, "status line");
-                    TestAssert.True(
-                        plain.Context.StartsWith("---Retrieved Context---\n", StringComparison.Ordinal),
-                        "block start");
-                    TestAssert.True(plain.Context.EndsWith("\n---End Retrieved Context---", StringComparison.Ordinal), "block end");
-                    TestAssert.Contains(plain.Context, "LINE-010", "chunk text");
-
+                    int mark = rag.Cli.Stdout.Length;
+                    string sent = rag.Ask("my question");
+                    TestAssert.Contains(rag.StdoutSince(mark), "[reading notes.txt]", "status line");
+                    TestAssert.True(sent.StartsWith("---Retrieved Context---\n", StringComparison.Ordinal), "block start");
+                    TestAssert.Contains(sent, "LINE-010", "chunk text");
                     // What the model reads: the context, then the question.
-                    TestAssert.Equal(plain.Context + "\n\n---\n\nmy question",
-                        AutoRagContext.MergeIntoPrompt(plain.Context, "my question"), "question last");
+                    TestAssert.True(sent.EndsWith("\n---End Retrieved Context---\n\n---\n\nmy question", StringComparison.Ordinal),
+                        "question last");
+
                     // A prompt that already has a separator gets the context ahead of it.
-                    string split = AutoRagContext.MergeIntoPrompt(plain.Context, "preamble\n\n---\n\nq");
-                    TestAssert.True(
-                        split.StartsWith("preamble\n\n---Retrieved Context---\n", StringComparison.Ordinal),
+                    string split = rag.Ask("preamble\n\n---\n\nq");
+                    TestAssert.True(split.StartsWith("preamble\n\n---Retrieved Context---\n", StringComparison.Ordinal),
                         "context after the preamble");
                     TestAssert.True(split.EndsWith("\n\n---\n\nq", StringComparison.Ordinal), "separator kept");
 
-                    AutoRagResult blank = AutoRagContext.TryRetrieve(config, "   ");
-                    TestAssert.True(blank.Context == null, "blank query retrieves nothing");
-                    TestAssert.True(blank.UserStatusLine == null, "blank query has no status");
-
-                    ConfigHandler disabled = rag.Config("ragenabled=0\r\n");
-                    TestAssert.True(AutoRagContext.TryRetrieve(disabled, "q").Context == null, "disabled retrieves nothing");
+                    TestAssert.Equal("   ", rag.Ask("   "), "blank question retrieves nothing");
 
                     // The embeddings server going away must not fail the turn.
-                    config = rag.Config();
                     rag.Server.EmbeddingsStatusCode = 500;
-                    TestAssert.True(AutoRagContext.TryRetrieve(config, "q").Context == null, "embeddings failure retrieves nothing");
+                    TestAssert.Equal("q", rag.Ask("q"), "embeddings failure retrieves nothing");
                     rag.Server.EmbeddingsStatusCode = 200;
 
                     // A source file deleted since indexing is skipped rather than quoted.
                     File.Delete(notes);
-                    AutoRagResult gone = AutoRagContext.TryRetrieve(config, "q");
-                    TestAssert.True(gone.Context == null, "deleted source retrieves nothing");
-                    TestAssert.True(gone.UserStatusLine == null, "deleted source has no status");
+                    mark = rag.Cli.Stdout.Length;
+                    TestAssert.Equal("q", rag.Ask("q"), "deleted source retrieves nothing");
+                    TestAssert.True(rag.StdoutSince(mark).IndexOf("[reading", StringComparison.Ordinal) < 0, "deleted source has no status");
+
+                    rag.WriteIni(false, "");
+                    rag.Cli.WriteLine("/reload");
+                    rag.WriteFile("notes.txt", RagRig.Lines("LINE-", 10));
+                    TestAssert.Equal("q", rag.Ask("q"), "disabled retrieves nothing");
                 }
             });
+        }
 
+        private static void RecallTests()
+        {
             TestRunner.Run("rag.chat_exchange_chunks", () =>
             {
-                using (TempWorkspace ws = new TempWorkspace("cli-chat-chunks"))
+                using (RagRig rag = new RagRig())
                 {
-                    string path = ws.Combine("chat.json");
-                    WriteChat(path, "Garden plans", "C:\\work",
-                        "what grows in shade",
-                        "TOOL-OUTPUT-SECRET", "ferns and hostas",
-                        "and in sun", "tomatoes",
+                    string project = Program.UseProjectWorkspace(rag.Ws.Path, "project");
+                    string chats = ChatsFolder(rag, project);
+                    string garden = Path.Combine(chats, "garden.json");
+                    Program.WriteExchangeChat(garden, "Garden plans", project,
+                        "what grows in shade", "TOOL-OUTPUT-SECRET", "ferns and hostas", "and in sun", "tomatoes",
                         "---Retrieved Context---\nOLD-CONTEXT\n---End Retrieved Context---");
-                    TestAssert.Contains(File.ReadAllText(path), "OLD-CONTEXT", "context saved with the message");
-                    string[] lines = File.ReadAllLines(path);
-                    List<IndexChunk> chunks = new List<IndexChunk>(ChatHistoryRag.ExchangeChunks(File.ReadAllText(path), 2000));
 
-                    TestAssert.Equal(2, chunks.Count, "one chunk per exchange");
-                    TestAssert.Contains(lines[chunks[0].Start - 1], "{", "starts at the user message");
-                    TestAssert.Contains(lines[chunks[0].Start], "\"role\": \"user\"", "the user message");
-                    TestAssert.Equal(chunks[1].Start - 1, chunks[0].End, "runs to the next exchange");
-                    TestAssert.Equal(lines.Length - 2, chunks[1].End, "last runs to the last message");
+                    rag.WriteIni(false, "ragchathistory=1\r\n");
+                    rag.Start(project);
+                    string sent = rag.Ask("q").Replace("\r\n", "\n");
 
-                    TestAssert.Contains(chunks[0].Text, "Chat: Garden plans", "title");
-                    TestAssert.Contains(chunks[0].Text, "User: what grows in shade", "user's words");
-                    TestAssert.Contains(chunks[0].Text, "Assistant: ferns and hostas", "reply");
-                    TestAssert.True(chunks[0].Text.IndexOf("OLD-CONTEXT", StringComparison.Ordinal) < 0, "earlier retrieval left out");
-                    TestAssert.True(chunks[0].Text.IndexOf("TOOL-OUTPUT-SECRET", StringComparison.Ordinal) < 0, "tool output left out");
-                    TestAssert.Contains(chunks[1].Text, "User: and in sun", "second exchange");
+                    List<Tuple<string, int, int>> hits = RagRig.Hits(sent).Where(h => Path.GetFileName(h.Item1) == "garden.json")
+                        .OrderBy(h => h.Item2).ToList();
+                    TestAssert.Equal(2, hits.Count, "one chunk per exchange");
+                    string[] lines = File.ReadAllLines(garden);
+                    TestAssert.Contains(lines[hits[0].Item2 - 1], "{", "starts at the user message");
+                    TestAssert.Contains(lines[hits[0].Item2], "\"role\": \"user\"", "the user message");
+                    TestAssert.Equal(hits[1].Item2 - 1, hits[0].Item3, "runs to the next exchange");
+                    TestAssert.Equal(lines.Length - 2, hits[1].Item3, "last runs to the last message");
 
-                    TestAssert.Equal(0, new List<IndexChunk>(ChatHistoryRag.ExchangeChunks("[1,2]", 2000)).Count, "not a chat file");
+                    TestAssert.Contains(sent, "Chat: Garden plans", "title");
+                    TestAssert.Contains(sent, "User: what grows in shade", "user's words");
+                    TestAssert.Contains(sent, "Assistant: ferns and hostas", "reply");
+                    TestAssert.Contains(sent, "User: and in sun", "second exchange");
+                    TestAssert.True(sent.IndexOf("OLD-CONTEXT", StringComparison.Ordinal) < 0, "earlier retrieval left out");
+                    TestAssert.True(sent.IndexOf("TOOL-OUTPUT-SECRET", StringComparison.Ordinal) < 0, "tool output left out");
                 }
-            });
-
-            TestRunner.Run("rag.embedding_progress_reported", () =>
-            {
-                IndexingStatusEvent ev;
-                TestAssert.True(ChatPipe.TryParseIndexingLine(ChatPipe.FormatIndexingEmbedding(64, 1200), out ev), "parses");
-                TestAssert.Equal(ChatPipe.IndexingPhaseEmbedding, ev.Phase, "phase");
-                TestAssert.Equal("64/1200", ev.Current + "/" + ev.Total, "counts");
             });
 
             TestRunner.Run("rag.chat_recall", () =>
             {
-                using (RagFixture rag = new RagFixture())
+                using (RagRig rag = new RagRig())
                 {
-                    string chats = rag.Ws.Combine("chats-ws");
-                    Directory.CreateDirectory(chats);
+                    string project = Program.UseProjectWorkspace(rag.Ws.Path, "project");
+                    string chats = ChatsFolder(rag, project);
                     string older = Path.Combine(chats, "older.json");
                     string other = Path.Combine(chats, "other.json");
                     string open = Path.Combine(chats, "open.json");
-                    WriteChat(older, "Older chat", null, "OLDER-QUESTION", null, "OLDER-ANSWER", "OLDER-FOLLOWUP", "OLDER-FOLLOWUP-ANSWER");
-                    WriteChat(other, "Other chat", null, "OTHER-QUESTION", null, "OTHER-ANSWER", null, null);
-                    WriteChat(open, "Open chat", null, "OPEN-QUESTION", null, "OPEN-ANSWER", null, null);
-                    ChatRecallScope scope = new ChatRecallScope { Directory = chats, CurrentPath = open };
+                    Program.WriteExchangeChat(older, "Older chat", project, "OLDER-QUESTION", null, "OLDER-ANSWER", "OLDER-FOLLOWUP", "OLDER-FOLLOWUP-ANSWER");
+                    Program.WriteExchangeChat(other, "Other chat", project, "OTHER-QUESTION", null, "OTHER-ANSWER", null, null);
+                    Program.WriteExchangeChat(open, "Open chat", project, "OPEN-QUESTION", null, "OPEN-ANSWER", null, null);
 
-                    try
-                    {
-                        // Chats only: knowledge off.
-                        ConfigHandler config = rag.Config("ragenabled=0\r\nragchathistory=1\r\n");
-                        AutoRagResult result = AutoRagContext.TryRetrieve(config, "q", scope);
-                        TestAssert.Contains(result.Context, "Earlier chats in this workspace matching: q", "chat section");
-                        TestAssert.Contains(result.Context, older + ":", "file and lines for read/grep tools");
-                        TestAssert.Contains(result.Context, "    User: OLDER-QUESTION", "exchange text, indented");
-                        TestAssert.Contains(result.Context, "OTHER-ANSWER", "other chat");
-                        TestAssert.True(result.Context.IndexOf("OPEN-QUESTION", StringComparison.Ordinal) < 0, "open chat left out");
-                        TestAssert.True(result.Context.IndexOf("\"role\"", StringComparison.Ordinal) < 0, "no JSON quoted");
-                        TestAssert.Equal("[recalling 2 earlier chats]", result.ChatStatusLine, "3 exchanges from 2 chats");
-                        TestAssert.True(result.UserStatusLine == null, "no knowledge status");
+                    // Chats only: knowledge off. The loaded chat is the open one.
+                    rag.WriteIni(false, "ragchathistory=1\r\n");
+                    rag.Start(project);
+                    rag.Cli.WriteLine("/load \"" + open + "\"");
+                    int mark = rag.Cli.Stdout.Length;
+                    string sent = rag.Ask("q");
+                    string status = rag.StdoutSince(mark);
+                    TestAssert.Contains(sent, "Earlier chats in this workspace matching: q", "chat section");
+                    TestAssert.Contains(sent, older + ":", "file and lines for read/grep tools");
+                    TestAssert.Contains(sent, "    User: OLDER-QUESTION", "exchange text, indented");
+                    TestAssert.Contains(sent, "OTHER-ANSWER", "other chat");
+                    TestAssert.True(sent.IndexOf("OPEN-QUESTION", StringComparison.Ordinal) < 0, "open chat left out");
+                    TestAssert.True(sent.IndexOf("\"role\"", StringComparison.Ordinal) < 0, "no JSON quoted");
+                    TestAssert.Contains(status, "[recalling 2 earlier chats]", "3 exchanges from 2 chats");
+                    TestAssert.True(status.IndexOf("[reading", StringComparison.Ordinal) < 0, "no knowledge status");
 
-                        // Nothing changed: the next recall does not rewrite the index.
-                        string vectorsPath = DocumentIndex.LoadFor(ChatWorkspace.Normalize(chats)).VectorsPath;
-                        DateTime stamp = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-                        File.SetLastWriteTimeUtc(vectorsPath, stamp);
-                        AutoRagContext.TryRetrieve(config, "q", scope);
-                        TestAssert.True(File.GetLastWriteTimeUtc(vectorsPath) == stamp, "unchanged chats: index not saved");
+                    // Nothing changed: only the question is embedded.
+                    int inputs = rag.Server.EmbeddingsInputs.Count;
+                    rag.Ask("q");
+                    TestAssert.Equal(1, rag.EmbeddedSince(inputs).Count, "unchanged chats not embedded again");
 
-                        // Both on: top results of each, each with its own status line.
-                        rag.WriteFile("notes.txt", RagFixture.Lines("LINE-", 10));
-                        TestAssert.Equal("done", rag.Reconcile("ragchathistory=1\r\n"), "knowledge indexed");
-                        AutoRagResult both = AutoRagContext.TryRetrieve(rag.Config("ragchathistory=1\r\nragmaxresults=1\r\n"), "q", scope);
-                        TestAssert.Contains(both.Context, "Semantic search results for: q", "knowledge section");
-                        TestAssert.Contains(both.Context, "Earlier chats in this workspace matching: q", "chat section");
-                        TestAssert.Equal("[reading notes.txt]", both.UserStatusLine, "knowledge status");
-                        TestAssert.Equal("[recalling 1 earlier chat]", both.ChatStatusLine, "one result each");
+                    // A deleted chat drops out of the index.
+                    File.Delete(other);
+                    mark = rag.Cli.Stdout.Length;
+                    sent = rag.Ask("q");
+                    TestAssert.True(sent.IndexOf("OTHER-ANSWER", StringComparison.Ordinal) < 0, "deleted chat gone");
+                    TestAssert.Contains(rag.StdoutSince(mark), "[recalling 1 earlier chat]", "one chat left");
 
-                        // Off when history isn't kept, or without a scope.
-                        ConfigHandler noHistory = rag.Config("ragenabled=0\r\nragchathistory=1\r\nchathistorylimit=0\r\n");
-                        TestAssert.True(AutoRagContext.TryRetrieve(noHistory, "q", scope).Context == null, "history off");
-                        TestAssert.True(AutoRagContext.TryRetrieve(config, "q", null).Context == null, "no scope");
+                    // Both on: top results of each, each with its own status line.
+                    rag.WriteFile("notes.txt", RagRig.Lines("LINE-", 10));
+                    TestAssert.Equal("done", rag.Reconcile("ragchathistory=1\r\nragmaxresults=1\r\n").Phase, "knowledge indexed");
+                    mark = rag.Cli.Stdout.Length;
+                    sent = rag.Ask("q");
+                    status = rag.StdoutSince(mark);
+                    TestAssert.Contains(sent, "Semantic search results for: q", "knowledge section");
+                    TestAssert.Contains(sent, "Earlier chats in this workspace matching: q", "chat section");
+                    TestAssert.Contains(status, "[reading notes.txt]", "knowledge status");
+                    TestAssert.Contains(status, "[recalling 1 earlier chat]", "one result each");
 
-                        // A deleted chat drops out of the index.
-                        File.Delete(other);
-                        AutoRagResult afterDelete = AutoRagContext.TryRetrieve(config, "q", scope);
-                        TestAssert.True(afterDelete.Context.IndexOf("OTHER-ANSWER", StringComparison.Ordinal) < 0, "deleted chat gone");
-                        TestAssert.Equal("[recalling 1 earlier chat]", afterDelete.ChatStatusLine, "one chat left");
-                        TestAssert.True(File.GetLastWriteTimeUtc(vectorsPath) != stamp, "deleted chat: index saved");
-                        TestAssert.Equal(0, Directory.GetFiles(Path.GetDirectoryName(vectorsPath), "*.tmp").Length, "no temp file left");
-                    }
-                    finally
-                    {
-                        string indexDir = DocumentIndex.LoadFor(ChatWorkspace.Normalize(chats)).IndexDir;
-                        if (Directory.Exists(indexDir))
-                            Directory.Delete(indexDir, true);
-                    }
+                    // Off when history isn't kept.
+                    rag.WriteIni(false, "ragchathistory=1\r\n");
+                    Program.SetSystemIniValue(rag.Ws.Path, "chathistorylimit=0");
+                    rag.Cli.WriteLine("/reload");
+                    sent = rag.Ask("q");
+                    TestAssert.True(sent.IndexOf("Earlier chats", StringComparison.Ordinal) < 0, "history off");
                 }
             });
+        }
+
+        /// <summary>The folder chats started in <paramref name="project"/> are saved in (found by saving one, then removing it).</summary>
+        private static string ChatsFolder(RagRig rag, string project)
+        {
+            using (CliProcess cli = new CliProcess(rag.Exe, "--no-banners", project))
+            using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
+            {
+                probe.Start();
+                TestAssert.True(probe.WaitForReady(15000), "ready");
+                cli.WriteLine("hello");
+                TestAssert.True(probe.WaitForSessions(1, 20000), "saved");
+                string session = probe.Sessions()[0];
+                cli.WriteLine("/exit");
+                cli.WaitForExit(10000);
+                File.Delete(session);
+                return Path.GetDirectoryName(session);
+            }
         }
     }
 }

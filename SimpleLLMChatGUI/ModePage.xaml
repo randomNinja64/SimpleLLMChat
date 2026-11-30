@@ -66,6 +66,7 @@
 
             <Label Content="System Prompt:"/>
             <TextBox Text="{Binding SysPrompt, UpdateSourceTrigger=PropertyChanged}"
+                     AutomationProperties.AutomationId="modeSysPrompt"
                      Height="80"
                      AcceptsReturn="True"
                      TextWrapping="Wrap"

@@ -1,6 +1,5 @@
 using Newtonsoft.Json.Linq;
 using SimpleLLMChatCLI;
-using SimpleLLMChatCLI.RAG;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -76,7 +75,7 @@ namespace SimpleLLMChatCLI.Tests
                     string project = Program.UseProjectWorkspace(ws.Path, "project");
                     string chats = Path.Combine(ws.Path, "chats", ChatWorkspace.FolderName(project));
                     Directory.CreateDirectory(chats);
-                    RagTests.WriteChat(Path.Combine(chats, "earlier.json"), "Earlier chat", project,
+                    Program.WriteExchangeChat(Path.Combine(chats, "earlier.json"), "Earlier chat", project,
                         "EARLIER-QUESTION", null, "EARLIER-ANSWER", null, null);
 
                     using (CliProcess cli = new CliProcess(
@@ -115,7 +114,7 @@ namespace SimpleLLMChatCLI.Tests
                     string chats = Path.Combine(ws.Path, "chats", ChatWorkspace.FolderName(project));
                     Directory.CreateDirectory(chats);
                     string earlier = Path.Combine(chats, "earlier.json");
-                    RagTests.WriteChat(earlier, "Earlier chat", project, "EARLIER-QUESTION", null, "EARLIER-ANSWER", null, null);
+                    Program.WriteExchangeChat(earlier, "Earlier chat", project, "EARLIER-QUESTION", null, "EARLIER-ANSWER", null, null);
 
                     using (CliProcess cli = new CliProcess(
                         Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),

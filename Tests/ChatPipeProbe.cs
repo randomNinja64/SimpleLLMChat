@@ -173,6 +173,46 @@ public sealed class ChatPipeProbe : IDisposable
         return false;
     }
 
+    /// <summary>Every indexing status line so far, in order.</summary>
+    public System.Collections.Generic.List<IndexingStatusEvent> IndexingEvents()
+    {
+        var events = new System.Collections.Generic.List<IndexingStatusEvent>();
+        lock (_gate)
+        {
+            foreach (string line in _lines)
+            {
+                IndexingStatusEvent ev;
+                if (ChatPipe.TryParseIndexingLine(line, out ev))
+                    events.Add(ev);
+            }
+        }
+        return events;
+    }
+
+    /// <summary>
+    /// Waits for the <paramref name="count"/>th indexing pass to end (done, cleared or
+    /// error) and returns its last event, or null on timeout.
+    /// </summary>
+    public IndexingStatusEvent WaitForIndexingEnd(int count, int timeoutMs)
+    {
+        DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
+        while (DateTime.UtcNow < deadline)
+        {
+            int ends = 0;
+            foreach (IndexingStatusEvent ev in IndexingEvents())
+            {
+                if (ev.Phase == ChatPipe.IndexingPhaseDone || ev.Phase == ChatPipe.IndexingPhaseCleared
+                    || ev.Phase == ChatPipe.IndexingPhaseError)
+                {
+                    if (++ends == count)
+                        return ev;
+                }
+            }
+            Thread.Sleep(25);
+        }
+        return null;
+    }
+
     /// <summary>The workspace named by the latest ready line, or null.</summary>
     public string LastWorkspace()
     {

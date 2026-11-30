@@ -1,6 +1,5 @@
 using Newtonsoft.Json.Linq;
 using SimpleLLMChatCLI;
-using SimpleLLMChatCLI.RAG;
 using System;
 using System.Collections.Generic;
 using System.Globalization;

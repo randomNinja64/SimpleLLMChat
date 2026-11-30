@@ -283,11 +283,23 @@ namespace SimpleLLMChatGUI.Tests
             }
         }
 
+        /// <summary>
+        /// The control with this automation id; the one on screen when several share it (each
+        /// mode's page in Options has its own, and hidden pages stay in the tree off screen).
+        /// </summary>
         private static AutomationElement FindIn(AutomationElement root, string automationId)
         {
-            return root == null ? null : root.FindFirst(
+            if (root == null)
+                return null;
+            AutomationElementCollection all = root.FindAll(
                 TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.AutomationIdProperty, automationId));
+            foreach (AutomationElement element in all)
+            {
+                if (!element.Current.IsOffscreen)
+                    return element;
+            }
+            return all.Count > 0 ? all[0] : null;
         }
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -522,6 +534,135 @@ namespace SimpleLLMChatGUI.Tests
             if (box == null)
                 throw new TestFailureException("Text box not found: " + automationId);
             ((ValuePattern)box.GetCurrentPattern(ValuePattern.Pattern)).SetValue(text);
+        }
+
+        /// <summary>A control's text: a text box's value, or the name (text) of a label or button.</summary>
+        public static string GetValue(AutomationElement root, string automationId)
+        {
+            AutomationElement element = FindIn(root, automationId);
+            if (element == null)
+                throw new TestFailureException("Control not found: " + automationId);
+            object pattern;
+            if (element.TryGetCurrentPattern(ValuePattern.Pattern, out pattern))
+                return ((ValuePattern)pattern).Current.Value;
+            return element.Current.Name;
+        }
+
+        /// <summary>
+        /// True when a control with this automation id is on screen. Hidden pages (other modes'
+        /// in Options) keep theirs in the automation tree, off screen.
+        /// </summary>
+        public static bool IsShown(AutomationElement root, string automationId)
+        {
+            foreach (AutomationElement element in root.FindAll(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.AutomationIdProperty, automationId)))
+            {
+                if (!element.Current.IsOffscreen)
+                    return true;
+            }
+            return false;
+        }
+
+        public static bool IsEnabled(AutomationElement root, string automationId)
+        {
+            AutomationElement element = FindIn(root, automationId);
+            if (element == null)
+                throw new TestFailureException("Control not found: " + automationId);
+            return element.Current.IsEnabled;
+        }
+
+        /// <summary>Selects the radio button with this automation id.</summary>
+        public static void SelectRadio(AutomationElement root, string automationId)
+        {
+            AutomationElement radio = FindIn(root, automationId);
+            if (radio == null)
+                throw new TestFailureException("Radio button not found: " + automationId);
+            ((SelectionItemPattern)radio.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        }
+
+        public static bool IsSelected(AutomationElement root, string automationId)
+        {
+            AutomationElement element = FindIn(root, automationId);
+            if (element == null)
+                throw new TestFailureException("Control not found: " + automationId);
+            object pattern;
+            if (element.TryGetCurrentPattern(TogglePattern.Pattern, out pattern))
+                return ((TogglePattern)pattern).Current.ToggleState == ToggleState.On;
+            return ((SelectionItemPattern)element.GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected;
+        }
+
+        /// <summary>Picks <paramref name="item"/> in the combo box with this automation id.</summary>
+        public static void SelectComboItem(AutomationElement root, string automationId, string item)
+        {
+            AutomationElement combo = FindIn(root, automationId);
+            if (combo == null)
+                throw new TestFailureException("Combo box not found: " + automationId);
+            ExpandCollapsePattern expand = (ExpandCollapsePattern)combo.GetCurrentPattern(ExpandCollapsePattern.Pattern);
+            expand.Expand();   // The items exist in the automation tree only once shown.
+            try
+            {
+                AutomationElement entry = combo.FindFirst(TreeScope.Descendants, new AndCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
+                    new PropertyCondition(AutomationElement.NameProperty, item)));
+                if (entry == null)
+                    throw new TestFailureException("Not in " + automationId + ": " + item);
+                ((SelectionItemPattern)entry.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+            }
+            finally
+            {
+                expand.Collapse();
+            }
+        }
+
+        /// <summary>Selects the entry named <paramref name="item"/> in the list with this automation id.</summary>
+        public static void SelectListItem(AutomationElement root, string automationId, string item)
+        {
+            AutomationElement list = FindIn(root, automationId);
+            AutomationElement entry = list == null ? null : list.FindFirst(TreeScope.Descendants, new AndCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
+                new PropertyCondition(AutomationElement.NameProperty, item)));
+            if (entry == null)
+                throw new TestFailureException("Not in " + automationId + ": " + item);
+            ((SelectionItemPattern)entry.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+        }
+
+        /// <summary>The item the combo box with this automation id shows.</summary>
+        public static string ComboSelection(AutomationElement root, string automationId)
+        {
+            AutomationElement combo = FindIn(root, automationId);
+            if (combo == null)
+                throw new TestFailureException("Combo box not found: " + automationId);
+            AutomationElement[] selected = ((SelectionPattern)combo.GetCurrentPattern(SelectionPattern.Pattern)).Current.GetSelection();
+            return selected.Length > 0 ? selected[0].Current.Name : null;
+        }
+
+        /// <summary>Every label in <paramref name="root"/>, one per line: what a person reads in a dialog.</summary>
+        public static string ReadAllText(AutomationElement root)
+        {
+            StringBuilder sb = new StringBuilder();
+            foreach (AutomationElement label in root.FindAll(TreeScope.Descendants,
+                new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text)))
+                sb.AppendLine(label.Current.Name);
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// Waits for a message box titled <paramref name="title"/>, returns what it says, and
+        /// presses <paramref name="button"/> to close it.
+        /// </summary>
+        public string AnswerMessageBox(string title, string button, int timeoutMs)
+        {
+            AutomationElement box = WaitForDialog(title, timeoutMs);
+            string text = ReadAllText(box);
+            Click(box, button);
+            WaitForClosed(box, timeoutMs);
+            return text;
+        }
+
+        /// <summary>Closes a window as its close button would.</summary>
+        public static void CloseWindow(AutomationElement window)
+        {
+            ((WindowPattern)window.GetCurrentPattern(WindowPattern.Pattern)).Close();
         }
 
         /// <summary>Selects the first tree item named <paramref name="name"/> (Options' categories).</summary>

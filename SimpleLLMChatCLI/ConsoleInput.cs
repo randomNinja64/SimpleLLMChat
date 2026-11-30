@@ -195,8 +195,8 @@ namespace SimpleLLMChatCLI
             {
                 // Control, combining and wide characters move the cursor in ways not
                 // worth predicting; text with those takes the redraw path.
-                bool simple = (c >= ' ' && c < '') || (c >= ' ' && c < '̀')
-                    || (c >= 'Ͱ' && c < 'ᄀ') || (c >= '‐' && c <= '‧');
+                bool simple = (c >= ' ' && c < '\u007f') || (c >= '\u00a0' && c < '\u0300')
+                    || (c >= '\u0370' && c < '\u1100') || (c >= '\u2010' && c <= '\u2027');
                 if (!simple)
                     return false;
             }

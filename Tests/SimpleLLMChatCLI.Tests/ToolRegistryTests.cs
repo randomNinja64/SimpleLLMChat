@@ -1,6 +1,5 @@
 using Newtonsoft.Json.Linq;
 using System;
-using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
@@ -9,121 +8,74 @@ using System.Threading;
 namespace SimpleLLMChatCLI.Tests
 {
     /// <summary>
-    /// ToolRegistry and Cancel, driven in-process against a batch-file tool package.
+    /// Tool packages and stopping, through the packaged CLI with the batch-file fixture
+    /// package (Program.WriteFixtureTools): what the CLI offers the model, how it runs a
+    /// call, and what it sends back as the result.
     /// </summary>
     internal static class ToolRegistryTests
     {
-        private static bool _listening;
-
         public static void Run()
         {
             RegistryTests();
-            CancelTests();
+            StopTests();
+        }
+
+        private static string Exe(TempWorkspace ws)
+        {
+            return Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
         }
 
         /// <summary>
-        /// A tool package whose executable is a batch file: no build step, and the
-        /// process the registry starts (cmd.exe) is the one that does the work.
+        /// A packaged CLI with the fixture tools, the given ones enabled, and the fixture's
+        /// settings: maxlines=50, fixopt2=fromini, and a 1 second timeout for fix_hang.
         /// </summary>
-        private static string WriteFixturePackage(TempWorkspace ws)
+        private static TempWorkspace Setup(FakeOpenAiServer server, string tools)
         {
-            string toolsDir = ws.Combine("tools");
-            string dir = Path.Combine(toolsDir, "Fixture");
-            Directory.CreateDirectory(dir);
-
-            File.WriteAllText(Path.Combine(dir, "fixture.cmd"), string.Join("\r\n", new[]
-            {
-                "@echo off",
-                "if \"%~1\"==\"fix_echo\" goto do_echo",
-                "if \"%~1\"==\"fix_fail\" goto do_fail",
-                "if \"%~1\"==\"fix_stdin\" goto do_stdin",
-                "if \"%~1\"==\"fix_hang\" goto do_spin",
-                "if \"%~1\"==\"fix_spin\" goto do_spin",
-                "if \"%~1\"==\"inject\" goto do_inject",
-                "if \"%~1\"==\"fix_cwd\" goto do_cwd",
-                "exit 9",
-                ":do_cwd",
-                "cd",
-                "exit 0",
-                ":do_echo",
-                "echo {\"text\":\"echo-ok\"}",
-                "exit 0",
-                ":do_fail",
-                ">&2 echo boom",
-                "exit 3",
-                ":do_stdin",
-                "echo STDIN:",
-                "sort",
-                "exit 0",
-                ":do_inject",
-                "echo {\"text\":\"  injected-context  \"}",
-                "exit 0",
-                ":do_spin",
-                "goto do_spin",
-                ""
-            }), Encoding.ASCII);
-
-            JArray tools = new JArray();
-            tools.Add(new JObject
-            {
-                ["name"] = "fix_echo",
-                ["description"] = "Echo {config.maxlines} lines, {config.maxlines*2} max, {config.missing}",
-                ["parameters"] = new JArray(
-                    new JObject
-                    {
-                        ["name"] = "text",
-                        ["type"] = "string",
-                        ["description"] = "Up to {config.maxlines}",
-                        ["required"] = true
-                    },
-                    new JObject
-                    {
-                        ["name"] = "tags",
-                        ["type"] = "array",
-                        ["description"] = "Labels",
-                        ["items"] = new JObject { ["type"] = "string" }
-                    },
-                    new JObject { ["name"] = "untyped" })
-            });
-            foreach (string name in new[] { "fix_fail", "fix_stdin", "fix_hang", "fix_spin", "fix_cwd" })
-                tools.Add(new JObject { ["name"] = name, ["description"] = name });
-            tools.Add(new JObject { ["description"] = "no name, ignored" });
-
-            JObject manifest = new JObject
-            {
-                ["executable"] = "fixture.cmd",
-                ["context_injector"] = "inject",
-                ["options"] = new JArray(
-                    new JObject { ["name"] = "fixopt", ["default"] = "dflt" },
-                    new JObject { ["name"] = "fixopt2", ["default"] = "dflt2" }),
-                ["tools"] = tools
-            };
-            File.WriteAllText(Path.Combine(dir, "Fixture.json"), manifest.ToString(), Encoding.UTF8);
-
-            return toolsDir;
+            server.StreamDelayMs = 0;
+            TempWorkspace ws = Program.PackageCliWorkspace();
+            Program.WriteFixtureTools(ws);
+            Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", tools, "");
+            Program.AppendCliIni(ws.Path, "[Tools]\r\nmaxlines=50\r\nfixopt2=fromini\r\ntooltimeout.fix_hang=1\r\n");
+            return ws;
         }
 
-        private static ToolRegistry LoadFixture(TempWorkspace ws)
+        /// <summary>
+        /// Has the model call <paramref name="tool"/> with <paramref name="arguments"/> and
+        /// returns the result the CLI sent back: the tool message of the next request.
+        /// </summary>
+        private static string CallTool(FakeOpenAiServer server, TempWorkspace ws, string tool, string arguments,
+            string workingDirectory = null)
         {
-            string toolsDir = WriteFixturePackage(ws);
-            string ini = ws.Combine("globalsettings.ini");
-            File.WriteAllText(ini,
-                "[Tools]\r\nmaxlines=50\r\nfixopt2=fromini\r\ntooltimeout.fix_hang=1\r\n",
-                Encoding.UTF8);
-            ToolRegistry registry = new ToolRegistry(new ConfigHandler(ini, ini));
-            registry.LoadToolsFromDirectory(toolsDir);
-            return registry;
+            int before = server.ChatBodies.Count;
+            server.EnqueueToolCall(tool, "call_t", arguments);
+            server.EnqueueContent("done");
+            ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners ping", workingDirectory ?? ws.Path, null, 30000);
+            TestAssert.Equal(0, r.ExitCode, "exit");
+            TestAssert.Equal(before + 2, server.ChatBodies.Count, "the result went back to the model");
+            foreach (JToken m in Program.MessagesOf(server.ChatBodies[before + 1]))
+            {
+                if ((string)m["role"] == "tool")
+                    return ((string)m["content"]).Replace("\r\n", "\n");
+            }
+            throw new TestFailureException("no tool message in the follow-up request");
+        }
+
+        private static string OutputOf(string result)
+        {
+            return result.Substring(result.IndexOf("Output:\n", StringComparison.Ordinal) + 8).Trim();
         }
 
         private static void RegistryTests()
         {
             TestRunner.Run("registry.tools_array_schema", () =>
             {
-                using (TempWorkspace ws = new TempWorkspace("cli-registry"))
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Setup(server, "FIX_FAIL,not_loaded,fix_echo"))
                 {
-                    ToolRegistry registry = LoadFixture(ws);
+                    ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners ping", ws.Path, null, 20000);
+                    TestAssert.Equal(0, r.ExitCode, "exit");
 
-                    JArray array = registry.BuildToolsArray(new List<string> { "FIX_FAIL", "not_loaded", "fix_echo" });
+                    JArray array = (JArray)JObject.Parse(server.LastBody)["tools"];
                     TestAssert.Equal(2, array.Count, "unknown names skipped");
                     TestAssert.Equal("fix_fail", (string)array[0]["function"]["name"], "order follows the enabled list");
 
@@ -145,92 +97,66 @@ namespace SimpleLLMChatCLI.Tests
                     TestAssert.Equal("string", (string)properties["tags"]["items"]["type"], "items kept");
                     TestAssert.True(properties["text"]["items"] == null, "no items on a scalar");
                     TestAssert.Equal("string", (string)properties["untyped"]["type"], "type defaults to string");
-
-                    TestAssert.Equal("fix_fail", registry.GetToolDescription("fix_fail"), "description lookup");
-                    TestAssert.Equal("", registry.GetToolDescription("not_loaded"), "unknown description");
-
-                    registry.Clear();
-                    TestAssert.Equal(0, registry.BuildToolsArray(new List<string> { "fix_echo" }).Count, "cleared");
                 }
             });
 
             TestRunner.Run("registry.bad_manifest_is_skipped", () =>
             {
-                using (TempWorkspace ws = new TempWorkspace("cli-registry"))
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Setup(server, "fix_echo"))
                 {
-                    string toolsDir = WriteFixturePackage(ws);
+                    string toolsDir = ws.Combine("tools");
                     Directory.CreateDirectory(Path.Combine(toolsDir, "Broken"));
                     File.WriteAllText(Path.Combine(toolsDir, "Broken", "Broken.json"), "{ this is not json");
                     Directory.CreateDirectory(Path.Combine(toolsDir, "NoTools"));
                     File.WriteAllText(Path.Combine(toolsDir, "NoTools", "NoTools.json"), "{\"executable\":\"x.exe\"}");
 
-                    ToolRegistry registry = new ToolRegistry(new ConfigHandler(ws.Combine("missing.ini"), ws.Combine("missing.ini")));
-                    TextWriter originalError = Console.Error;
-                    StringWriter error = new StringWriter();
-                    Console.SetError(error);
-                    try
-                    {
-                        registry.LoadToolsFromDirectory(toolsDir);
-                        registry.LoadToolsFromDirectory(ws.Combine("no-such-dir"));
-                    }
-                    finally
-                    {
-                        Console.SetError(originalError);
-                    }
-
-                    TestAssert.Contains(error.ToString(), "Skipping tool manifest", "reported");
-                    TestAssert.Contains(error.ToString(), "Broken.json", "names the file");
-                    TestAssert.Equal(1, registry.BuildToolsArray(new List<string> { "fix_echo" }).Count, "good package still loads");
+                    ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners ping", ws.Path, null, 20000);
+                    TestAssert.Equal(0, r.ExitCode, "exit");
+                    TestAssert.Contains(r.Stderr, "Skipping tool manifest", "reported");
+                    TestAssert.Contains(r.Stderr, "Broken.json", "names the file");
+                    JArray array = (JArray)JObject.Parse(server.LastBody)["tools"];
+                    TestAssert.Equal(1, array.Count, "good package still loads");
                 }
             });
 
             TestRunner.Run("registry.execute_success", () =>
             {
-                using (TempWorkspace ws = new TempWorkspace("cli-registry"))
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Setup(server, "fix_echo"))
                 {
-                    ToolRegistry registry = LoadFixture(ws);
-                    string content;
-                    int exitCode;
-                    registry.ExecuteToolCall("fix_echo", "{\"text\":\"hi\"}", out content, out exitCode);
-                    TestAssert.Equal(0, exitCode, "exit");
-                    TestAssert.Equal("Command: fix_echo\nExit Code: 0\nOutput:\necho-ok", content, "formatted result");
+                    TestAssert.Equal("Command: fix_echo\nExit Code: 0\nOutput:\necho-ok",
+                        CallTool(server, ws, "fix_echo", "{\"text\":\"hi\"}"), "formatted result");
                 }
             });
 
             TestRunner.Run("registry.execute_failures", () =>
             {
-                using (TempWorkspace ws = new TempWorkspace("cli-registry"))
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Setup(server, "fix_echo,fix_fail,not_loaded"))
                 {
-                    ToolRegistry registry = LoadFixture(ws);
-                    string content;
-                    int exitCode;
+                    TestAssert.Contains(CallTool(server, ws, "fix_fail", "{}"), "Exit Code: 3\nOutput:\nboom",
+                        "stderr becomes the text");
 
-                    registry.ExecuteToolCall("fix_fail", "{}", out content, out exitCode);
-                    TestAssert.Equal(3, exitCode, "tool exit code");
-                    TestAssert.Contains(content, "Exit Code: 3\nOutput:\nboom", "stderr becomes the text");
-
-                    registry.ExecuteToolCall("not_loaded", "{}", out content, out exitCode);
-                    TestAssert.Equal(1, exitCode, "unknown tool exit code");
-                    TestAssert.Contains(content, "error: unknown tool 'not_loaded'", "unknown tool");
+                    string unknown = CallTool(server, ws, "not_loaded", "{}");
+                    TestAssert.Contains(unknown, "Exit Code: 1", "unknown tool exit code");
+                    TestAssert.Contains(unknown, "error: unknown tool 'not_loaded'", "unknown tool");
 
                     // Arguments the model cut off mid-JSON never reach the tool.
-                    registry.ExecuteToolCall("fix_echo", "{\"text\":", out content, out exitCode);
-                    TestAssert.Equal(-1, exitCode, "bad arguments exit code");
-                    TestAssert.Contains(content, "Output:\nerror: ", "bad arguments reported");
-                    TestAssert.True(content.IndexOf("echo-ok", StringComparison.Ordinal) < 0, "tool did not run");
+                    string bad = CallTool(server, ws, "fix_echo", "{\"text\":");
+                    TestAssert.Contains(bad, "Exit Code: -1", "bad arguments exit code");
+                    TestAssert.Contains(bad, "Output:\nerror: ", "bad arguments reported");
+                    TestAssert.True(bad.IndexOf("echo-ok", StringComparison.Ordinal) < 0, "tool did not run");
                 }
             });
 
             TestRunner.Run("registry.stdin_payload", () =>
             {
-                using (TempWorkspace ws = new TempWorkspace("cli-registry"))
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Setup(server, "fix_stdin"))
                 {
-                    ToolRegistry registry = LoadFixture(ws);
-                    string content;
-                    int exitCode;
-
-                    registry.ExecuteToolCall("fix_stdin", "{\"text\":\"hi\",\"n\":2}", out content, out exitCode);
-                    TestAssert.Equal(0, exitCode, "exit");
+                    string content = CallTool(server, ws, "fix_stdin", "{\"text\":\"hi\",\"n\":2}");
+                    TestAssert.Contains(content, "Exit Code: 0", "exit");
                     TestAssert.Contains(content, "STDIN:", "fixture ran");
                     JObject payload = JObject.Parse(content.Substring(content.IndexOf('{')));
                     TestAssert.Equal("hi", (string)payload["arguments"]["text"], "argument");
@@ -238,11 +164,12 @@ namespace SimpleLLMChatCLI.Tests
                     TestAssert.Equal("dflt", (string)payload["config"]["fixopt"], "manifest default");
                     TestAssert.Equal("fromini", (string)payload["config"]["fixopt2"], "setting beats the default");
                     TestAssert.Equal("50", (string)payload["config"]["maxlines"], "setting forwarded");
-                    TestAssert.Equal(ws.Path, (string)payload["config"]["dataDirectory"], "mode folder forwarded");
+                    TestAssert.Equal(Path.Combine(ws.Path, "modes", "Default"),
+                        ((string)payload["config"]["dataDirectory"]).TrimEnd('\\'), "mode folder forwarded");
 
                     // No arguments from the model is an empty object, not a failure.
-                    registry.ExecuteToolCall("fix_stdin", "", out content, out exitCode);
-                    TestAssert.Equal(0, exitCode, "empty arguments exit");
+                    content = CallTool(server, ws, "fix_stdin", "");
+                    TestAssert.Contains(content, "Exit Code: 0", "empty arguments exit");
                     payload = JObject.Parse(content.Substring(content.IndexOf('{')));
                     TestAssert.Equal("{}", payload["arguments"].ToString(Newtonsoft.Json.Formatting.None), "empty arguments");
                 }
@@ -250,211 +177,135 @@ namespace SimpleLLMChatCLI.Tests
 
             TestRunner.Run("registry.timeout_kills_tool", () =>
             {
-                using (TempWorkspace ws = new TempWorkspace("cli-registry"))
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Setup(server, "fix_hang"))
                 {
-                    ToolRegistry registry = LoadFixture(ws);
-                    string content;
-                    int exitCode;
                     Stopwatch sw = Stopwatch.StartNew();
-                    registry.ExecuteToolCall("fix_hang", "{}", out content, out exitCode);
+                    string content = CallTool(server, ws, "fix_hang", "{}");
                     sw.Stop();
-                    TestAssert.Equal(-1, exitCode, "exit");
+                    TestAssert.Contains(content, "Exit Code: -1", "exit");
                     TestAssert.Contains(content, "timed out after 1 second(s)", "message");
-                    TestAssert.True(sw.ElapsedMilliseconds < 6000, "returned promptly ms=" + sw.ElapsedMilliseconds);
+                    TestAssert.True(sw.ElapsedMilliseconds < 10000, "returned promptly ms=" + sw.ElapsedMilliseconds);
                 }
             });
 
             TestRunner.Run("registry.working_directory", () =>
             {
-                using (TempWorkspace ws = new TempWorkspace("cli-registry"))
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Setup(server, "fix_cwd"))
                 {
-                    string toolsDir = WriteFixturePackage(ws);
                     string work = ws.Combine("work");
                     Directory.CreateDirectory(work);
                     string profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-                    string startDir = ToolRegistry.DefaultWorkingDirectory(
-                        Environment.CurrentDirectory, AppDomain.CurrentDomain.BaseDirectory, profile);
-                    string ini = ws.Combine("globalsettings.ini");
 
-                    // Started in the app folder (Explorer, default shortcut): the profile folder.
-                    TestAssert.Equal(profile, ToolRegistry.DefaultWorkingDirectory(ws.Path, ws.Path + "\\", profile), "app folder -> profile");
-                    TestAssert.Equal(work, ToolRegistry.DefaultWorkingDirectory(work, ws.Path, profile), "other folder kept");
-                    TestAssert.Equal(ws.Path, ToolRegistry.DefaultWorkingDirectory(ws.Path, ws.Path, ws.Combine("no-profile")), "missing profile -> start folder");
+                    // Started in its own folder (Explorer, default shortcut): the profile folder.
+                    TestAssert.Equal(profile, OutputOf(CallTool(server, ws, "fix_cwd", "{}", ws.Path)), "app folder -> profile");
+                    // Started anywhere else: that folder.
+                    TestAssert.Equal(work, OutputOf(CallTool(server, ws, "fix_cwd", "{}", work)), "other folder kept");
 
-                    File.WriteAllText(ini, "[System]\r\n", Encoding.UTF8);
-                    ToolRegistry registry = new ToolRegistry(new ConfigHandler(ini, ini));
-                    registry.LoadToolsFromDirectory(toolsDir);
-                    Func<string> runCwd = () =>
-                    {
-                        string content;
-                        int exitCode;
-                        registry.ExecuteToolCall("fix_cwd", "{}", out content, out exitCode);
-                        TestAssert.Equal(0, exitCode, "exit");
-                        return content.Substring(content.IndexOf("Output:\n", StringComparison.Ordinal) + 8).Trim();
-                    };
-
-                    TestAssert.Equal(startDir, runCwd(), "the folder the host started in");
-
-                    // A loaded chat's workspace wins for that session.
-                    registry.WorkingDirectoryOverride = work;
-                    TestAssert.Equal(work, runCwd(), "override");
-                    registry.WorkingDirectoryOverride = ws.Combine("no-such-dir");
-                    TestAssert.Equal(startDir, runCwd(), "missing override folder falls back");
-                    registry.WorkingDirectoryOverride = null;
-                    TestAssert.Equal(startDir, runCwd(), "cleared");
+                    // A loaded chat's workspace wins for that session; a missing one falls back.
+                    TestAssert.Equal(work, CwdAfterLoad(server, ws, work), "loaded chat's workspace");
+                    TestAssert.Equal(profile, CwdAfterLoad(server, ws, ws.Combine("no-such-dir")), "missing workspace falls back");
                 }
             });
 
             TestRunner.Run("registry.context_injection", () =>
             {
-                using (TempWorkspace ws = new TempWorkspace("cli-registry"))
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Setup(server, "fix_echo,fix_fail"))
                 {
-                    ToolRegistry registry = LoadFixture(ws);
+                    ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners ping", ws.Path, null, 20000);
+                    TestAssert.Equal(0, r.ExitCode, "exit");
+                    string system = Program.SystemPromptOf(server.LastBody);
+                    TestAssert.Contains(system, "injected-context", "injected");
+                    TestAssert.True(system.IndexOf("  injected-context  ", StringComparison.Ordinal) < 0, "trimmed");
+                    TestAssert.Equal(system.IndexOf("injected-context", StringComparison.Ordinal),
+                        system.LastIndexOf("injected-context", StringComparison.Ordinal), "once per package");
 
-                    List<string> injections = registry.GetContextInjections(new List<string> { "fix_echo", "fix_fail" });
-                    TestAssert.Equal(1, injections.Count, "one per package");
-                    TestAssert.Equal("injected-context", injections[0], "trimmed text");
-
-                    TestAssert.Equal(0, registry.GetContextInjections(new List<string> { "other_tool" }).Count,
-                        "package with no enabled tool is not asked");
-                    TestAssert.Equal(0, registry.GetContextInjections(new List<string>()).Count, "no tools");
-                    TestAssert.Equal(0, registry.GetContextInjections(null).Count, "null tools");
+                    // A package with no enabled tool is not asked.
+                    Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
+                    r = CliProcess.Run(Exe(ws), "--no-banners ping", ws.Path, null, 20000);
+                    TestAssert.Equal(0, r.ExitCode, "exit without tools");
+                    TestAssert.True(Program.SystemPromptOf(server.LastBody).IndexOf("injected-context", StringComparison.Ordinal) < 0,
+                        "not injected without its tools");
                 }
             });
         }
 
-        // ---- Cancel ----
-
-        /// <summary>Sets the stop event the GUI uses, for this process.</summary>
-        private static void SignalStop()
+        /// <summary>
+        /// Starts the CLI in its own folder, loads a chat whose workspace is
+        /// <paramref name="workspace"/>, has the model call fix_cwd, and returns the folder
+        /// it ran in.
+        /// </summary>
+        private static string CwdAfterLoad(FakeOpenAiServer server, TempWorkspace ws, string workspace)
         {
-            if (!_listening)
+            string chat = Program.WriteChatFile(ws.Path, "chat-" + Guid.NewGuid().ToString("N") + ".json", "loaded", workspace);
+            int before = server.ChatBodies.Count;
+            server.EnqueueToolCall("fix_cwd", "call_cwd", "{}");
+            server.EnqueueContent("done");
+            ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners", ws.Path, "/load " + chat + "\nping\n", 30000);
+            TestAssert.Equal(0, r.ExitCode, "exit");
+            foreach (JToken m in Program.MessagesOf(server.ChatBodies[before + 1]))
             {
-                Cancel.Listen();
-                _listening = true;
+                if ((string)m["role"] == "tool")
+                    return OutputOf(((string)m["content"]).Replace("\r\n", "\n"));
             }
+            throw new TestFailureException("no tool message after /load");
+        }
 
-            using (EventWaitHandle stop = EventWaitHandle.OpenExisting(
-                ChatPipe.GetCancelEventName(Process.GetCurrentProcess().Id)))
-            {
+        // ---- Stopping (what the GUI's Stop button does: set the CLI's stop event) ----
+
+        private static void SignalStop(CliProcess cli)
+        {
+            using (EventWaitHandle stop = EventWaitHandle.OpenExisting(ChatPipe.GetCancelEventName(cli.Id)))
                 stop.Set();
-            }
         }
 
-        private static bool WaitUntil(Func<bool> condition, int timeoutMs)
+        private static void StopTests()
         {
-            DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMs);
-            while (DateTime.UtcNow < deadline)
+            TestRunner.Run("stop.kills_running_tool", () =>
             {
-                if (condition())
-                    return true;
-                Thread.Sleep(10);
-            }
-            return condition();
-        }
-
-        private static void ResetCancel()
-        {
-            Cancel.End();
-            Cancel.Requested = false;
-        }
-
-        private static void CancelTests()
-        {
-            TestRunner.Run("cancel.stop_runs_registered_abort", () =>
-            {
-                try
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Setup(server, "fix_spin"))
+                using (CliProcess cli = new CliProcess(Exe(ws), "--no-banners", ws.Path))
+                using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                 {
-                    bool first = false;
-                    bool second = false;
-                    Cancel.Begin();
-                    TestAssert.True(!Cancel.Requested, "a new turn starts clear");
-                    Cancel.OnAbort(() => first = true);
-                    Cancel.OnAbort(() => second = true);
-                    SignalStop();
-                    TestAssert.True(WaitUntil(() => second, 3000), "latest abort ran");
-                    TestAssert.True(Cancel.Requested, "requested");
-                    TestAssert.True(!first, "replaced abort did not run");
+                    probe.Start();
+                    TestAssert.True(probe.WaitForReady(15000), "ready");
 
-                    Cancel.End();
-                    Cancel.Begin();
-                    TestAssert.True(!Cancel.Requested, "the next turn starts clear");
-                }
-                finally
-                {
-                    ResetCancel();
+                    // fix_spin has no timeout: only the stop can end it.
+                    server.EnqueueToolCall("fix_spin", "call_spin", "{}");
+                    cli.WriteLine("spin");
+                    TestAssert.True(Program.WaitStdoutContains(cli, "[tool call] fix_spin", 15000), "tool started");
+                    Thread.Sleep(500);
+                    TestAssert.True(cli.Stdout.IndexOf("[Stopped]", StringComparison.Ordinal) < 0, "still running before the stop");
+
+                    SignalStop(cli);
+                    TestAssert.True(Program.WaitStdoutContains(cli, "[Stopped]", 8000), "stopped promptly");
+
+                    server.EnqueueContent("after-stop-ok");
+                    cli.WriteLine("next");
+                    TestAssert.True(Program.WaitStdoutContains(cli, "after-stop-ok", 15000), "next turn works");
                 }
             });
 
-            TestRunner.Run("cancel.stop_before_registration", () =>
+            TestRunner.Run("stop.ignored_outside_a_turn", () =>
             {
-                try
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Setup(server, ""))
+                using (CliProcess cli = new CliProcess(Exe(ws), "--no-banners", ws.Path))
+                using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                 {
-                    Cancel.Begin();
-                    SignalStop();
-                    TestAssert.True(WaitUntil(() => Cancel.Requested, 3000), "requested");
+                    probe.Start();
+                    TestAssert.True(probe.WaitForReady(15000), "ready");
 
-                    // The operation that starts after the stop is unblocked at once.
-                    bool ran = false;
-                    Cancel.OnAbort(() => ran = true);
-                    TestAssert.True(ran, "late abort ran immediately");
-
-                    // An abort that throws must not take the listener down.
-                    Cancel.OnAbort(() => { throw new InvalidOperationException("abort failed"); });
-                    ran = false;
-                    Cancel.OnAbort(() => ran = true);
-                    TestAssert.True(ran, "still working after a throwing abort");
-                }
-                finally
-                {
-                    ResetCancel();
-                }
-            });
-
-            TestRunner.Run("cancel.ignored_outside_a_turn", () =>
-            {
-                try
-                {
-                    ResetCancel();
-                    bool ran = false;
-                    Cancel.OnAbort(() => ran = true);
-                    SignalStop();
-                    TestAssert.True(WaitUntil(() => Cancel.Requested, 3000), "stop seen");
-                    TestAssert.True(!ran, "nothing registered outside a turn");
-                }
-                finally
-                {
-                    ResetCancel();
-                }
-            });
-
-            TestRunner.Run("cancel.stop_kills_running_tool", () =>
-            {
-                using (TempWorkspace ws = new TempWorkspace("cli-registry"))
-                {
-                    ToolRegistry registry = LoadFixture(ws);
-                    try
-                    {
-                        string content = null;
-                        int exitCode = 0;
-                        Cancel.Begin();
-                        // fix_spin has no timeout: only the stop can end it.
-                        Thread worker = new Thread(() =>
-                            registry.ExecuteToolCall("fix_spin", "{}", out content, out exitCode));
-                        worker.IsBackground = true;
-                        worker.Start();
-
-                        Thread.Sleep(500);
-                        TestAssert.True(worker.IsAlive, "tool still running before the stop");
-                        SignalStop();
-                        TestAssert.True(worker.Join(8000), "tool call returned after the stop");
-                        TestAssert.Equal(-1, exitCode, "exit");
-                        TestAssert.True(Cancel.Requested, "requested");
-                    }
-                    finally
-                    {
-                        ResetCancel();
-                    }
+                    // A stop with no turn running must not carry over into the next turn.
+                    SignalStop(cli);
+                    Thread.Sleep(300);
+                    server.FixedReply = "not-stopped-reply";
+                    cli.WriteLine("ping");
+                    TestAssert.True(Program.WaitStdoutContains(cli, "not-stopped-reply", 15000), "reply arrives");
+                    TestAssert.True(cli.Stdout.IndexOf("[Stopped]", StringComparison.Ordinal) < 0, "not stopped");
                 }
             });
         }

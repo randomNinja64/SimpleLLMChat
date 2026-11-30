@@ -1,153 +1,170 @@
 using Newtonsoft.Json.Linq;
-using SimpleLLMChatCLI.RAG;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace SimpleLLMChatCLI.Tests
 {
-    /// <summary>ModeRegistry (modes\&lt;name&gt;\mode.ini) and ConfigHandler's per-scope lookups.</summary>
+    /// <summary>Modes and settings scopes, through the packaged CLI.</summary>
     internal static class ModeTests
     {
+        private static string Exe(TempWorkspace ws)
+        {
+            return Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
+        }
+
+        /// <summary>Has the model call fix_stdin and returns the "config" the tool was sent: every setting, resolved.</summary>
+        private static JObject ToolConfig(FakeOpenAiServer server, TempWorkspace ws, string flags = "")
+        {
+            int before = server.ChatBodies.Count;
+            server.EnqueueToolCall("fix_stdin", "call_cfg", "{}");
+            server.EnqueueContent("done");
+            ProcessResult r = CliProcess.Run(Exe(ws), flags + " --no-banners ping", ws.Path, null, 30000);
+            TestAssert.Equal(0, r.ExitCode, "exit: " + r.Stderr);
+            foreach (JToken m in Program.MessagesOf(server.ChatBodies[before + 1]))
+            {
+                if ((string)m["role"] != "tool")
+                    continue;
+                string content = (string)m["content"];
+                return (JObject)JObject.Parse(content.Substring(content.IndexOf('{')))["config"];
+            }
+            throw new TestFailureException("no tool result");
+        }
+
         public static void Run()
         {
-            TestRunner.Run("Modes.default_created", () =>
+            TestRunner.Run("modes.default_created", () =>
             {
-                InDataDir(ws =>
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Program.PackageCliWorkspace())
                 {
-                    List<string> modes = ModeRegistry.List();
-                    TestAssert.Equal(1, modes.Count, "only Default");
-                    TestAssert.Equal("Default", modes[0], "Default listed");
+                    server.StreamDelayMs = 0;
+                    // A first run: global settings only, no modes folder yet.
+                    File.WriteAllText(ws.Combine("globalsettings.ini"),
+                        "[System]\r\napikey=test-key\r\nllmserver=" + server.BaseUrl + "/v1\r\n", Encoding.UTF8);
+                    string ini = ws.Combine("modes", "Default", "mode.ini");
+                    TestAssert.Equal(0, CliProcess.Run(Exe(ws), "-o ping", ws.Path, null, 20000).ExitCode, "exit");
 
-                    string ini = File.ReadAllText(ModeRegistry.IniPathFor("Default"));
-                    TestAssert.Contains(ini, "model=", "mode setting written");
-                    TestAssert.Contains(ini, "tools=", "tools written");
-                    TestAssert.True(!ini.Contains("llmserver="), "global setting not written");
+                    string text = File.ReadAllText(ini);
+                    TestAssert.Contains(text, "model=", "mode setting written");
+                    TestAssert.Contains(text, "tools=", "tools written");
+                    TestAssert.Contains(text, "reasoningeffort=", "reasoning effort written");
+                    TestAssert.True(!text.Contains("llmserver="), "global setting not written");
 
-                    File.Delete(ModeRegistry.IniPathFor("Default"));
-                    TestAssert.True(ModeRegistry.Resolve("default") == "Default", "recreated when deleted");
-                });
+                    File.Delete(ini);
+                    TestAssert.Equal(0, CliProcess.Run(Exe(ws), "-o ping", ws.Path, null, 20000).ExitCode, "exit again");
+                    TestAssert.True(File.Exists(ini), "recreated when deleted");
+                }
             });
 
-            TestRunner.Run("Modes.create_copies_default_settings_only", () =>
+            TestRunner.Run("modes.reasoning_effort_values", () =>
             {
-                InDataDir(ws =>
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Program.PackageCliWorkspace())
                 {
-                    ModeRegistry.EnsureDefault();
-                    File.AppendAllText(ModeRegistry.IniPathFor("Default"), "\r\nsysprompt=be brief\r\n");
-                    Directory.CreateDirectory(Path.Combine(ModeRegistry.DirectoryFor("Default"), "knowledge"));
+                    server.StreamDelayMs = 0;
+                    Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
 
-                    ModeRegistry.Create("Research");
-                    TestAssert.Contains(File.ReadAllText(ModeRegistry.IniPathFor("Research")), "sysprompt=be brief", "settings copied");
-                    TestAssert.True(!Directory.Exists(Path.Combine(ModeRegistry.DirectoryFor("Research"), "knowledge")), "data not copied");
+                    TestAssert.Equal(0, CliProcess.Run(Exe(ws), "-o --reasoning-effort \" HIGH \" ping", ws.Path, null, 20000).ExitCode, "exit");
+                    TestAssert.Equal("high", (string)JObject.Parse(server.LastBody)["reasoning_effort"], "valid, any case");
 
-                    ModeRegistry.Create("alpha");
-                    TestAssert.Equal("Default|alpha|Research", string.Join("|", ModeRegistry.List()), "Default first, rest by name");
+                    Program.AppendCliIni(ws.Path, "[System]\r\nreasoningeffort=\r\n");
+                    CliProcess.Run(Exe(ws), "-o ping", ws.Path, null, 20000);
+                    TestAssert.True(JObject.Parse(server.LastBody)["reasoning_effort"] == null, "blank: API default");
 
-                    Directory.CreateDirectory(Path.Combine(ModeRegistry.ModesRoot, "no-ini"));
-                    TestAssert.True(ModeRegistry.Resolve("no-ini") == null, "folder without mode.ini ignored");
-                });
+                    int sent = server.ChatBodies.Count;
+                    ProcessResult r = CliProcess.Run(Exe(ws), "-o --reasoning-effort default ping", ws.Path, null, 20000);
+                    TestAssert.ContainsIgnoreCase(r.Stderr + r.Stdout, "Invalid reasoning effort", "the word default is not a value");
+                    TestAssert.Equal(sent, server.ChatBodies.Count, "nothing sent");
+
+                    Program.AppendCliIni(ws.Path, "[System]\r\nreasoningeffort=bogus\r\n");
+                    CliProcess.Run(Exe(ws), "-o ping", ws.Path, null, 20000);
+                    TestAssert.True(JObject.Parse(server.LastBody)["reasoning_effort"] == null, "unrecognized mode value: API default");
+                }
             });
 
-            TestRunner.Run("Modes.validate_name", () =>
+            TestRunner.Run("config.scoped_lookups", () =>
             {
-                InDataDir(ws =>
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Program.PackageCliWorkspace())
                 {
-                    ModeRegistry.Create("Research");
-                    TestAssert.True(ModeRegistry.ValidateName("Writer") == null, "plain name ok");
-                    TestAssert.True(ModeRegistry.ValidateName("") != null, "empty");
-                    TestAssert.True(ModeRegistry.ValidateName("a/b") != null, "slash");
-                    TestAssert.True(ModeRegistry.ValidateName("a?") != null, "question mark");
-                    TestAssert.True(ModeRegistry.ValidateName("Writer.") != null, "trailing period");
-                    TestAssert.True(ModeRegistry.ValidateName("con") != null, "reserved");
-                    TestAssert.True(ModeRegistry.ValidateName("LPT1.txt") != null, "reserved with extension");
-                    TestAssert.True(ModeRegistry.ValidateName(new string('a', ModeRegistry.MaxNameLength + 1)) != null, "too long");
-                    TestAssert.True(ModeRegistry.ValidateName("research") != null, "duplicate ignoring case");
-                    TestAssert.True(ModeRegistry.ValidateName("default") != null, "Default taken");
-                    TestAssert.True(ModeRegistry.ValidateName("research", "Research") == null, "own name when renaming");
-                });
+                    server.StreamDelayMs = 0;
+                    Program.WriteFixtureTools(ws);
+                    // Each file has its own value for everything; each setting is read from where it lives.
+                    File.WriteAllText(ws.Combine("globalsettings.ini"),
+                        "[System]\r\napikey=test-key\r\nllmserver=" + server.BaseUrl + "/v1\r\nmodel=global-model\r\n" +
+                        "[Tools]\r\ntools=fix_echo\r\njevmodel=jev\r\nfiletool.limit=1\r\n", Encoding.UTF8);
+                    Directory.CreateDirectory(ws.Combine("modes", "Default"));
+                    File.WriteAllText(ws.Combine("modes", "Default", "mode.ini"),
+                        "[System]\r\nllmserver=http://127.0.0.1:1/v1\r\nmodel=mode-model\r\n" +
+                        "[Tools]\r\ntools=fix_stdin\r\njevmodel=wrong\r\nwebtool.key=k\r\n", Encoding.UTF8);
+
+                    JObject config = ToolConfig(server, ws);
+                    TestAssert.Equal("mode-model", (string)JObject.Parse(server.ChatBodies[0])["model"], "model from mode.ini");
+                    JArray tools = (JArray)JObject.Parse(server.ChatBodies[0])["tools"];
+                    TestAssert.Equal("fix_stdin", string.Join(",", tools.Select(t => (string)t["function"]["name"]).ToArray()), "tools from mode.ini");
+                    TestAssert.Equal(server.BaseUrl + "/v1", (string)config["llmserver"], "global setting from globalsettings.ini");
+                    TestAssert.Equal("jev", (string)config["jevmodel"], "Jev stays global");
+                    TestAssert.Equal("mode-model", (string)config["model"], "mode setting");
+                    TestAssert.Equal("k", (string)config["webtool.key"], "dynamic key from mode.ini");
+                    TestAssert.True(config["filetool.limit"] == null, "dynamic key not read from globalsettings.ini");
+                }
             });
 
-            TestRunner.Run("Modes.rename", () =>
+            TestRunner.Run("modes.data_folder_and_knowledge", () =>
             {
-                InDataDir(ws =>
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Program.PackageCliWorkspace())
                 {
-                    ModeRegistry.Create("Research");
-                    File.WriteAllText(Path.Combine(ModeRegistry.DirectoryFor("Research"), "memory.txt"), "kept");
+                    server.StreamDelayMs = 0;
+                    Program.WriteFixtureTools(ws);
+                    Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "fix_stdin", "");
+                    // The embeddings model is a global setting; RAG itself is turned on per mode.
+                    File.AppendAllText(ws.Combine("globalsettings.ini"), "[RAG]\r\nembeddingsmodel=test-embed\r\n");
+                    WriteResearchMode(ws.Path);
+                    File.AppendAllText(ws.Combine("modes", "Research", "mode.ini"),
+                        "[Tools]\r\ntools=fix_stdin\r\n[RAG]\r\nragenabled=1\r\n");
 
-                    ModeRegistry.Rename("Research", "Writer");
-                    TestAssert.True(ModeRegistry.Resolve("Research") == null, "old name gone");
-                    TestAssert.Equal("kept", File.ReadAllText(Path.Combine(ModeRegistry.DirectoryFor("Writer"), "memory.txt")), "data moved");
+                    JObject config = ToolConfig(server, ws, "--mode Research");
+                    TestAssert.Equal(ws.Combine("modes", "Research"), ((string)config["dataDirectory"]).TrimEnd('\\'), "the mode's folder");
 
-                    ModeRegistry.Rename("writer", "WRITER");
-                    TestAssert.Equal("WRITER", ModeRegistry.Resolve("writer"), "case-only rename");
-                    TestAssert.Equal(2, Directory.GetDirectories(ModeRegistry.ModesRoot).Length, "no temporary folder left");
-
-                    TestAssert.True(Throws(() => ModeRegistry.Rename("Default", "Main")), "Default can't be renamed");
-                    TestAssert.True(Throws(() => ModeRegistry.Rename("Missing", "Other")), "missing mode");
-                    TestAssert.True(Throws(() => ModeRegistry.Rename("WRITER", "a|b")), "invalid new name");
-                });
+                    // Its knowledge folder is in the mode's folder.
+                    string knowledge = ws.Combine("modes", "Research", "knowledge");
+                    Directory.CreateDirectory(knowledge);
+                    File.WriteAllText(Path.Combine(knowledge, "notes.txt"), "RESEARCH-NOTE\r\n");
+                    server.EnqueueContent("answered");
+                    ProcessResult r = CliProcess.Run(Exe(ws), "--mode Research --no-banners what do my notes say", ws.Path, null, 30000);
+                    TestAssert.Equal(0, r.ExitCode, "exit");
+                    TestAssert.Contains(server.LastBody, "RESEARCH-NOTE", "retrieved from the mode's knowledge folder");
+                }
             });
 
-            TestRunner.Run("Modes.delete", () =>
+            TestRunner.Run("index.survives_data_folder_move", () =>
             {
-                InDataDir(ws =>
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Program.PackageCliWorkspace())
+                using (TempWorkspace moved = new TempWorkspace("cli-moved"))
                 {
-                    ModeRegistry.Create("Research");
-                    ModeRegistry.Delete("research");
-                    TestAssert.True(!Directory.Exists(ModeRegistry.DirectoryFor("Research")), "folder removed");
-                    TestAssert.True(Throws(() => ModeRegistry.Delete("Default")), "Default can't be deleted");
-                });
-            });
+                    server.StreamDelayMs = 0;
+                    Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
+                    Program.AppendCliIni(ws.Path, "[RAG]\r\nragenabled=1\r\nembeddingsmodel=test-embed\r\n");
+                    string knowledge = ws.Combine("modes", "Default", "knowledge", "sub");
+                    Directory.CreateDirectory(knowledge);
+                    File.WriteAllText(Path.Combine(knowledge, "notes.txt"), "MOVED-NOTE\r\n");
 
-            TestRunner.Run("Modes.reasoning_effort_parse", () =>
-            {
-                TestAssert.Equal("high", ReasoningEfforts.Parse(" HIGH "), "valid, any case");
-                TestAssert.Equal("", ReasoningEfforts.Parse(""), "blank: API default");
-                TestAssert.True(ReasoningEfforts.Parse("default") == null, "the word default is not a value");
-                TestAssert.True(ReasoningEfforts.Parse("extreme") == null, "invalid");
-                TestAssert.Equal("Extra High", ReasoningEfforts.LabelFor("xhigh"), "label");
-                TestAssert.Equal("Default", ReasoningEfforts.LabelFor(""), "API default label");
+                    TestAssert.Equal(0, CliProcess.Run(Exe(ws), "--no-banners first", ws.Path, null, 30000).ExitCode, "indexed");
+                    TestAssert.Contains(server.LastBody, "MOVED-NOTE", "retrieved before the move");
 
-                InDataDir(ws =>
-                {
-                    ModeRegistry.EnsureDefault();
-                    TestAssert.Contains(File.ReadAllText(ModeRegistry.IniPathFor("Default")), "reasoningeffort=", "written to a new mode");
-                    File.AppendAllText(ModeRegistry.IniPathFor("Default"), "\r\nreasoningeffort=bogus\r\n");
-                    ConfigHandler cfg = new ConfigHandler(AppPaths.GlobalSettingsPath, ModeRegistry.IniPathFor("Default"));
-                    TestAssert.Equal("", ReasoningEfforts.FromConfig(cfg), "unrecognized mode value: API default");
-                });
-            });
-
-            TestRunner.Run("Config.scoped_lookups", () =>
-            {
-                using (TempWorkspace ws = new TempWorkspace("cli-scope"))
-                {
-                    string global = ws.Combine("globalsettings.ini");
-                    string mode = ws.Combine("mode.ini");
-                    File.WriteAllText(global,
-                        "[System]\r\nllmserver=http://g\r\nmodel=global-model\r\n[Tools]\r\ntools=a\r\njevmodel=jev\r\nfiletool.limit=1\r\n",
-                        Encoding.UTF8);
-                    File.WriteAllText(mode,
-                        "[System]\r\nllmserver=http://m\r\nmodel=mode-model\r\n[Tools]\r\ntools=b,c\r\njevmodel=wrong\r\nwebtool.key=k\r\n",
-                        Encoding.UTF8);
-
-                    ConfigHandler cfg = new ConfigHandler(global, mode);
-                    TestAssert.Equal("http://g", cfg.Get(AppSettings.LlmServer), "global setting from globalsettings.ini");
-                    TestAssert.Equal("jev", cfg.Get(AppSettings.JevModel), "Jev stays global");
-                    TestAssert.Equal("mode-model", cfg.Get(AppSettings.Model), "model from mode.ini");
-                    TestAssert.Equal("b,c", string.Join(",", cfg.GetList(AppSettings.EnabledTools)), "tools from mode.ini");
-                    TestAssert.Equal("k", cfg.GetConfigValue("webtool.key"), "dynamic key from mode.ini");
-                    TestAssert.Equal("", cfg.GetConfigValue("filetool.limit"), "dynamic key not read from globalsettings.ini");
-
-                    Dictionary<string, string> all = cfg.GetAllValues();
-                    TestAssert.Equal("http://g", all["llmserver"], "all: global wins over a copy in mode.ini");
-                    TestAssert.Equal("mode-model", all["model"], "all: mode");
-                    TestAssert.Equal("jev", all["jevmodel"], "all: Jev global");
-                    TestAssert.True(all.ContainsKey("webtool.key") && !all.ContainsKey("filetool.limit"), "all: dynamic keys from mode");
-
-                    TestAssert.True(Throws(() => cfg.LoadMode(null)), "a mode is required");
+                    // The whole data folder moves (the CLI with it); the index is still good.
+                    Program.CopyDirectory(ws.Path, moved.Path);
+                    int inputs = server.EmbeddingsInputs.Count;
+                    TestAssert.Equal(0, CliProcess.Run(Path.Combine(moved.Path, "SimpleLLMChatCLI.exe"), "--no-banners second",
+                        moved.Path, null, 30000).ExitCode, "after the move");
+                    TestAssert.Contains(server.LastBody, Path.Combine(moved.Path, "modes", "Default", "knowledge", "sub", "notes.txt").Replace("\\", "\\\\"),
+                        "retrieved under the new folder");
+                    TestAssert.Equal(1, server.EmbeddingsInputs.Count - inputs, "nothing re-embedded but the question");
                 }
             });
         }
@@ -155,107 +172,6 @@ namespace SimpleLLMChatCLI.Tests
         /// <summary>The CLI with modes: settings, data folders, /mode, --mode, and saved chats.</summary>
         public static void RunCli()
         {
-            TestRunner.Run("Modes.data_directory_and_knowledge", () =>
-            {
-                InDataDir(ws =>
-                {
-                    ModeRegistry.Create("Research");
-                    ConfigHandler cfg = new ConfigHandler(AppPaths.GlobalSettingsPath, ModeRegistry.IniPathFor("Research"));
-                    TestAssert.Equal(ModeRegistry.DirectoryFor("Research"), cfg.DataDirectory, "mode folder");
-                    TestAssert.Equal(Path.Combine(ModeRegistry.DirectoryFor("Research"), "knowledge"),
-                        DocumentIndex.ResolveKnowledgePath(cfg), "knowledge in the mode folder");
-                });
-            });
-
-            TestRunner.Run("Modes.transcript_mode", () =>
-            {
-                InDataDir(ws =>
-                {
-                    string path = ws.Combine("chat.json");
-                    var conversation = new List<LLMClient.ChatMessage> { new LLMClient.ChatMessage("user", "hi") };
-                    ChatTranscript.Save(path, "t", ws.Path, "Research", conversation);
-                    string title, workspace, mode;
-                    ChatTranscript.Load(path, out title, out workspace, out mode);
-                    TestAssert.Equal("Research", mode, "mode saved");
-
-                    ChatTranscript.Save(path, "t", ws.Path, null, conversation);
-                    ChatTranscript.Load(path, out title, out workspace, out mode);
-                    TestAssert.True(mode == null, "no mode");
-                });
-            });
-
-            TestRunner.Run("Modes.rename_updates_chats_and_index", () =>
-            {
-                InDataDir(ws =>
-                {
-                    ModeRegistry.Create("Research");
-                    string chats = Path.Combine(ChatWorkspace.ChatsRoot, "project-1234");
-                    Directory.CreateDirectory(chats);
-                    var conversation = new List<LLMClient.ChatMessage> { new LLMClient.ChatMessage("user", "Research notes") };
-                    string mine = Path.Combine(chats, "mine.json");
-                    string other = Path.Combine(chats, "other.json");
-                    string none = Path.Combine(chats, "none.json");
-                    ChatTranscript.Save(mine, "Research chat", ws.Path, "research", conversation);
-                    ChatTranscript.Save(other, "Research elsewhere", ws.Path, "Other", conversation);
-                    ChatTranscript.Save(none, "Research", ws.Path, null, conversation);
-                    DateTime modified = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
-                    File.SetLastWriteTimeUtc(mine, modified);
-
-                    string index = RagIndexPaths.DirectoryFor(Path.Combine(ModeRegistry.DirectoryFor("Research"), "knowledge"));
-                    Directory.CreateDirectory(index);
-                    File.WriteAllText(Path.Combine(index, "manifest.json"), "{}");
-
-                    ModeRegistry.Rename("Research", "Writer");
-                    TestAssert.Equal("Writer", ChatMode(mine), "chat renamed (matched ignoring case)");
-                    TestAssert.True(File.GetLastWriteTimeUtc(mine) == modified, "modified time kept");
-                    TestAssert.Equal("Other", ChatMode(other), "other mode's chat untouched");
-                    TestAssert.True(ChatMode(none) == null, "chat without a mode untouched");
-                    string writerIndex = RagIndexPaths.DirectoryFor(Path.Combine(ModeRegistry.DirectoryFor("Writer"), "knowledge"));
-                    TestAssert.True(!Directory.Exists(index), "old index name gone");
-                    TestAssert.True(File.Exists(Path.Combine(writerIndex, "manifest.json")), "index moved with the mode");
-
-                    ModeRegistry.Rename("Writer", "WRITER");
-                    TestAssert.True(File.Exists(Path.Combine(writerIndex, "manifest.json")), "case-only rename keeps the index");
-
-                    ModeRegistry.Delete("Writer");
-                    TestAssert.True(!Directory.Exists(writerIndex), "index removed on delete");
-                });
-            });
-
-            TestRunner.Run("Index.relative_paths", () =>
-            {
-                InDataDir(ws =>
-                {
-                    string before = ws.Combine("modes", "A", "knowledge");
-                    string after = ws.Combine("modes", "B", "knowledge");
-                    Directory.CreateDirectory(Path.Combine(before, "sub"));
-                    string file = Path.Combine(before, "sub", "notes.txt");
-                    File.WriteAllText(file, "hello");
-
-                    DocumentIndex index = DocumentIndex.LoadFor(before);
-                    index.Manifest.Files[file] = new IndexFileEntry { Hash = "h", Mtime = 1 };
-                    index.Vectors.Add(new ChunkVector { File = file, StartLine = 1, EndLine = 1, Hash = "c", Embedding = new[] { 1f, 0f } });
-                    index.Save();
-
-                    JObject stored = (JObject)JObject.Parse(File.ReadAllText(index.ManifestPath))["Files"];
-                    TestAssert.Equal("sub\\notes.txt", string.Join("|", new List<string>(PropertyNames(stored))), "relative key stored");
-
-                    // The folder and its index move together (as a mode rename does).
-                    Directory.Move(ws.Combine("modes", "A"), ws.Combine("modes", "B"));
-                    Directory.Move(index.IndexDir, RagIndexPaths.DirectoryFor(after));
-                    DocumentIndex moved = DocumentIndex.LoadFor(after);
-                    string movedFile = Path.Combine(after, "sub", "notes.txt");
-                    TestAssert.True(moved.Manifest.Files.ContainsKey(movedFile), "manifest key under the new folder");
-                    TestAssert.Equal(1, moved.GetFileVectors(movedFile).Count, "vectors under the new folder");
-
-                    // An older index with full paths still loads.
-                    string full = ws.Combine("elsewhere", "x.txt");
-                    File.WriteAllText(moved.ManifestPath,
-                        "{\"Files\":{\"" + full.Replace("\\", "\\\\") + "\":{\"Hash\":\"h\",\"Mtime\":1}}}");
-                    TestAssert.True(DocumentIndex.LoadFor(after).Manifest.Files.ContainsKey(full), "full path kept");
-                });
-            });
-
             TestRunner.Run("cli.mode_flag", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
@@ -454,6 +370,7 @@ namespace SimpleLLMChatCLI.Tests
             });
         }
 
+
         private static void WriteResearchMode(string dataDir, string reasoningEffort = null)
         {
             string dir = Path.Combine(dataDir, "modes", "Research");
@@ -470,34 +387,9 @@ namespace SimpleLLMChatCLI.Tests
             return (string)JObject.Parse(server.ChatBodies[index])["reasoning_effort"];
         }
 
-        private static IEnumerable<string> PropertyNames(JObject obj)
-        {
-            foreach (JProperty property in obj.Properties())
-                yield return property.Name;
-        }
-
         private static string ChatMode(string path)
         {
             return (string)JObject.Parse(File.ReadAllText(path))["mode"];
-        }
-
-        /// <summary>Runs <paramref name="body"/> with the data folder pointed at a fresh temp folder.</summary>
-        private static void InDataDir(Action<TempWorkspace> body)
-        {
-            string saved = AppPaths.DataDirectoryOverride;
-            using (TempWorkspace ws = new TempWorkspace("cli-modes"))
-            {
-                AppPaths.DataDirectoryOverride = ws.Path;
-                try { body(ws); }
-                finally { AppPaths.DataDirectoryOverride = saved; }
-            }
-        }
-
-        private static bool Throws(Action action)
-        {
-            try { action(); return false; }
-            catch (ArgumentException) { return true; }
-            catch (InvalidOperationException) { return true; }
         }
     }
 }

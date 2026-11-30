@@ -5,138 +5,56 @@ using System.Text;
 
 namespace SimpleLLMChatCLI.Tests
 {
-    /// <summary>Scheduled tasks: task.ini (ScheduledTask), and the CLI's --run-task.</summary>
+    /// <summary>Scheduled tasks through the CLI's --run-task: what it reads from task.ini, and the runs themselves.</summary>
     internal static class TaskTests
     {
         public static void Run()
         {
-            TestRunner.Run("Tasks.round_trip", () =>
+            TestRunner.Run("tasks.task_ini_values", () =>
             {
-                InDataDir(ws =>
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Program.PackageCliWorkspace())
                 {
-                    var task = new ScheduledTask
-                    {
-                        Name = "Morning News",
-                        Enabled = false,
-                        Schedule = TaskScheduleKind.Repeat,
-                        Interval = 2,
-                        Unit = TaskRepeatUnit.Weeks,
-                        Start = new DateTime(2026, 12, 7, 8, 30, 0),
-                        MonthDay = 31,
-                        MonthWeek = 5,
-                        MonthWeekday = DayOfWeek.Friday,
-                        Prompt = "Line one\nC:\\path\\to\tfile \"quoted\"",
-                        Mode = "Research",
-                        WorkingDirectory = "%TEMP%",
-                        OutputFile = "C:\\out\\news.txt",
-                        OverwriteOutput = true
-                    };
-                    task.Save();
-                    TestAssert.Equal("Morning News", ScheduledTasks.Resolve("morning news"), "listed, matched ignoring case");
+                    server.StreamDelayMs = 0;
+                    Program.WriteFixtureTools(ws);
+                    Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "fix_cwd", "");
+                    string exe = Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
 
-                    ScheduledTask loaded = ScheduledTask.Load("Morning News");
-                    TestAssert.True(!loaded.Enabled, "enabled");
-                    TestAssert.True(loaded.Schedule == TaskScheduleKind.Repeat && loaded.Interval == 2 && loaded.Unit == TaskRepeatUnit.Weeks, "schedule");
-                    TestAssert.True(loaded.Start == task.Start, "start: " + loaded.Start);
-                    TestAssert.True(loaded.MonthDay == 31 && loaded.MonthWeek == 5 && loaded.MonthWeekday == DayOfWeek.Friday,
-                        "monthly: day " + loaded.MonthDay + ", week " + loaded.MonthWeek + ", " + loaded.MonthWeekday);
-                    TestAssert.Equal(task.Prompt, loaded.Prompt, "prompt with newlines, backslashes, tabs, quotes");
-                    TestAssert.Equal("Research", loaded.Mode, "mode");
-                    TestAssert.Equal("%TEMP%", loaded.WorkingDirectory, "working directory kept unexpanded");
-                    TestAssert.Equal(Environment.GetEnvironmentVariable("TEMP"), loaded.ResolvedWorkingDirectory(), "expanded when used");
-                    TestAssert.Equal("C:\\out\\news.txt", loaded.ResolvedOutputFile(), "output file");
-                    TestAssert.True(loaded.OverwriteOutput, "overwrite");
+                    // The stored prompt comes back exactly: newlines, backslashes, tabs, quotes.
+                    string prompt = "Line one\nC:\\path\\to\tfile \"quoted\"";
+                    WriteTask(ws.Path, "Exact", "", prompt);
+                    server.EnqueueContent("ok");
+                    TestAssert.Equal(0, CliProcess.Run(exe, "--run-task Exact", ws.Path, null, 30000).ExitCode, "exact prompt run");
+                    JArray messages = Program.MessagesOf(server.LastBody);
+                    TestAssert.Equal(prompt, (string)messages[messages.Count - 1]["content"], "prompt");
 
-                    ScheduledTask blank = ScheduledTask.CreateDefault("Blank");
-                    TestAssert.Equal(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), blank.ResolvedWorkingDirectory(), "blank folder: profile");
-                    TestAssert.Equal(Path.Combine(ScheduledTasks.DirectoryFor("Blank"), "responses.txt"), blank.ResolvedOutputFile(), "blank output: task folder");
-                });
-            });
-
-            TestRunner.Run("Tasks.validate", () =>
-            {
-                InDataDir(ws =>
-                {
-                    ModeRegistry.EnsureDefault();
-                    ScheduledTask task = ScheduledTask.CreateDefault("Check");
-                    TestAssert.Contains(task.Validate() ?? "", "prompt", "needs a prompt");
-                    task.Prompt = "hi";
-                    TestAssert.True(task.Validate() == null, "valid: " + task.Validate());
-
-                    task.Unit = TaskRepeatUnit.Minutes; task.Interval = 1440;
-                    TestAssert.Contains(task.Validate() ?? "", "1 to 1439", "minutes limit");
-                    task.Unit = TaskRepeatUnit.Hours; task.Interval = 24;
-                    TestAssert.Contains(task.Validate() ?? "", "1 to 23", "hours limit");
-                    task.Unit = TaskRepeatUnit.Months; task.Interval = 5;
-                    TestAssert.Contains(task.Validate() ?? "", "1, 2, 3, 4, 6 or 12", "months must divide the year");
-                    task.Interval = 6;
-                    TestAssert.True(task.Validate() == null, "6 months");
-                    task.Interval = 0;
-                    TestAssert.True(task.Validate() != null, "zero");
-
-                    task.Interval = 1;
-                    task.MonthDay = 32;
-                    TestAssert.Contains(task.Validate() ?? "", "1 to 31", "day of the month");
-                    task.MonthWeek = 2;
-                    TestAssert.True(task.Validate() == null, "the day is unused by weekday");
-                    task.MonthDay = 1; task.MonthWeek = 0;
-                    task.Mode = "Gone";
-                    TestAssert.Contains(task.Validate() ?? "", "no mode named \"Gone\"", "mode must exist");
-                    task.Mode = "default";
-                    task.WorkingDirectory = ws.Combine("missing");
-                    TestAssert.Contains(task.Validate() ?? "", "doesn't exist", "working directory must exist");
-
-                    TestAssert.True(ScheduledTasks.ValidateName("a:b") != null, "folder-name rules");
-                    task.WorkingDirectory = "";
-                    task.Save();
-                    TestAssert.True(ScheduledTasks.ValidateName("CHECK") != null, "duplicate ignoring case");
-                    TestAssert.True(ScheduledTasks.ValidateName("check", "Check") == null, "own name when renaming");
-                });
-            });
-
-            TestRunner.Run("Tasks.run_months_and_scheduler_name", () =>
-            {
-                var task = new ScheduledTask { Interval = 3, Start = new DateTime(2026, 2, 10) };
-                TestAssert.Equal("2,5,8,11", string.Join(",", task.RunMonths().ConvertAll(m => m.ToString()).ToArray()), "every 3 from February");
-                task.Interval = 6;
-                task.Start = new DateTime(2026, 11, 30);
-                TestAssert.Equal("5,11", string.Join(",", task.RunMonths().ConvertAll(m => m.ToString()).ToArray()), "every 6 from November, wrapping");
-                task.Interval = 1;
-                TestAssert.Equal(12, task.RunMonths().Count, "monthly: all twelve");
-
-                string saved = AppPaths.DataDirectoryOverride;
-                try
-                {
-                    AppPaths.DataDirectoryOverride = null;
-                    TestAssert.Equal("SimpleLLMChat-Daily", ScheduledTasks.SchedulerNameFor("Daily"), "default data folder");
-                    AppPaths.DataDirectoryOverride = "C:\\Data\\One";
-                    string one = ScheduledTasks.SchedulerNameFor("Daily");
-                    AppPaths.DataDirectoryOverride = "C:\\Data\\Two";
-                    string two = ScheduledTasks.SchedulerNameFor("Daily");
-                    TestAssert.True(one.StartsWith("SimpleLLMChat-") && one.EndsWith("-Daily") && one != two, "--data-dir folders kept apart: " + one + " / " + two);
-                }
-                finally
-                {
-                    AppPaths.DataDirectoryOverride = saved;
+                    // The working directory is expanded when the task runs; blank means the profile folder.
+                    TestAssert.Equal(Environment.GetEnvironmentVariable("TEMP").TrimEnd('\\'),
+                        TaskCwd(server, ws, "workingdirectory=%TEMP%\r\n"), "expanded when used");
+                    TestAssert.Equal(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                        TaskCwd(server, ws, ""), "blank folder: profile");
                 }
             });
+        }
 
-            TestRunner.Run("Tasks.mode_rename_updates_tasks", () =>
+        /// <summary>Runs a task whose model calls fix_cwd and returns the folder the tool ran in.</summary>
+        private static string TaskCwd(FakeOpenAiServer server, TempWorkspace ws, string extraLines)
+        {
+            WriteTask(ws.Path, "Where", extraLines, "where am I");
+            int before = server.ChatBodies.Count;
+            server.EnqueueToolCall("fix_cwd", "call_cwd", "{}");
+            server.EnqueueContent("done");
+            ProcessResult r = CliProcess.Run(Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--run-task Where", ws.Path, null, 30000);
+            TestAssert.Equal(0, r.ExitCode, "task run: " + r.Stderr);
+            foreach (JToken m in Program.MessagesOf(server.ChatBodies[before + 1]))
             {
-                InDataDir(ws =>
+                if ((string)m["role"] == "tool")
                 {
-                    ModeRegistry.Create("Research");
-                    ScheduledTask mine = ScheduledTask.CreateDefault("Mine");
-                    mine.Mode = "research";
-                    mine.Save();
-                    ScheduledTask other = ScheduledTask.CreateDefault("Other");
-                    other.Save();
-
-                    ModeRegistry.Rename("Research", "Writer");
-                    TestAssert.Equal("Writer", ScheduledTask.Load("Mine").Mode, "task follows the renamed mode");
-                    TestAssert.Equal("Default", ScheduledTask.Load("Other").Mode, "other task untouched");
-                });
-            });
+                    string content = ((string)m["content"]).Replace("\r\n", "\n");
+                    return content.Substring(content.IndexOf("Output:\n", StringComparison.Ordinal) + 8).Trim().TrimEnd('\\');
+                }
+            }
+            throw new TestFailureException("no tool result");
         }
 
         public static void RunCli()
@@ -233,18 +151,6 @@ namespace SimpleLLMChatCLI.Tests
             File.WriteAllText(Path.Combine(dir, "task.ini"),
                 "enabled=1\r\n" + extraLines + "prompt=" + ConfigHandler.EncodeStoredPrompt(prompt) + "\r\n",
                 new UTF8Encoding(false));
-        }
-
-        /// <summary>Runs <paramref name="body"/> with the data folder pointed at a fresh temp folder.</summary>
-        private static void InDataDir(Action<TempWorkspace> body)
-        {
-            string saved = AppPaths.DataDirectoryOverride;
-            using (TempWorkspace ws = new TempWorkspace("cli-tasks"))
-            {
-                AppPaths.DataDirectoryOverride = ws.Path;
-                try { body(ws); }
-                finally { AppPaths.DataDirectoryOverride = saved; }
-            }
         }
     }
 }
