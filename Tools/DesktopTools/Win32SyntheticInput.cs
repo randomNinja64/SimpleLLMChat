@@ -195,11 +195,43 @@ namespace DesktopTools
           {
             wVk = vk,
             wScan = (ushort)MapVirtualKey(vk, 0),
-            dwFlags = keyUp ? KEYEVENTF_KEYUP : 0
+            dwFlags = (keyUp ? KEYEVENTF_KEYUP : 0) | (IsExtendedKey(vk) ? KEYEVENTF_EXTENDEDKEY : 0)
           }
         }
       };
       SendInput(1, new[] { input }, Marshal.SizeOf(typeof(INPUT)));
+    }
+
+    /// <summary>
+    /// Keys that share a scan code with a numpad key. Without the extended flag, Windows reads
+    /// them as the numpad key, and with Num Lock on it drops Shift (so Shift+End selects nothing).
+    /// </summary>
+    private static bool IsExtendedKey(ushort vk)
+    {
+      switch (vk)
+      {
+        case 0x21: // Page Up
+        case 0x22: // Page Down
+        case 0x23: // End
+        case 0x24: // Home
+        case 0x25: // Left
+        case 0x26: // Up
+        case 0x27: // Right
+        case 0x28: // Down
+        case 0x2C: // Print Screen
+        case 0x2D: // Insert
+        case 0x2E: // Delete
+        case 0x5B: // Left Windows
+        case 0x5C: // Right Windows
+        case 0x5D: // Menu
+        case 0x6F: // Numpad /
+        case 0x90: // Num Lock
+        case 0xA3: // Right Ctrl
+        case 0xA5: // Right Alt
+          return true;
+        default:
+          return false;
+      }
     }
 
     public static void SendUnicodeChar(char ch)
