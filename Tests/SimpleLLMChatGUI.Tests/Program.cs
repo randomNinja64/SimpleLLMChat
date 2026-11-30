@@ -648,6 +648,60 @@ namespace SimpleLLMChatGUI.Tests
                 }
             });
 
+            // A tool call in a chat not shown waits, marked in the sidebar, for that chat to be
+            // shown; a reply finishing out of sight is marked until the chat is shown.
+            TestRunner.Run("gui.background_approval", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = PackageGuiWorkspace())
+                {
+                    InstallShellToolsRequiringApproval(ws);
+
+                    System.Threading.ManualResetEventSlim gate = new System.Threading.ManualResetEventSlim(false);
+                    server.StreamDelayMs = 0;
+                    server.ReplyGate = gate;
+                    server.EnqueueToolCall("run_shell_command", "call_bg", "{\"command\":\"echo BG_APPROVE_OK\"}");
+                    server.EnqueueContent("bg-approve-final");
+                    WriteGuiIni(ws.Path, server.BaseUrl + "/v1");
+                    RequireApprovalForShell(ws);
+
+                    using (GuiDriver gui = new GuiDriver(ws.Path))
+                    {
+                        const string chat = "please run the command";
+                        gui.WaitUntilReady(30000);
+                        gui.ToggleHistory();
+                        gui.Submit(chat);
+                        TestAssert.True(gui.WaitForHistoryStatus(chat, "Replying", 10000), "replying: " + gui.ReadHistoryStatus(chat));
+
+                        // Away to a new chat; then the tool call arrives.
+                        gui.NewChat();
+                        TestAssert.True(gui.WaitForHistory(chat, 10000), "not current: " + gui.ReadHistory());
+                        gui.WaitUntilReady(30000);
+                        gate.Set();
+                        TestAssert.True(gui.WaitForHistoryStatus(chat, "Waiting for approval", 20000),
+                            "marked: " + gui.ReadHistoryStatus(chat));
+                        TestAssert.True(!gui.IsApprovalDialogOpen(), "no dialog over another chat");
+
+                        // Shown: asked now. Hold the final reply back, and go away again.
+                        gate.Reset();
+                        gui.OpenHistory(chat);
+                        GuiDriver.ApprovalPrompt dialog = gui.AnswerApproval(true, 10000);
+                        TestAssert.Contains(dialog.Arguments, "command: echo BG_APPROVE_OK", "its tool call");
+                        TestAssert.True(gui.WaitForHistoryStatus(chat, "Replying", 10000), "replying again: " + gui.ReadHistoryStatus(chat));
+                        gui.NewChat();
+                        TestAssert.True(gui.WaitForHistory(chat, 10000), "not current: " + gui.ReadHistory());
+
+                        gate.Set();
+                        TestAssert.True(gui.WaitForHistoryStatus(chat, "New reply", 20000), "unseen reply: " + gui.ReadHistoryStatus(chat));
+                        TestAssert.ContainsIgnoreCase(server.LastBody, "BG_APPROVE_OK", "approved tool ran");
+
+                        gui.OpenHistory(chat);
+                        TestAssert.True(gui.WaitForHistoryStatus(chat, "", 10000), "seen: " + gui.ReadHistoryStatus(chat));
+                        TestAssert.True(gui.WaitForChatText("bg-approve-final", 10000), "final reply shown");
+                    }
+                }
+            });
+
             TestRunner.Run("gui.approval_dialog_large_call_fits_screen", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())

@@ -34,7 +34,9 @@ namespace SimpleLLMChatGUI
             session.TitleChanged += OnSessionTitleChanged;
             session.WorkspaceReported += OnWorkspaceReceived;
             session.ErrorOccurred += OnSessionError;
-            session.ApprovalHandler = OnApprovalRequested;
+            session.StateChanged += OnSessionStateChanged;
+            session.ReplyFinished += OnSessionReplyFinished;
+            session.ApprovalRequested += OnSessionApprovalRequested;
             _sessions.Add(session);
             return session;
         }
@@ -113,6 +115,7 @@ namespace SimpleLLMChatGUI
         private void ShowSession(ChatSession session)
         {
             _session = session;
+            session.HasUnseenReply = false;
 
             // The pane may have been resized while another chat was shown.
             foreach (ChatTurn turn in session.Turns)
@@ -138,6 +141,10 @@ namespace SimpleLLMChatGUI
             if (historyPanel.Visibility == Visibility.Visible)
                 RefreshHistory();
             ScrollChatToEndAfterLayout();
+
+            // A tool call that waited while another chat was shown is asked about now.
+            if (session.PendingApproval != null)
+                AskApprovalLater(session);
         }
 
         /// <summary>
@@ -202,9 +209,40 @@ namespace SimpleLLMChatGUI
             MessageBox.Show(errorMessage, "Error", MessageBoxButton.OK, MessageBoxImage.Error);
         }
 
-        private bool OnApprovalRequested(ChatSession session, string toolName, string arguments, string confidence)
+        // Asked at once for the chat shown; another chat's waits, marked in the sidebar,
+        // until it is shown (ShowSession).
+        private void OnSessionApprovalRequested(ChatSession session)
         {
-            return ApprovalDialog.Ask(this, toolName, arguments, confidence);
+            if (session == _session)
+                AskApprovalLater(session);
+        }
+
+        // After the chat has been drawn, and not inside the CLI's request (its pipe thread waits).
+        private void AskApprovalLater(ChatSession session)
+        {
+            Dispatcher.BeginInvoke((Action)(() => AskApproval(session)));
+        }
+
+        private void AskApproval(ChatSession session)
+        {
+            ApprovalRequest request = session.PendingApproval;
+            if (session != _session || request == null)
+                return;
+            session.AnswerApproval(ApprovalDialog.Ask(this, request.ToolName, request.Arguments, request.Confidence));
+        }
+
+        private void OnSessionStateChanged(ChatSession session)
+        {
+            UpdateSidebarRow(session);
+        }
+
+        // A reply that ends while another chat is shown is marked until this one is.
+        private void OnSessionReplyFinished(ChatSession session)
+        {
+            if (session == _session)
+                return;
+            session.HasUnseenReply = true;
+            UpdateSidebarRow(session);
         }
 
         // The CLI is ready for input: started, or done replying. Shown or not, a held

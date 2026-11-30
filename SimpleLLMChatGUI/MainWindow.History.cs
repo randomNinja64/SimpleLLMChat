@@ -218,6 +218,16 @@ namespace SimpleLLMChatGUI
             SelectCurrentChat();
         }
 
+        /// <summary>Shows <paramref name="session"/>'s state (replying, waiting for approval, unseen) on its row.</summary>
+        private void UpdateSidebarRow(ChatSession session)
+        {
+            foreach (SidebarChat row in _historyEntries)
+            {
+                if (row.Session == session)
+                    row.Refresh();
+            }
+        }
+
         // Marks the open chat (its own highlight, kept while arrow keys move the
         // selection) and starts the selection there for keyboard use.
         private void SelectCurrentChat()

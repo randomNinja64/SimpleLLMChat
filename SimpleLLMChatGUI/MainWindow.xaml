@@ -6,6 +6,8 @@
         MinWidth="415" MinHeight="200"
         Background="{DynamicResource WindowBackgroundColorBrush}">
     <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="VisibleWhen"/>
+
         <!-- +/- toggle for collapsible thinking / tool-call blocks -->
         <Style x:Key="ThinkingExpandToggleStyle" TargetType="ToggleButton">
             <Setter Property="Focusable" Value="False"/>
@@ -180,6 +182,8 @@
                     <Style TargetType="ListBoxItem">
                         <Setter Property="Padding" Value="4,3"/>
                         <Setter Property="ToolTip" Value="{Binding Title}"/>
+                        <!-- Read out by screen readers: replying, waiting for approval, new reply. -->
+                        <Setter Property="AutomationProperties.ItemStatus" Value="{Binding Status}"/>
                         <EventSetter Event="MouseLeftButtonUp" Handler="historyItem_MouseLeftButtonUp"/>
                         <!-- Own template: the theme's selection highlight fades when the list
                              loses focus. The open chat (IsCurrent) is highlighted always;
@@ -218,8 +222,60 @@
                     </Style>
                 </ListBox.ItemContainerStyle>
                 <ListBox.ItemTemplate>
+                    <!-- Before the title: a dot blinking while the chat replies, or [!] while a tool
+                         call waits for approval. The title is bold then, or when a reply came in
+                         unseen. -->
                     <DataTemplate DataType="{x:Type local:SidebarChat}">
-                        <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="[!]"
+                                       FontWeight="Bold"
+                                       Margin="0,0,4,0"
+                                       Visibility="{Binding NeedsApproval, Converter={StaticResource VisibleWhen}}"/>
+                            <TextBlock Text="&#x25CF;"
+                                       Margin="0,0,4,0"
+                                       Visibility="{Binding IsReplying, Converter={StaticResource VisibleWhen}}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsReplying}" Value="True">
+                                                <DataTrigger.EnterActions>
+                                                    <BeginStoryboard x:Name="Blink">
+                                                        <!-- A few frames a second is plenty for a blink; WPF
+                                                             otherwise redraws at the display's refresh rate. -->
+                                                        <Storyboard Timeline.DesiredFrameRate="4">
+                                                            <!-- On half a second, off half a second. -->
+                                                            <DoubleAnimationUsingKeyFrames Storyboard.TargetProperty="Opacity"
+                                                                                           Duration="0:0:1" RepeatBehavior="Forever">
+                                                                <DiscreteDoubleKeyFrame KeyTime="0:0:0" Value="1"/>
+                                                                <DiscreteDoubleKeyFrame KeyTime="0:0:0.5" Value="0"/>
+                                                            </DoubleAnimationUsingKeyFrames>
+                                                        </Storyboard>
+                                                    </BeginStoryboard>
+                                                </DataTrigger.EnterActions>
+                                                <DataTrigger.ExitActions>
+                                                    <StopStoryboard BeginStoryboardName="Blink"/>
+                                                </DataTrigger.ExitActions>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsBold}" Value="True">
+                                                <Setter Property="FontWeight" Value="Bold"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
                     </DataTemplate>
                 </ListBox.ItemTemplate>
             </ListBox>

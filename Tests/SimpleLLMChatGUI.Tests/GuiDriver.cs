@@ -201,16 +201,10 @@ namespace SimpleLLMChatGUI.Tests
         /// </summary>
         public ApprovalPrompt AnswerApproval(bool yes, int timeoutMs)
         {
-            Condition isDialog = new AndCondition(
-                new PropertyCondition(AutomationElement.ProcessIdProperty, _gui.Id),
-                new PropertyCondition(AutomationElement.AutomationIdProperty, "ApprovalDialog"));
-
             Stopwatch sw = Stopwatch.StartNew();
             while (sw.ElapsedMilliseconds < timeoutMs)
             {
-                AutomationElement dialog =
-                    AutomationElement.RootElement.FindFirst(TreeScope.Children, isDialog)
-                    ?? _window.FindFirst(TreeScope.Descendants, isDialog);
+                AutomationElement dialog = FindApprovalDialog();
                 AutomationElement approve = FindIn(dialog, "ApproveButton");
                 AutomationElement deny = FindIn(dialog, "DenyButton");
                 AutomationElement arguments = FindIn(dialog, "ArgumentsText");
@@ -239,6 +233,54 @@ namespace SimpleLLMChatGUI.Tests
                 Thread.Sleep(100);
             }
             throw new TestFailureException("Approval dialog did not appear within " + timeoutMs + " ms");
+        }
+
+        /// <summary>True if the tool approval dialog is open now.</summary>
+        public bool IsApprovalDialogOpen()
+        {
+            return FindApprovalDialog() != null;
+        }
+
+        private AutomationElement FindApprovalDialog()
+        {
+            Condition isDialog = new AndCondition(
+                new PropertyCondition(AutomationElement.ProcessIdProperty, _gui.Id),
+                new PropertyCondition(AutomationElement.AutomationIdProperty, "ApprovalDialog"));
+            return AutomationElement.RootElement.FindFirst(TreeScope.Children, isDialog)
+                ?? _window.FindFirst(TreeScope.Descendants, isDialog);
+        }
+
+        /// <summary>
+        /// Waits until the sidebar row titled <paramref name="title"/> reports <paramref name="status"/>
+        /// ("Replying", "Waiting for approval", "New reply", or "" when idle).
+        /// </summary>
+        public bool WaitForHistoryStatus(string title, string status, int timeoutMs)
+        {
+            Stopwatch sw = Stopwatch.StartNew();
+            while (sw.ElapsedMilliseconds < timeoutMs)
+            {
+                if (ReadHistoryStatus(title) == status)
+                    return true;
+                Thread.Sleep(100);
+            }
+            return false;
+        }
+
+        /// <summary>The status of the sidebar row titled <paramref name="title"/>, or null if there is none.</summary>
+        public string ReadHistoryStatus(string title)
+        {
+            AutomationElement list = FindById("historyList");
+            try
+            {
+                AutomationElement item = list == null ? null : list.FindFirst(TreeScope.Children, new AndCondition(
+                    new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem),
+                    new PropertyCondition(AutomationElement.NameProperty, title)));
+                return item == null ? null : item.Current.ItemStatus;
+            }
+            catch (ElementNotAvailableException)
+            {
+                return null;   // The sidebar rebuilt its rows meanwhile.
+            }
         }
 
         private static AutomationElement FindIn(AutomationElement root, string automationId)
@@ -512,14 +554,21 @@ namespace SimpleLLMChatGUI.Tests
                 return null;
             StringBuilder sb = new StringBuilder();
             Condition items = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.ListItem);
-            foreach (AutomationElement item in list.FindAll(TreeScope.Children, items))
+            try
             {
-                SelectionItemPattern selection = item.GetCurrentPattern(SelectionItemPattern.Pattern) as SelectionItemPattern;
-                if (sb.Length > 0)
-                    sb.Append('|');
-                sb.Append(item.Current.Name);
-                if (selection != null && selection.Current.IsSelected)
-                    sb.Append('*');
+                foreach (AutomationElement item in list.FindAll(TreeScope.Children, items))
+                {
+                    SelectionItemPattern selection = item.GetCurrentPattern(SelectionItemPattern.Pattern) as SelectionItemPattern;
+                    if (sb.Length > 0)
+                        sb.Append('|');
+                    sb.Append(item.Current.Name);
+                    if (selection != null && selection.Current.IsSelected)
+                        sb.Append('*');
+                }
+            }
+            catch (ElementNotAvailableException)
+            {
+                return null;   // The sidebar rebuilt its rows mid-read; the caller reads again.
             }
             return sb.ToString();
         }

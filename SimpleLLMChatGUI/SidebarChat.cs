@@ -2,7 +2,11 @@ using System.ComponentModel;
 
 namespace SimpleLLMChatGUI
 {
-    /// <summary>One row in the history sidebar: a saved chat, a running one, or both.</summary>
+    /// <summary>
+    /// One row in the history sidebar: a saved chat, a running one, or both. A running chat's
+    /// row shows its state: a pulsing dot while it replies, [!] and bold while a tool call
+    /// waits for approval, and bold when a reply came in unseen.
+    /// </summary>
     public sealed class SidebarChat : INotifyPropertyChanged
     {
         private bool _isCurrent;
@@ -33,16 +37,67 @@ namespace SimpleLLMChatGUI
                 if (_isCurrent == value)
                     return;
                 _isCurrent = value;
-                PropertyChangedEventHandler handler = PropertyChanged;
-                if (handler != null)
-                    handler(this, new PropertyChangedEventArgs("IsCurrent"));
+                Changed("IsCurrent");
             }
+        }
+
+        /// <summary>A tool call waits for approval: [!] before the title.</summary>
+        public bool NeedsApproval
+        {
+            get { return Session != null && Session.PendingApproval != null; }
+        }
+
+        /// <summary>Replying (and not waiting for approval): a pulsing dot before the title.</summary>
+        public bool IsReplying
+        {
+            get { return Session != null && Session.Generating && !NeedsApproval; }
+        }
+
+        /// <summary>A reply came in while another chat was shown.</summary>
+        private bool HasUnseenReply
+        {
+            get { return Session != null && Session.HasUnseenReply; }
+        }
+
+        /// <summary>Waiting for approval, or a reply came in unseen.</summary>
+        public bool IsBold
+        {
+            get { return NeedsApproval || HasUnseenReply; }
+        }
+
+        /// <summary>The row's state in words, for screen readers (and tests): "" when idle.</summary>
+        public string Status
+        {
+            get
+            {
+                if (NeedsApproval)
+                    return "Waiting for approval";
+                if (IsReplying)
+                    return "Replying";
+                return HasUnseenReply ? "New reply" : "";
+            }
+        }
+
+        /// <summary>The running chat's state changed: the row reads it again.</summary>
+        public void Refresh()
+        {
+            Changed("NeedsApproval");
+            Changed("IsReplying");
+            Changed("IsBold");
+            Changed("Status");
         }
 
         // What UI Automation (screen readers, tests) reads for a list item.
         public override string ToString()
         {
             return Title;
+        }
+
+        private void Changed(string name)
+        {
+            PropertyChangedEventHandler handler = PropertyChanged;
+            if (handler != null)
+                handler(this, new PropertyChangedEventArgs(name));
         }
     }
 }

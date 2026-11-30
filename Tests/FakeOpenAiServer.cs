@@ -166,6 +166,12 @@ public sealed class FakeOpenAiServer : IDisposable
     /// </summary>
     public int StreamDelayMs { get; set; }
 
+    /// <summary>
+    /// When set, chat replies wait (up to a minute) until it is open: a test holds a reply
+    /// back while it does something else. Title requests don't wait.
+    /// </summary>
+    public ManualResetEventSlim ReplyGate { get; set; }
+
     /// <summary>Characters per SSE content delta.</summary>
     public int StreamChunkChars { get; set; }
 
@@ -412,6 +418,10 @@ public sealed class FakeOpenAiServer : IDisposable
 
     private void WriteSseChat(HttpListenerContext ctx)
     {
+        ManualResetEventSlim gate = ReplyGate;
+        if (gate != null)
+            gate.Wait(60000);
+
         _turn++;
         ScriptedReply scripted = null;
         lock (_scriptGate)

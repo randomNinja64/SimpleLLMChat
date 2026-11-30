@@ -1,5 +1,6 @@
 using System;
 using System.Collections.ObjectModel;
+using System.Threading;
 using System.Windows.Threading;
 
 namespace SimpleLLMChatGUI
@@ -80,6 +81,12 @@ namespace SimpleLLMChatGUI
         /// <summary>Tokens in context, from the CLI's last status line.</summary>
         public int Tokens { get; private set; }
 
+        /// <summary>A tool call the CLI waits for the user to approve or deny, or null.</summary>
+        public ApprovalRequest PendingApproval { get; private set; }
+
+        /// <summary>A reply finished while another chat was shown; cleared when this one is.</summary>
+        public bool HasUnseenReply { get; set; }
+
         public ProcessHandler Process
         {
             get { return _process; }
@@ -100,8 +107,14 @@ namespace SimpleLLMChatGUI
         public event Action<ChatSession, string> WorkspaceReported;
         public event Action<ChatSession, string> ErrorOccurred;
 
-        /// <summary>Asks the user about a tool call; called on the UI thread.</summary>
-        public Func<ChatSession, string, string, string, bool> ApprovalHandler { get; set; }
+        /// <summary><see cref="Generating"/> or <see cref="PendingApproval"/> changed.</summary>
+        public event Action<ChatSession> StateChanged;
+
+        /// <summary>A reply ended (finished or stopped).</summary>
+        public event Action<ChatSession> ReplyFinished;
+
+        /// <summary>The CLI waits on <see cref="PendingApproval"/>; answer with <see cref="AnswerApproval"/>.</summary>
+        public event Action<ChatSession> ApprovalRequested;
 
         /// <summary>Starts the CLI in <see cref="Mode"/>.</summary>
         public bool Start(string executablePath)
@@ -144,6 +157,7 @@ namespace SimpleLLMChatGUI
                 Generating = true;
                 _ready = false;
                 _used = true;
+                Raise(StateChanged);
             }
             return sent;
         }
@@ -168,6 +182,17 @@ namespace SimpleLLMChatGUI
                 _process.SendReload();
             else
                 _reloadPending = true;
+        }
+
+        /// <summary>Answers <see cref="PendingApproval"/>: the CLI runs the tool call, or doesn't.</summary>
+        public void AnswerApproval(bool approved)
+        {
+            ApprovalRequest request = PendingApproval;
+            if (request == null)
+                return;
+            PendingApproval = null;
+            request.Answer(approved);
+            Raise(StateChanged);
         }
 
         /// <summary>Adds an empty turn at the end of the chat.</summary>
@@ -281,10 +306,12 @@ namespace SimpleLLMChatGUI
             }));
         }
 
-        // On the chat pipe's thread, which waits for the answer.
+        // On the chat pipe's thread, which waits for the answer: given when the user decides
+        // (once this chat is shown), or a denial if the chat is closed first.
         private bool OnApprovalRequested(string toolName, string arguments, string confidence)
         {
-            bool approved = false;
+            ApprovalRequest request = new ApprovalRequest(toolName, arguments, confidence);
+            bool asked = false;
             // Run after queued output updates so the approval block's leading
             // separator can be removed before the (hidden) GUI prompt is shown.
             _dispatcher.Invoke(DispatcherPriority.Background, (Action)(() =>
@@ -299,11 +326,12 @@ namespace SimpleLLMChatGUI
                     StreamingTurn.AppendText("\r\n");
                 }
 
-                Func<ChatSession, string, string, string, bool> handler = ApprovalHandler;
-                if (handler != null)
-                    approved = handler(this, toolName, arguments, confidence);
+                PendingApproval = request;
+                asked = true;
+                Raise(StateChanged);
+                Raise(ApprovalRequested);
             }));
-            return approved;
+            return asked && request.WaitForAnswer();
         }
 
         private void OnGenerationComplete()
@@ -313,6 +341,7 @@ namespace SimpleLLMChatGUI
             {
                 if (_disposed)
                     return;
+                bool replied = Generating;
                 Generating = false;
                 _ready = true;
                 EndStreamingTurn();
@@ -322,6 +351,11 @@ namespace SimpleLLMChatGUI
                 {
                     _reloadPending = false;
                     _process.SendReload();
+                }
+                if (replied)
+                {
+                    Raise(StateChanged);
+                    Raise(ReplyFinished);
                 }
                 Raise(Ready);
             }));
@@ -387,6 +421,11 @@ namespace SimpleLLMChatGUI
                 return;
 
             _disposed = true;
+            // Release the pipe thread waiting on an approval: the tool call isn't run.
+            ApprovalRequest request = PendingApproval;
+            PendingApproval = null;
+            if (request != null)
+                request.Answer(false);
             DisposeProcess();
             EndStreamingTurn();
             OutputChanged = null;
@@ -397,7 +436,39 @@ namespace SimpleLLMChatGUI
             TitleChanged = null;
             WorkspaceReported = null;
             ErrorOccurred = null;
-            ApprovalHandler = null;
+            StateChanged = null;
+            ReplyFinished = null;
+            ApprovalRequested = null;
+        }
+    }
+
+    /// <summary>A tool call waiting for the user's yes or no; the CLI's pipe thread waits on it.</summary>
+    public sealed class ApprovalRequest
+    {
+        private readonly ManualResetEventSlim _answered = new ManualResetEventSlim(false);
+        private bool _approved;
+
+        public ApprovalRequest(string toolName, string arguments, string confidence)
+        {
+            ToolName = toolName;
+            Arguments = arguments;
+            Confidence = confidence;
+        }
+
+        public string ToolName { get; private set; }
+        public string Arguments { get; private set; }
+        public string Confidence { get; private set; }
+
+        internal void Answer(bool approved)
+        {
+            _approved = approved;
+            _answered.Set();
+        }
+
+        internal bool WaitForAnswer()
+        {
+            _answered.Wait();
+            return _approved;
         }
     }
 }
