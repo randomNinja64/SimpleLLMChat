@@ -87,13 +87,18 @@ public partial class LLMClient
     /// </summary>
     public ChatRecallScope ChatRecall { get; set; }
 
-    public void ProcessConversation(
+    /// <summary>
+    /// Runs one turn. Returns why it stopped before its reply (a failed request, or too many
+    /// failed tool calls), or null when it finished or was stopped by the user.
+    /// </summary>
+    public string ProcessConversation(
         List<ChatMessage> conversation,
         string userMessage,
         string image,
         string imageMime,
         TurnSettings settings)
     {
+        string error = null;
         StreamSink sink = StreamSink.For(settings);
         Turn turn = new Turn { Conversation = conversation, Settings = settings, Sink = sink };
 
@@ -157,14 +162,14 @@ public partial class LLMClient
 
             if (response.FinishReason == "request_failed")
             {
-                sink.Error("Request to LLM Failed (" + response.Content + ")");
+                error = "Request to LLM Failed (" + response.Content + ")";
+                sink.Error(error);
                 break;
             }
 
             if (response.ToolCalls != null && response.ToolCalls.Count > 0)
             {
-                if (!RunToolCalls(turn, response))
-                    return;
+                RunToolCalls(turn, response);
 
                 if (Cancel.Requested)
                     break;
@@ -172,7 +177,8 @@ public partial class LLMClient
                 if (settings.MaxConsecutiveFailures > 0
                     && turn.ConsecutiveFailedToolCalls >= settings.MaxConsecutiveFailures)
                 {
-                    sink.Error("[Stopped: " + turn.ConsecutiveFailedToolCalls + " consecutive tool calls failed]");
+                    error = "Stopped: " + turn.ConsecutiveFailedToolCalls + " consecutive tool calls failed";
+                    sink.Error("[" + error + "]");
                     break;
                 }
 
@@ -197,13 +203,11 @@ public partial class LLMClient
 
         if (Cancel.Requested)
             sink.Notice("[Stopped]");
+        return error;
     }
 
-    /// <summary>
-    /// Records the assistant tool call, then approves and runs each call.
-    /// Returns false when output-only mode must stop because a call needs approval.
-    /// </summary>
-    private bool RunToolCalls(Turn turn, LLMCompletionResponse response)
+    /// <summary>Records the assistant tool call, then approves and runs each call.</summary>
+    private void RunToolCalls(Turn turn, LLMCompletionResponse response)
     {
         List<ChatMessage> conversation = turn.Conversation;
         TurnSettings settings = turn.Settings;
@@ -274,10 +278,17 @@ public partial class LLMClient
                 runTool = true;
             }
 
-            if (askUser && settings.OutputOnly)
+            // Output-only: no one can approve. The call fails, and counts toward the failure limit.
+            bool unapproved = askUser && settings.OutputOnly && !Cancel.Requested;
+            if (unapproved)
             {
-                ChatOutput.WriteLine("Error: Model called " + call.Name + " which requires approval");
-                return false;
+                askUser = false;
+                exitCode = -1;
+                toolContent = ToolRegistry.FormatCommandResult(
+                    call.Name,
+                    "error: tool '" + call.Name + "' requires approval, which is currently unavailable.",
+                    exitCode);
+                Console.Error.WriteLine("[" + call.Name + " requires approval; skipped]");
             }
 
             // The tool call block itself was already streamed (if not suppressed
@@ -314,7 +325,7 @@ public partial class LLMClient
             }
 
             ConsecutiveToolFailures.Record(
-                ref turn.ConsecutiveFailedToolCalls, settings.MaxConsecutiveFailures, runTool, exitCode);
+                ref turn.ConsecutiveFailedToolCalls, settings.MaxConsecutiveFailures, runTool || unapproved, exitCode);
 
             conversation.Add(new ChatMessage
             {
@@ -327,8 +338,6 @@ public partial class LLMClient
 
             sink.ToolOutput(toolContent, exitCode);
         }
-
-        return true;
     }
 
     /// <summary>

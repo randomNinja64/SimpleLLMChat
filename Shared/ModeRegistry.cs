@@ -91,6 +91,20 @@ public static class ModeRegistry
     /// </summary>
     public static string ValidateName(string name, string renaming = null)
     {
+        string problem = ValidateFolderName(name);
+        if (problem != null)
+            return problem;
+
+        string existing = Resolve(name);
+        bool sameMode = renaming != null && string.Equals(existing, renaming, StringComparison.OrdinalIgnoreCase);
+        if (existing != null && !sameMode)
+            return "A mode named \"" + existing + "\" already exists.";
+        return null;
+    }
+
+    /// <summary>Why <paramref name="name"/> can't be a folder name (Windows' rules), or null. Also used for scheduled tasks.</summary>
+    public static string ValidateFolderName(string name)
+    {
         if (string.IsNullOrWhiteSpace(name))
             return "Names cannot be blank.";
         if (name != name.Trim())
@@ -108,11 +122,6 @@ public static class ModeRegistry
             if (string.Equals(stem, reserved, StringComparison.OrdinalIgnoreCase))
                 return "\"" + name + "\" is reserved by Windows.";
         }
-
-        string existing = Resolve(name);
-        bool sameMode = renaming != null && string.Equals(existing, renaming, StringComparison.OrdinalIgnoreCase);
-        if (existing != null && !sameMode)
-            return "A mode named \"" + existing + "\" already exists.";
         return null;
     }
 
@@ -145,6 +154,7 @@ public static class ModeRegistry
             string.Equals(current, newName, StringComparison.OrdinalIgnoreCase));
         MoveKnowledgeIndex(current, newName);
         RenameInChats(current, newName);
+        ScheduledTasks.RenameMode(current, newName);
     }
 
     /// <summary>Deletes a mode, everything in its folder, and its knowledge index.</summary>

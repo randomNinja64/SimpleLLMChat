@@ -10,27 +10,6 @@ namespace SimpleLLMChatGUI
     public static class SettingsIniWriter
     {
         /// <summary>
-        /// Escapes a system prompt for INI storage (backslash, newlines, tabs).
-        /// </summary>
-        public static string EscapePromptForStorage(string prompt)
-        {
-            if (string.IsNullOrEmpty(prompt))
-                return string.Empty;
-
-            return prompt.Replace("\\", "\\\\")
-                        .Replace("\r\n", "\\n")
-                        .Replace("\n", "\\n")
-                        .Replace("\r", "\\r")
-                        .Replace("\t", "\\t");
-        }
-
-        /// <summary>A system prompt as stored: escaped and quoted (read back with ConfigHandler.DecodeStoredPrompt).</summary>
-        public static string StoredPrompt(string prompt)
-        {
-            return "\"" + EscapePromptForStorage(prompt) + "\"";
-        }
-
-        /// <summary>
         /// Writes a settings file: every declared setting of <paramref name="scope"/> under its
         /// section, valued from <paramref name="values"/> (its default when missing), then
         /// <paramref name="extraSections"/>, whose lines join a section of the same name.

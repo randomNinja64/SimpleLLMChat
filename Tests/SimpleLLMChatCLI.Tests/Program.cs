@@ -25,6 +25,7 @@ namespace SimpleLLMChatCLI.Tests
             ToolRegistryTests.Run();
             RagTests.Run();
             ModeTests.Run();
+            TaskTests.Run();
 
             TestRunner.Run("TokenEstimator.basic", () =>
             {
@@ -871,13 +872,36 @@ namespace SimpleLLMChatCLI.Tests
                         "run_shell_command",
                         "call_deny_o",
                         "{\"command\":\"echo SHOULD_NOT_RUN\"}");
+                    server.EnqueueContent("WORKED_AROUND");
                     WriteCliIni(ws.Path, server.BaseUrl + "/v1", "run_shell_command", "run_shell_command");
                     ProcessResult r = CliProcess.Run(
                         Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
                         "-o --no-banners please run a command",
                         ws.Path, null, 20000);
-                    TestAssert.Contains(r.Stdout, "requires approval", "error");
+                    TestAssert.Contains(r.Stderr, "run_shell_command requires approval; skipped", "noted on stderr");
+                    TestAssert.Contains(r.Stdout, "WORKED_AROUND", "the model carries on");
                     TestAssert.True(r.Stdout.IndexOf("SHOULD_NOT_RUN", StringComparison.Ordinal) < 0, "no echo");
+                    TestAssert.Contains(server.ChatBodies[server.ChatBodies.Count - 1], "requires approval, which is currently unavailable", "the model is told");
+                }
+            });
+
+            TestRunner.Run("cli.approval_denied_output_only_limit", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = PackageCliWorkspace())
+                {
+                    server.StreamDelayMs = 0;
+                    // The default limit is 10 failed calls in a row.
+                    for (int i = 0; i < 10; i++)
+                        server.EnqueueToolCall("run_shell_command", "call_deny_" + i, "{\"command\":\"echo SHOULD_NOT_RUN\"}");
+                    server.EnqueueContent("NOT_REACHED");
+                    WriteCliIni(ws.Path, server.BaseUrl + "/v1", "run_shell_command", "run_shell_command");
+                    ProcessResult r = CliProcess.Run(
+                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        "-o --no-banners keep trying",
+                        ws.Path, null, 20000);
+                    TestAssert.Contains(r.Stdout + r.Stderr, "Stopped: 10 consecutive tool calls failed", "stopped by the limit");
+                    TestAssert.True((r.Stdout + r.Stderr).IndexOf("NOT_REACHED", StringComparison.Ordinal) < 0, "no further request");
                 }
             });
 
@@ -2166,6 +2190,7 @@ namespace SimpleLLMChatCLI.Tests
             // More black-box tests against the packaged CLI.
             CliHttpTests.Run();
             ModeTests.RunCli();
+            TaskTests.RunCli();
         }
 
         internal static TempWorkspace PackageCliWorkspace()

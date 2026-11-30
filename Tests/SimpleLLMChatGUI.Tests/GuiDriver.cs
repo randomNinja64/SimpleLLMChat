@@ -343,6 +343,24 @@ namespace SimpleLLMChatGUI.Tests
             return WaitForDialog("Options", timeoutMs);
         }
 
+        /// <summary>Opens Scheduled Tasks with the clock button.</summary>
+        public AutomationElement OpenTasks(int timeoutMs)
+        {
+            Click(_window, "tasksButton");
+            return WaitForDialog("Scheduled Tasks", timeoutMs);
+        }
+
+        /// <summary>Checks or unchecks the check box with this automation id.</summary>
+        public static void SetChecked(AutomationElement root, string automationId, bool on)
+        {
+            AutomationElement box = FindIn(root, automationId);
+            if (box == null)
+                throw new TestFailureException("Check box not found: " + automationId);
+            TogglePattern toggle = (TogglePattern)box.GetCurrentPattern(TogglePattern.Pattern);
+            if ((toggle.Current.ToggleState == ToggleState.On) != on)
+                toggle.Toggle();
+        }
+
         /// <summary>A window of the GUI's titled <paramref name="title"/> (Options, its prompts, message boxes).</summary>
         public AutomationElement WaitForDialog(string title, int timeoutMs)
         {

@@ -132,15 +132,27 @@
                         Click="newChatButton_Click" />
             </StackPanel>
 
-            <Button Name="optionsButton"
-                    Content="Options"
-                    MinWidth="80"
-                    MinHeight="25"
-                    Margin="5,0,0,0"
-                    VerticalAlignment="Center"
-                    HorizontalAlignment="Right"
-                    Grid.Column="1"
-                    Click="optionsButton_Click" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button Name="tasksButton"
+                        AutomationProperties.AutomationId="tasksButton"
+                        AutomationProperties.Name="Scheduled Tasks"
+                        ToolTip="Scheduled Tasks"
+                        MinWidth="30"
+                        MinHeight="25"
+                        Margin="5,0,0,0"
+                        VerticalAlignment="Center"
+                        Click="tasksButton_Click">
+                    <Image Source="pack://application:,,,/Resources/clock.png"
+                           Width="16" Height="16" Stretch="Uniform"/>
+                </Button>
+                <Button Name="optionsButton"
+                        Content="Options"
+                        MinWidth="80"
+                        MinHeight="25"
+                        Margin="5,0,0,0"
+                        VerticalAlignment="Center"
+                        Click="optionsButton_Click" />
+            </StackPanel>
         </Grid>
 
         <!-- History sidebar: saved sessions, newest first. Opening it narrows the

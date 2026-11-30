@@ -47,6 +47,7 @@
     <Compile Include="ChatOutput.cs" />
     <Compile Include="ChatHistory.cs" />
     <Compile Include="ChatSession.cs" />
+    <Compile Include="TaskRunner.cs" />
     <Compile Include="ChatTranscript.cs" />
     <Compile Include="ConsecutiveToolFailures.cs" />
     <Compile Include="ImageEncoder.cs" />
@@ -89,6 +90,9 @@
     </Compile>
     <Compile Include="..\Shared\ReasoningEfforts.cs">
       <Link>Shared\ReasoningEfforts.cs</Link>
+    </Compile>
+    <Compile Include="..\Shared\ScheduledTasks.cs">
+      <Link>Shared\ScheduledTasks.cs</Link>
     </Compile>
     <Compile Include="..\Shared\DataDirArgs.cs">
       <Link>Shared\DataDirArgs.cs</Link>

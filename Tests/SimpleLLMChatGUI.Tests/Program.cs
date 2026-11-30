@@ -19,9 +19,11 @@ namespace SimpleLLMChatGUI.Tests
 
         static void Run()
         {
-            TestRunner.Run("SettingsIniWriter.escape", () =>
+            SchedulerTests.Run();
+
+            TestRunner.Run("ConfigHandler.encode_prompt", () =>
             {
-                string escaped = SettingsIniWriter.EscapePromptForStorage("a\\b\nc\td");
+                string escaped = ConfigHandler.EncodeStoredPrompt("a\\b\nc\td");
                 TestAssert.Contains(escaped, "\\\\", "backslash");
                 TestAssert.Contains(escaped, "\\n", "newline");
                 TestAssert.Contains(escaped, "\\t", "tab");
@@ -35,7 +37,7 @@ namespace SimpleLLMChatGUI.Tests
                     {
                         { "llmserver", "http://127.0.0.1:9" },
                         { "model", "test-model" },
-                        { "sysprompt", SettingsIniWriter.StoredPrompt("Hello\nthere") }
+                        { "sysprompt", ConfigHandler.EncodeStoredPrompt("Hello\nthere") }
                     };
                     string global = ws.Combine("globalsettings.ini");
                     string mode = ws.Combine("mode.ini");
@@ -251,6 +253,59 @@ namespace SimpleLLMChatGUI.Tests
                         gui.SendTurn("next", 60000);
                         TestAssert.Equal("research-model", RequestModel(server, 1), "applied once the reply ended");
                         TestAssert.Equal("Research", gui.ReadMode(), "still shown");
+                    }
+                }
+            });
+
+            // Saved disabled, so nothing is registered with Task Scheduler.
+            TestRunner.Run("gui.scheduled_tasks_window", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = PackageGuiWorkspace())
+                {
+                    server.StreamDelayMs = 0;
+                    server.EnqueueContent("nightly-reply");
+                    WriteGuiIni(ws.Path, server.BaseUrl + "/v1");
+                    string tasks = Path.Combine(ws.Path, "tasks");
+
+                    using (GuiDriver gui = new GuiDriver(ws.Path))
+                    {
+                        gui.WaitUntilReady(30000);
+                        System.Windows.Automation.AutomationElement window = gui.OpenTasks(10000);
+
+                        GuiDriver.Click(window, "NewTaskButton");
+                        System.Windows.Automation.AutomationElement prompt = gui.WaitForDialog("New Task", 10000);
+                        GuiDriver.SetText(prompt, "modeNameBox", "Nightly");
+                        GuiDriver.Click(prompt, "modeNameOk");
+                        string ini = Path.Combine(tasks, "Nightly", "task.ini");
+                        TestAssert.True(WaitForFileContains(ini, "mode=Default", 10000), "created in Default");
+
+                        GuiDriver.SetChecked(window, "taskEnabled", false);
+                        GuiDriver.SetText(window, "taskPrompt", "Summarize the day");
+                        GuiDriver.SetText(window, "taskInterval", "2");
+                        GuiDriver.Click(window, "taskSave");
+                        TestAssert.True(WaitForFileContains(ini, "prompt=\"Summarize the day\"", 10000), "saved");
+                        string saved = File.ReadAllText(ini);
+                        TestAssert.True(saved.Contains("enabled=0") && saved.Contains("interval=2"), "settings saved: " + saved);
+
+                        GuiDriver.Click(window, "taskRunNow");
+                        TestAssert.True(WaitForFileContains(Path.Combine(tasks, "Nightly", "lastrun.ini"), "result=Completed", 30000),
+                            "Run Now ran it");
+                        TestAssert.Contains(File.ReadAllText(Path.Combine(tasks, "Nightly", "responses.txt")), "nightly-reply", "output written");
+
+                        GuiDriver.Click(window, "taskRename");
+                        prompt = gui.WaitForDialog("Rename Task", 10000);
+                        GuiDriver.SetText(prompt, "modeNameBox", "Weekly");
+                        GuiDriver.Click(prompt, "modeNameOk");
+                        TestAssert.True(WaitForFileContains(Path.Combine(tasks, "Weekly", "task.ini"), "Summarize the day", 10000), "renamed");
+                        TestAssert.True(!Directory.Exists(Path.Combine(tasks, "Nightly")), "old folder gone");
+
+                        GuiDriver.Click(window, "taskDelete");
+                        GuiDriver.Click(gui.WaitForDialog("Delete Task", 10000), "Yes");
+                        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
+                        while (Directory.Exists(Path.Combine(tasks, "Weekly")) && DateTime.UtcNow < deadline)
+                            System.Threading.Thread.Sleep(100);
+                        TestAssert.True(!Directory.Exists(Path.Combine(tasks, "Weekly")), "deleted");
                     }
                 }
             });
@@ -649,7 +704,7 @@ namespace SimpleLLMChatGUI.Tests
             SettingsIniWriter.Write(DefaultModeIni(dir), SettingScope.Mode, new Dictionary<string, string>
             {
                 { "model", "test-model" },
-                { "sysprompt", SettingsIniWriter.StoredPrompt("You are a test assistant.") },
+                { "sysprompt", ConfigHandler.EncodeStoredPrompt("You are a test assistant.") },
                 { "contextWindowSize", "8192" }
             });
         }

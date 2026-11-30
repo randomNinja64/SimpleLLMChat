@@ -607,6 +607,23 @@ namespace SimpleLLMChatGUI
             return true;
         }
 
+        // One Scheduled Tasks window; the button brings it back to the front.
+        private TasksWindow _tasksWindow;
+
+        private void tasksButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_tasksWindow != null)
+            {
+                if (_tasksWindow.WindowState == WindowState.Minimized)
+                    _tasksWindow.WindowState = WindowState.Normal;
+                _tasksWindow.Activate();
+                return;
+            }
+            _tasksWindow = new TasksWindow { Owner = this };
+            _tasksWindow.Closed += (s, a) => _tasksWindow = null;
+            _tasksWindow.Show();
+        }
+
         private void optionsButton_Click(object sender, RoutedEventArgs e)
         {
             var optionsDialog = new Options(() => processHandler)

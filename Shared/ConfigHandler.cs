@@ -100,6 +100,18 @@ public class ConfigHandler
         return value != null && Enum.TryParse(value, true, out ChatBlockDisplayMode result) ? result : defaultValue;
     }
 
+    /// <summary>A prompt as stored: escaped (backslash, newlines, tabs) and quoted; read back with <see cref="DecodeStoredPrompt"/>.</summary>
+    public static string EncodeStoredPrompt(string prompt)
+    {
+        string escaped = (prompt ?? string.Empty)
+            .Replace("\\", "\\\\")
+            .Replace("\r\n", "\\n")
+            .Replace("\n", "\\n")
+            .Replace("\r", "\\r")
+            .Replace("\t", "\\t");
+        return "\"" + escaped + "\"";
+    }
+
     /// <summary>
     /// Decodes stored prompts by removing outer wrapping quotes and unescaping all C-style escape sequences.
     /// Preserves inner/trailing quotes verbatim.

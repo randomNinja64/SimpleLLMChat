@@ -1,0 +1,218 @@
+<Window x:Class="SimpleLLMChatGUI.TasksWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Scheduled Tasks" Height="520" Width="700"
+        MinHeight="420" MinWidth="600" MaxWidth="1350" MaxHeight="900"
+        WindowStartupLocation="CenterOwner"
+        Loaded="Window_Loaded"
+        Closing="Window_Closing"
+        Background="{DynamicResource WindowBackgroundColorBrush}">
+
+    <!-- Tasks on the left with New Task under them (as Options' Add Mode); the selected
+         task's settings on the right, with its Save and Run Now. -->
+    <Grid Margin="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="170"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <Grid Grid.Row="0" Grid.Column="0" Margin="0,0,8,10">
+            <ListBox x:Name="TaskList"
+                     AutomationProperties.AutomationId="taskList"
+                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                     Background="{DynamicResource ChatBackgroundColorBrush}"
+                     Foreground="{DynamicResource ChatTextColorBrush}"
+                     SelectionChanged="TaskList_SelectionChanged"
+                     KeyDown="TaskList_KeyDown"
+                     ContextMenuOpening="TaskList_ContextMenuOpening">
+                <!-- Items are added when it opens (see TaskList_ContextMenuOpening). -->
+                <ListBox.ContextMenu>
+                    <ContextMenu/>
+                </ListBox.ContextMenu>
+                <ListBox.ItemContainerStyle>
+                    <Style TargetType="ListBoxItem">
+                        <Setter Property="Padding" Value="4,3"/>
+                        <Setter Property="ToolTip" Value="{Binding}"/>
+                    </Style>
+                </ListBox.ItemContainerStyle>
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <TextBlock Text="{Binding}" TextTrimming="CharacterEllipsis"/>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock x:Name="TaskListEmptyText"
+                       Text="(empty)"
+                       Margin="8"
+                       Opacity="0.65"
+                       IsHitTestVisible="False"
+                       Foreground="{DynamicResource ChatTextColorBrush}"/>
+        </Grid>
+
+        <Button x:Name="NewTaskButton"
+                AutomationProperties.AutomationId="NewTaskButton"
+                Grid.Row="1" Grid.Column="0"
+                Content="New Task..." Height="23" Padding="8,0"
+                HorizontalAlignment="Left"
+                Click="NewTaskButton_Click"/>
+
+        <TextBlock x:Name="NoTaskText"
+                   Grid.Row="0" Grid.RowSpan="2" Grid.Column="1"
+                   Margin="8,4,8,0"
+                   TextWrapping="Wrap"
+                   Foreground="{DynamicResource LabelTextColorBrush}"
+                   Text="No scheduled tasks are currently configured."/>
+
+        <!-- The selected task. Changes are kept until Save. -->
+        <DockPanel x:Name="TaskPage" Grid.Row="0" Grid.RowSpan="2" Grid.Column="1" Visibility="Collapsed">
+            <Grid DockPanel.Dock="Top" Margin="8,0,8,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <Label x:Name="TaskHeading" FontWeight="Bold" FontSize="14" Padding="0,5"/>
+                <CheckBox x:Name="EnabledCheck" Grid.Column="1" Content="Enabled"
+                          VerticalAlignment="Center" Margin="6,0,6,0"
+                          AutomationProperties.AutomationId="taskEnabled"
+                          Foreground="{DynamicResource LabelTextColorBrush}"/>
+                <Button x:Name="SaveButton"
+                        AutomationProperties.AutomationId="taskSave"
+                        Grid.Column="2" Content="Save" Width="75" Height="23"
+                        Margin="6,0,0,0" IsEnabled="False"
+                        Click="SaveButton_Click"/>
+                <Button x:Name="RunNowButton"
+                        AutomationProperties.AutomationId="taskRunNow"
+                        Grid.Column="3" Content="Run Now" Width="75" Height="23"
+                        Margin="6,0,0,0"
+                        Click="RunNowButton_Click"/>
+            </Grid>
+
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="8,0,8,10">
+
+                    <Label Content="Task Name:"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="NameBox" IsReadOnly="True" Height="23"
+                                 AutomationProperties.AutomationId="taskName"/>
+                        <Button x:Name="RenameButton" Grid.Column="1" Content="Rename..."
+                                AutomationProperties.AutomationId="taskRename"
+                                Width="80" Height="23" Margin="6,0,0,0" Click="RenameButton_Click"/>
+                        <Button x:Name="DeleteButton" Grid.Column="2" Content="Delete"
+                                AutomationProperties.AutomationId="taskDelete"
+                                Width="80" Height="23" Margin="6,0,0,0" Click="DeleteButton_Click"/>
+                    </Grid>
+
+                    <Label Content="Run:" Margin="0,4,0,0"/>
+                    <StackPanel Margin="5,0,0,0">
+                        <StackPanel Orientation="Horizontal">
+                            <RadioButton x:Name="RepeatRadio" GroupName="TaskSchedule" Content="Every"
+                                         VerticalAlignment="Center"
+                                         Foreground="{DynamicResource LabelTextColorBrush}"/>
+                            <TextBox x:Name="IntervalBox" Width="50" Height="23" Margin="6,0,6,0"
+                                     AutomationProperties.AutomationId="taskInterval"/>
+                            <ComboBox x:Name="UnitCombo" Width="100" Height="23"
+                                      AutomationProperties.AutomationId="taskUnit"/>
+                        </StackPanel>
+                        <RadioButton x:Name="OnceRadio" GroupName="TaskSchedule" Content="Once" Margin="0,6,0,0"
+                                     Foreground="{DynamicResource LabelTextColorBrush}"/>
+                        <RadioButton x:Name="LogonRadio" GroupName="TaskSchedule" Content="At logon" Margin="0,6,0,0"
+                                     Foreground="{DynamicResource LabelTextColorBrush}"/>
+                    </StackPanel>
+
+                    <StackPanel x:Name="StartSection">
+                        <Label Content="Starting:"/>
+                        <StackPanel Orientation="Horizontal">
+                            <DatePicker x:Name="StartDatePicker" Width="130"
+                                        AutomationProperties.AutomationId="taskStartDate"/>
+                            <TextBox x:Name="StartTimeBox" Width="60" Height="23" Margin="6,0,0,0"
+                                     AutomationProperties.AutomationId="taskStartTime"
+                                     ToolTip="24-hour time, e.g. 09:00 or 17:30"/>
+                        </StackPanel>
+                        <!-- Monthly only. -->
+                        <StackPanel x:Name="MonthlySection" Margin="5,6,0,0">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="MonthDayRadio" GroupName="TaskMonthly" Content="Day" Width="50"
+                                             VerticalAlignment="Center"
+                                             Foreground="{DynamicResource LabelTextColorBrush}"/>
+                                <TextBox x:Name="MonthDayBox" Width="50" Height="23"
+                                         AutomationProperties.AutomationId="taskMonthDay"/>
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                <RadioButton x:Name="MonthWeekRadio" GroupName="TaskMonthly" Content="The" Width="50"
+                                             VerticalAlignment="Center"
+                                             Foreground="{DynamicResource LabelTextColorBrush}"/>
+                                <ComboBox x:Name="MonthWeekCombo" Width="90" Height="23"
+                                          AutomationProperties.AutomationId="taskMonthWeek"/>
+                                <ComboBox x:Name="MonthWeekdayCombo" Width="110" Height="23" Margin="6,0,0,0"
+                                          AutomationProperties.AutomationId="taskMonthWeekday"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+
+                    <Label Content="Mode:"/>
+                    <ComboBox x:Name="ModeCombo" Height="23"
+                              AutomationProperties.AutomationId="taskMode"/>
+
+                    <Label Content="Prompt:"/>
+                    <TextBox x:Name="PromptBox" Height="80"
+                             AutomationProperties.AutomationId="taskPrompt"
+                             AcceptsReturn="True" TextWrapping="Wrap"
+                             VerticalScrollBarVisibility="Auto"/>
+
+                    <Label Content="Response Log (Default: &lt;task folder&gt;\responses.txt):"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="OutputFileBox" Height="23"
+                                 AutomationProperties.AutomationId="taskOutputFile"/>
+                        <Button Grid.Column="1" Content="Browse..." Width="80" Height="23" Margin="6,0,0,0"
+                                Click="BrowseOutputFile_Click"/>
+                    </Grid>
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <RadioButton x:Name="AppendRadio" GroupName="TaskOutput" Content="Append to log"
+                                     Foreground="{DynamicResource LabelTextColorBrush}"/>
+                        <RadioButton x:Name="ReplaceRadio" GroupName="TaskOutput" Content="Replace log" Margin="15,0,0,0"
+                                     AutomationProperties.AutomationId="taskReplaceOutput"
+                                     Foreground="{DynamicResource LabelTextColorBrush}"/>
+                    </StackPanel>
+
+                    <Label Content="Working Directory (Default: %USERPROFILE%):"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBox x:Name="WorkingDirectoryBox" Height="23"
+                                 AutomationProperties.AutomationId="taskWorkingDirectory"/>
+                        <Button Grid.Column="1" Content="Browse..." Width="80" Height="23" Margin="6,0,0,0"
+                                Click="BrowseWorkingDirectory_Click"/>
+                    </Grid>
+
+                    <Label Content="Status:" Margin="0,6,0,0"/>
+                    <TextBlock x:Name="NextRunText" Margin="5,0,0,0" TextWrapping="Wrap"
+                               AutomationProperties.AutomationId="taskNextRun"
+                               Foreground="{DynamicResource LabelTextColorBrush}"/>
+                    <TextBlock x:Name="LastRunText" Margin="5,3,0,0" TextWrapping="Wrap"
+                               AutomationProperties.AutomationId="taskLastRun"
+                               Foreground="{DynamicResource LabelTextColorBrush}"/>
+                    <Button x:Name="OpenOutputButton" Content="Open Log" Width="90" Height="23"
+                            HorizontalAlignment="Left" Margin="5,6,0,0"
+                            Click="OpenOutputButton_Click"/>
+                </StackPanel>
+            </ScrollViewer>
+        </DockPanel>
+    </Grid>
+</Window>

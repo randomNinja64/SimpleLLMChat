@@ -47,6 +47,7 @@
     <Compile Include="RagTests.cs" />
     <Compile Include="CliHttpTests.cs" />
     <Compile Include="ModeTests.cs" />
+    <Compile Include="TaskTests.cs" />
     <Compile Include="..\TestLog.cs">
       <Link>TestLog.cs</Link>
     </Compile>
@@ -113,6 +114,9 @@
     <Compile Include="..\..\Shared\ReasoningEfforts.cs">
       <Link>Shared\ReasoningEfforts.cs</Link>
     </Compile>
+    <Compile Include="..\..\Shared\ScheduledTasks.cs">
+      <Link>Shared\ScheduledTasks.cs</Link>
+    </Compile>
     <Compile Include="..\..\Shared\DataDirArgs.cs">
       <Link>Shared\DataDirArgs.cs</Link>
     </Compile>
@@ -170,6 +174,9 @@
     </Compile>
     <Compile Include="..\..\SimpleLLMChatCLI\ChatSession.cs">
       <Link>CLI\ChatSession.cs</Link>
+    </Compile>
+    <Compile Include="..\..\SimpleLLMChatCLI\TaskRunner.cs">
+      <Link>CLI\TaskRunner.cs</Link>
     </Compile>
     <Compile Include="..\..\SimpleLLMChatCLI\ChatTranscript.cs">
       <Link>CLI\ChatTranscript.cs</Link>

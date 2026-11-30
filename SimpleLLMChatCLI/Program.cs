@@ -35,6 +35,25 @@ namespace SimpleLLMChatCLI
                 return;
             }
 
+            // A scheduled task (Task Scheduler starts the CLI this way): its own mode and folder.
+            string task;
+            try
+            {
+                args = TaskRunner.TakeArg(args, out task);
+            }
+            catch (ArgumentException ex)
+            {
+                Console.Error.WriteLine("Error: " + ex.Message);
+                Environment.ExitCode = 1;
+                return;
+            }
+            if (task != null)
+            {
+                ModeRegistry.EnsureDefault();
+                Environment.ExitCode = TaskRunner.Run(task);
+                return;
+            }
+
             // Load configuration: globalsettings.ini and the mode's mode.ini.
             try
             {

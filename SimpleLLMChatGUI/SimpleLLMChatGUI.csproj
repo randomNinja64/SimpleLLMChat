@@ -46,6 +46,8 @@
     <Reference Include="System.Core" />
     <Reference Include="System.Drawing" />
     <Reference Include="System.Windows.Forms" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
     <Reference Include="System.Xaml">
       <RequiredTargetFramework>4.0</RequiredTargetFramework>
     </Reference>
@@ -84,6 +86,9 @@
     </Compile>
     <Compile Include="..\Shared\ReasoningEfforts.cs">
       <Link>Shared\ReasoningEfforts.cs</Link>
+    </Compile>
+    <Compile Include="..\Shared\ScheduledTasks.cs">
+      <Link>Shared\ScheduledTasks.cs</Link>
     </Compile>
     <Compile Include="..\Shared\DataDirArgs.cs">
       <Link>Shared\DataDirArgs.cs</Link>
@@ -179,6 +184,10 @@
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
+    <Page Include="TasksWindow.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="ModePage.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
@@ -228,6 +237,11 @@
     </Compile>
     <Compile Include="ToolArgumentsFormatter.cs" />
     <Compile Include="ProcessHandler.cs" />
+    <Compile Include="TasksWindow.xaml.cs">
+      <DependentUpon>TasksWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="WindowsTaskScheduler.cs" />
+    <Compile Include="WindowsTaskScheduler.Definitions.cs" />
     <Compile Include="Properties\AssemblyInfo.cs">
       <SubType>Code</SubType>
     </Compile>
@@ -237,6 +251,7 @@
   </ItemGroup>
   <ItemGroup>
     <Resource Include="Resources\history.png" />
+    <Resource Include="Resources\clock.png" />
     <Resource Include="Resources\photoframe.png" />
   </ItemGroup>
   <ItemGroup>

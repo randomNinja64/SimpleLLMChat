@@ -38,6 +38,8 @@
     </Reference>
     <Reference Include="System" />
     <Reference Include="System.Core" />
+    <Reference Include="System.Xml" />
+    <Reference Include="System.Xml.Linq" />
     <Reference Include="UIAutomationClient" />
     <Reference Include="UIAutomationTypes" />
     <Reference Include="WindowsBase" />
@@ -45,6 +47,7 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="GuiDriver.cs" />
+    <Compile Include="SchedulerTests.cs" />
     <Compile Include="..\TestLog.cs">
       <Link>TestLog.cs</Link>
     </Compile>
@@ -101,6 +104,18 @@
     </Compile>
     <Compile Include="..\..\Shared\AppSettings.cs">
       <Link>Shared\AppSettings.cs</Link>
+    </Compile>
+    <Compile Include="..\..\Shared\ScheduledTasks.cs">
+      <Link>Shared\ScheduledTasks.cs</Link>
+    </Compile>
+    <Compile Include="..\..\Shared\ModeRegistry.cs">
+      <Link>Shared\ModeRegistry.cs</Link>
+    </Compile>
+    <Compile Include="..\..\Shared\RagIndexPaths.cs">
+      <Link>Shared\RagIndexPaths.cs</Link>
+    </Compile>
+    <Compile Include="..\..\SimpleLLMChatGUI\WindowsTaskScheduler.Definitions.cs">
+      <Link>WindowsTaskScheduler.Definitions.cs</Link>
     </Compile>
     <Compile Include="..\..\Shared\ChatBlockDisplayMode.cs">
       <Link>Shared\ChatBlockDisplayMode.cs</Link>

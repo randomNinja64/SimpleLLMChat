@@ -102,7 +102,7 @@ namespace SimpleLLMChatGUI
             values[AppSettings.AssistantName.Key] = assistantName.Length == 0 ? AppConstants.DefaultAssistantName : assistantName;
             values[AppSettings.Model.Key] = (Model ?? string.Empty).Trim();
             values[AppSettings.ReasoningEffort.Key] = ReasoningEfforts.Parse(ReasoningEffort) ?? string.Empty;
-            values[AppSettings.SysPrompt.Key] = SettingsIniWriter.StoredPrompt(SysPrompt);
+            values[AppSettings.SysPrompt.Key] = ConfigHandler.EncodeStoredPrompt(SysPrompt);
             values[AppSettings.ContextWindowSize.Key] = Number(ContextWindowSize);
 
             values[AppSettings.RagEnabled.Key] = Flag(RagEnabled);
