@@ -79,6 +79,35 @@ public partial class LLMClient
         }
     }
 
+    /// <summary>
+    /// One answer line for a tool approval, or null when there can be none: the turn
+    /// was stopped, or stdin closed.
+    /// </summary>
+    private static string ReadApprovalAnswer()
+    {
+        if (ConsoleInput.Active)
+        {
+            // The bar shows the prompt; the answer is kept in the transcript like a typed one.
+            string answer = ConsoleInput.ReadAnswer(ToolApproval.ApprovalPrompt);
+            if (answer != null)
+                ChatOutput.Write(ToolApproval.ApprovalPrompt + answer + "\n", false);
+            return answer;
+        }
+
+        ChatOutput.Write(ToolApproval.ApprovalPrompt, false);
+        Console.Out.Flush();
+
+        string input = Console.ReadLine();
+        ChatOutput.EndInputLine();
+        if (input == null)
+        {
+            // Ctrl+C ends ReadLine before its handler has run; give it a moment.
+            // Otherwise stdin is closed and no answer can arrive, so deny.
+            System.Threading.Thread.Sleep(100);
+        }
+        return input;
+    }
+
     private static bool CliRequestApproval(string toolName, string arguments, double? confidence)
     {
         if (confidence.HasValue)
@@ -98,18 +127,9 @@ public partial class LLMClient
 
         while (true)
         {
-            ChatOutput.Write(ToolApproval.ApprovalPrompt, false);
-            Console.Out.Flush();
-
-            string input = Console.ReadLine();
-            ChatOutput.EndInputLine();
+            string input = ReadApprovalAnswer();
             if (input == null)
-            {
-                // Ctrl+C ends ReadLine before its handler has run; give it a moment.
-                // Otherwise stdin is closed and no answer can arrive, so deny.
-                System.Threading.Thread.Sleep(100);
                 return false;
-            }
 
             input = input.Trim();
             if (input.Length == 0)

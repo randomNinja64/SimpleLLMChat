@@ -27,6 +27,10 @@ namespace SimpleLLMChatCLI
                     e.Cancel = true;
                     Request();
                 }
+                else
+                {
+                    ConsoleInput.Stop();
+                }
             };
 
             EventWaitHandle stopEvent = new EventWaitHandle(

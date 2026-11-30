@@ -57,18 +57,30 @@ namespace SimpleLLMChatCLI
 
         public void Run()
         {
+            // In a console, typing works during replies too; lines wait in a queue.
+            ConsoleInput.Start();
+
             if (_showBanners)
                 PrintInstructions();
 
+            try
+            {
+                Loop();
+            }
+            finally
+            {
+                ConsoleInput.Stop();
+            }
+        }
+
+        private void Loop()
+        {
             while (true)
             {
                 // Pad to exactly one blank line before the prompt, regardless of
                 // how the previous turn's output ended.
                 ChatOutput.StartBlock();
-                ChatOutput.Write("You: ", false);
-                Program.Pipe.PublishDiscrete(ChatPipe.FormatReady(_registry.ResolveWorkingDirectory()));
-                string userInput = Program.DeferredInput.Count > 0 ? Program.DeferredInput.Dequeue() : Console.ReadLine();
-                ChatOutput.EndInputLine();
+                string userInput = ReadInput();
 
                 // Stdin is closed (piped input ended, or the GUI went away): there is
                 // nothing left to read, so exit instead of prompting forever.
@@ -85,6 +97,30 @@ namespace SimpleLLMChatCLI
 
                 SendMessage(userInput);
             }
+        }
+
+        /// <summary>
+        /// The next line to act on. With the console input bar, the bar is the prompt and
+        /// the line (perhaps typed during the last reply) is shown as "You: line" once
+        /// taken. Otherwise stdin is read as a line protocol (GUI, pipes): commands kept
+        /// back during a tool approval first.
+        /// </summary>
+        private string ReadInput()
+        {
+            string ready = ChatPipe.FormatReady(_registry.ResolveWorkingDirectory());
+            if (ConsoleInput.Active)
+            {
+                Program.Pipe.PublishDiscrete(ready);
+                string line = ConsoleInput.ReadPrompt();
+                ChatOutput.Write(ConsoleInput.UserLabel + line + "\n", false);
+                return line;
+            }
+
+            ChatOutput.Write(ConsoleInput.UserLabel, false);
+            Program.Pipe.PublishDiscrete(ready);
+            string input = Program.DeferredInput.Count > 0 ? Program.DeferredInput.Dequeue() : Console.ReadLine();
+            ChatOutput.EndInputLine();
+            return input;
         }
 
         private bool TryRunCommand(string input)
@@ -125,7 +161,7 @@ namespace SimpleLLMChatCLI
                 }
                 catch (Exception e)
                 {
-                    Console.Error.WriteLine("Error processing image: " + e.Message);
+                    ChatOutput.WriteError("Error processing image: " + e.Message);
                     return;
                 }
             }
@@ -210,7 +246,7 @@ namespace SimpleLLMChatCLI
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine("Error auto-saving chat: " + ex.Message);
+                ChatOutput.WriteError("Error auto-saving chat: " + ex.Message);
             }
         }
 
@@ -269,7 +305,7 @@ namespace SimpleLLMChatCLI
             string name = (arguments ?? string.Empty).Trim();
             string mode = name.Length == 0 ? ModeRegistry.DefaultName : ModeRegistry.Resolve(name);
             if (mode == null)
-                Console.Error.WriteLine("Error: There is no mode named \"" + name + "\".");
+                ChatOutput.WriteError("Error: There is no mode named \"" + name + "\".");
             else
                 SwitchMode(mode);
 
@@ -306,7 +342,7 @@ namespace SimpleLLMChatCLI
             string resolved = string.IsNullOrEmpty(mode) ? ModeRegistry.DefaultName : ModeRegistry.Resolve(mode);
             if (resolved == null)
             {
-                Console.Error.WriteLine("Mode '" + mode + "' not found; using " + ModeRegistry.DefaultName);
+                ChatOutput.WriteError("Mode '" + mode + "' not found; using " + ModeRegistry.DefaultName);
                 resolved = ModeRegistry.DefaultName;
             }
             SwitchMode(resolved);
@@ -323,7 +359,7 @@ namespace SimpleLLMChatCLI
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine("Error saving chat: " + ex.Message);
+                ChatOutput.WriteError("Error saving chat: " + ex.Message);
             }
             ChatOutput.MarkSeparated();
             return true;
@@ -357,13 +393,13 @@ namespace SimpleLLMChatCLI
             int historyLimit = Program.Config.Get(AppSettings.ChatHistoryLimit);
             if (historyLimit > 0)
             {
-                Console.Error.WriteLine("Chat workspace '" + workspace + "' not found; imported into " + current);
+                ChatOutput.WriteError("Chat workspace '" + workspace + "' not found; imported into " + current);
                 ImportLoaded(loaded, title, historyLimit);
                 return true;
             }
 
             // No history to import into: continue here.
-            Console.Error.WriteLine("Chat workspace '" + workspace + "' not found; using " + current);
+            ChatOutput.WriteError("Chat workspace '" + workspace + "' not found; using " + current);
             Restore(loaded, title, path);
             return true;
         }
@@ -380,7 +416,7 @@ namespace SimpleLLMChatCLI
             int historyLimit = Program.Config.Get(AppSettings.ChatHistoryLimit);
             if (historyLimit <= 0)
             {
-                Console.Error.WriteLine("Error importing chat: chat history is off (chathistorylimit=0).");
+                ChatOutput.WriteError("Error importing chat: chat history is off (chathistorylimit=0).");
                 ChatOutput.MarkSeparated();
                 return true;
             }
@@ -418,7 +454,7 @@ namespace SimpleLLMChatCLI
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine("Error loading chat: " + ex.Message);
+                ChatOutput.WriteError("Error loading chat: " + ex.Message);
                 ChatOutput.MarkSeparated();
                 return false;
             }
@@ -508,7 +544,7 @@ namespace SimpleLLMChatCLI
             if (effort != null)
                 _client.ReasoningEffort = effort;
             else
-                Console.Error.WriteLine("Error: Invalid reasoning effort. Valid values: " + ReasoningEfforts.ValidValuesText + ".");
+                ChatOutput.WriteError("Error: Invalid reasoning effort. Valid values: " + ReasoningEfforts.ValidValuesText + ".");
 
             // Silent command (the GUI sends this programmatically): produce no
             // stdout, and don't pad the re-prompt with a separator newline.

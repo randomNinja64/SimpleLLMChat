@@ -288,7 +288,7 @@ public partial class LLMClient
                     call.Name,
                     "error: tool '" + call.Name + "' requires approval, which is currently unavailable.",
                     exitCode);
-                Console.Error.WriteLine("[" + call.Name + " requires approval; skipped]");
+                ChatOutput.WriteError("[" + call.Name + " requires approval; skipped]");
             }
 
             // The tool call block itself was already streamed (if not suppressed

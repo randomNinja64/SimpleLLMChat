@@ -104,11 +104,10 @@ namespace SimpleLLMChatCLI
 
             if (sb.Length > 0)
             {
-                Console.Write(sb.ToString());
-                // When stdout is a pipe (GUI ProcessHandler), the default buffer can
-                // hold several KB — short tool-call markers then arrive as one clump.
-                // Flush so streaming matches NyoCoder's direct UI callback.
-                Console.Out.Flush();
+                // Flushes: when stdout is a pipe (GUI ProcessHandler), the default buffer
+                // can hold several KB — short tool-call markers then arrive as one clump.
+                // Flushing makes streaming match NyoCoder's direct UI callback.
+                ConsoleInput.Write(Console.Out, sb.ToString());
                 if (toPipe)
                     Publish(ChatPipe.TextPrefix + ChatPipe.EncodePipeArg(sb.ToString()));
             }
@@ -122,6 +121,15 @@ namespace SimpleLLMChatCLI
         public static void WriteLine()
         {
             Write("\n");
+        }
+
+        /// <summary>
+        /// Writes an error line to stderr, keeping the console input bar out of its way.
+        /// Not tracked for block spacing and not sent to the pipe.
+        /// </summary>
+        public static void WriteError(string line)
+        {
+            ConsoleInput.Write(Console.Error, line + Environment.NewLine);
         }
 
         /// <summary>
