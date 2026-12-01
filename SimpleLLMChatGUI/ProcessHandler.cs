@@ -15,6 +15,8 @@ namespace SimpleLLMChatGUI
         public event Action<ChatBlockKind, string> BlockStarted;
         public event Action BlockEnded;
         public event Action<string> UserReceived;
+        public event Action BackgroundTurnStarted;
+        public event Action<int> RunningJobsReceived;
         public event Action<string> ErrorOccurred;
         public event Action<string> CliErrorReceived;
         public event Action GenerationComplete;
@@ -75,6 +77,8 @@ namespace SimpleLLMChatGUI
                 chatPipeClient.BlockStarted += OnChatPipeBlockStarted;
                 chatPipeClient.BlockEnded += OnChatPipeBlockEnded;
                 chatPipeClient.UserReceived += OnChatPipeUser;
+                chatPipeClient.BackgroundTurnReceived += OnChatPipeBackgroundTurn;
+                chatPipeClient.JobsReceived += OnChatPipeJobs;
                 chatPipeClient.SessionReceived += OnChatPipeSession;
                 chatPipeClient.WorkspaceReceived += OnChatPipeWorkspace;
                 chatPipeClient.ModeReceived += OnChatPipeMode;
@@ -149,6 +153,20 @@ namespace SimpleLLMChatGUI
                 handler(text);
         }
 
+        private void OnChatPipeBackgroundTurn()
+        {
+            Action handler = BackgroundTurnStarted;
+            if (handler != null)
+                handler();
+        }
+
+        private void OnChatPipeJobs(int count)
+        {
+            Action<int> handler = RunningJobsReceived;
+            if (handler != null)
+                handler(count);
+        }
+
         private void OnChatPipeSession(string path)
         {
             Action<string> handler = SessionSaved;
@@ -200,22 +218,11 @@ namespace SimpleLLMChatGUI
                 handler(status);
         }
 
+        // Dispose drops the client's handlers, so nothing it reads afterwards reaches us.
         private void DisposeChatPipeClient()
         {
             if (chatPipeClient != null)
             {
-                chatPipeClient.StatusReceived -= OnChatPipeStatus;
-                chatPipeClient.IndexingStatusReceived -= OnChatPipeIndexingStatus;
-                chatPipeClient.ReadyReceived -= OnChatPipeReady;
-                chatPipeClient.ApprovalReceived -= OnChatPipeApproval;
-                chatPipeClient.TextReceived -= OutputText;
-                chatPipeClient.BlockStarted -= OnChatPipeBlockStarted;
-                chatPipeClient.BlockEnded -= OnChatPipeBlockEnded;
-                chatPipeClient.UserReceived -= OnChatPipeUser;
-                chatPipeClient.SessionReceived -= OnChatPipeSession;
-                chatPipeClient.WorkspaceReceived -= OnChatPipeWorkspace;
-                chatPipeClient.ModeReceived -= OnChatPipeMode;
-                chatPipeClient.TitleReceived -= OnChatPipeTitle;
                 chatPipeClient.Dispose();
                 chatPipeClient = null;
             }
@@ -375,6 +382,8 @@ namespace SimpleLLMChatGUI
             BlockStarted = null;
             BlockEnded = null;
             UserReceived = null;
+            BackgroundTurnStarted = null;
+            RunningJobsReceived = null;
             ErrorOccurred = null;
             CliErrorReceived = null;
             GenerationComplete = null;

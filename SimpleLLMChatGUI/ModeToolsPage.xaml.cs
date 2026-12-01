@@ -9,6 +9,7 @@ namespace SimpleLLMChatGUI
         {
             InitializeComponent();
             Options.RestrictToDigits(MaxConsecutiveFailedToolCallsTextBox);
+            Options.RestrictToDigits(MaxBackgroundJobsTextBox);
         }
     }
 }

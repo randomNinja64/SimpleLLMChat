@@ -52,6 +52,12 @@ namespace SimpleLLMChatCLI
             Publish(ChatPipe.BackgroundTurnLine);
         }
 
+        /// <summary>The number of background jobs running changed.</summary>
+        public static void PublishRunningJobs(int count)
+        {
+            Publish(ChatPipe.JobsPrefix + count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
         private static void Publish(string line)
         {
             ChatPipeServer pipe = Program.Pipe;

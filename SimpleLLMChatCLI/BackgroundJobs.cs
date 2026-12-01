@@ -63,6 +63,7 @@ namespace SimpleLLMChatCLI
                     return 0;
                 job = new Job { Number = ++_lastNumber, Tool = tool, Call = call };
                 _running.Add(job);
+                ChatOutput.PublishRunningJobs(_running.Count);
             }
 
             Thread thread = new Thread(() => Run(job));
@@ -81,6 +82,7 @@ namespace SimpleLLMChatCLI
                 if (!_running.Remove(job))
                     return;
                 _finished.Add(result);
+                ChatOutput.PublishRunningJobs(_running.Count);
             }
             // An idle chat starts a turn for it; a running turn takes it at its next stop.
             InputQueue.SignalResults();
@@ -127,6 +129,8 @@ namespace SimpleLLMChatCLI
             {
                 stopped = new List<Job>(_running);
                 _running.Clear();
+                if (stopped.Count > 0)
+                    ChatOutput.PublishRunningJobs(0);
             }
 
             List<int> numbers = new List<int>();

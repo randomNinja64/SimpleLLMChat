@@ -258,9 +258,10 @@ namespace SimpleLLMChatGUI
 
         /// <summary>
         /// Closes chats beyond the concurrent sessions limit while any can go: never the one
-        /// shown, one replying or waiting for approval, or one with no saved file (it would be
-        /// lost), except a blank one. Blank chats go first, then the least recently shown.
-        /// Chats replying when over the limit are closed once idle (state changes call this).
+        /// shown, one replying, waiting for approval or with background jobs running, or one
+        /// with no saved file (it would be lost), except a blank one. Blank chats go first,
+        /// then the least recently shown. Chats busy when over the limit are closed once idle
+        /// (state changes call this).
         /// </summary>
         private void EnforceSessionLimit()
         {
@@ -284,7 +285,7 @@ namespace SimpleLLMChatGUI
             foreach (ChatSession session in _sessions.All)
             {
                 bool closable = session != _session && !session.Generating && session.PendingApproval == null
-                    && (session.IsBlank || session.ChatPath != null);
+                    && session.RunningJobs == 0 && (session.IsBlank || session.ChatPath != null);
                 if (!closable)
                     continue;
                 if (session.IsBlank)

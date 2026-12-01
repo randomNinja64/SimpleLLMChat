@@ -81,6 +81,9 @@ namespace SimpleLLMChatGUI
         /// <summary>Tokens in context, from the CLI's last status line.</summary>
         public int Tokens { get; private set; }
 
+        /// <summary>Background jobs the CLI has running. A chat with jobs running isn't closed for the limit.</summary>
+        public int RunningJobs { get; private set; }
+
         /// <summary>A tool call the CLI waits for the user to approve or deny, or null.</summary>
         public ApprovalRequest PendingApproval { get; private set; }
 
@@ -119,7 +122,7 @@ namespace SimpleLLMChatGUI
         public event Action<ChatSession, string> WorkspaceReported;
         public event Action<ChatSession, string> ErrorOccurred;
 
-        /// <summary><see cref="Generating"/> or <see cref="PendingApproval"/> changed.</summary>
+        /// <summary><see cref="Generating"/>, <see cref="PendingApproval"/> or <see cref="RunningJobs"/> changed.</summary>
         public event Action<ChatSession> StateChanged;
 
         /// <summary>A reply ended (finished or stopped).</summary>
@@ -142,6 +145,8 @@ namespace SimpleLLMChatGUI
             _process.BlockStarted += OnBlockStarted;
             _process.BlockEnded += OnBlockEnded;
             _process.UserReceived += OnUserReceived;
+            _process.BackgroundTurnStarted += OnBackgroundTurnStarted;
+            _process.RunningJobsReceived += OnRunningJobsReceived;
             _process.ErrorOccurred += OnErrorOccurred;
             _process.CliErrorReceived += OnCliErrorReceived;
             _process.GenerationComplete += OnGenerationComplete;
@@ -328,6 +333,32 @@ namespace SimpleLLMChatGUI
             }));
         }
 
+        // The CLI started a turn itself, for background results: the chat replies as if a
+        // message had been sent. The results arrive as tool output blocks, each its own turn.
+        private void OnBackgroundTurnStarted()
+        {
+            _dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (_disposed || Generating)
+                    return;
+                EndStreamingTurn();
+                Generating = true;
+                _ready = false;
+                Raise(StateChanged);
+            }));
+        }
+
+        private void OnRunningJobsReceived(int count)
+        {
+            _dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (_disposed)
+                    return;
+                RunningJobs = count;
+                Raise(StateChanged);   // None left: the chat may close for the limit now.
+            }));
+        }
+
         private void OnCliErrorReceived(string line)
         {
             _dispatcher.BeginInvoke((Action)(() =>
@@ -424,6 +455,7 @@ namespace SimpleLLMChatGUI
                     request.Answer(false);
                 Generating = false;
                 _ready = false;
+                RunningJobs = 0;
                 EndStreamingTurn();
 
                 ChatTurn notice = AddTurn();

@@ -35,6 +35,20 @@ public static partial class ChatPipe
         return line != null && string.Equals(line.Trim(), BackgroundTurnLine, StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// How many background jobs are running, sent whenever that changes. A chat with jobs
+    /// running isn't closed to keep within the open chats limit.
+    /// </summary>
+    public const string JobsPrefix = "STATUS jobs=";
+
+    public static bool TryParseJobsLine(string line, out int count)
+    {
+        count = 0;
+        string value;
+        return TryStripPrefix(line, JobsPrefix, out value)
+            && int.TryParse(value, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out count);
+    }
+
     public static bool TryParseUserLine(string line, out string text)
     {
         text = null;

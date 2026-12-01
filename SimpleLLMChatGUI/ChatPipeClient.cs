@@ -22,6 +22,8 @@ public sealed class ChatPipeClient : IDisposable
     public event Action<ChatBlockKind, string> BlockStarted;
     public event Action BlockEnded;
     public event Action<string> UserReceived;
+    public event Action BackgroundTurnReceived;
+    public event Action<int> JobsReceived;
     public event Action<string> SessionReceived;
     public event Action<string> WorkspaceReceived;
     public event Action<string> ModeReceived;
@@ -98,6 +100,23 @@ public sealed class ChatPipeClient : IDisposable
                             Action<string> handler = UserReceived;
                             if (handler != null)
                                 handler(user);
+                            continue;
+                        }
+
+                        if (ChatPipe.IsBackgroundTurnLine(line))
+                        {
+                            Action handler = BackgroundTurnReceived;
+                            if (handler != null)
+                                handler();
+                            continue;
+                        }
+
+                        int jobs;
+                        if (ChatPipe.TryParseJobsLine(line, out jobs))
+                        {
+                            Action<int> handler = JobsReceived;
+                            if (handler != null)
+                                handler(jobs);
                             continue;
                         }
 
@@ -199,6 +218,9 @@ public sealed class ChatPipeClient : IDisposable
         TextReceived = null;
         BlockStarted = null;
         BlockEnded = null;
+        UserReceived = null;
+        BackgroundTurnReceived = null;
+        JobsReceived = null;
         SessionReceived = null;
         WorkspaceReceived = null;
         ModeReceived = null;

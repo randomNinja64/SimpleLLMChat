@@ -25,6 +25,7 @@ namespace SimpleLLMChatGUI
         private int _ragMaxResults;
         private int _ragRetrieveModeIndex;
         private int _maxConsecutiveFailedToolCalls;
+        private int _maxBackgroundJobs;
 
         public event PropertyChangedEventHandler PropertyChanged;
 
@@ -73,6 +74,12 @@ namespace SimpleLLMChatGUI
             set => Set(ref _maxConsecutiveFailedToolCalls, value < 0 ? 0 : value, nameof(MaxConsecutiveFailedToolCalls));
         }
 
+        public int MaxBackgroundJobs
+        {
+            get => _maxBackgroundJobs;
+            set => Set(ref _maxBackgroundJobs, value < 0 ? 0 : value, nameof(MaxBackgroundJobs));
+        }
+
         public ModeSettings(string name, ConfigHandler config)
         {
             Name = name;
@@ -93,6 +100,7 @@ namespace SimpleLLMChatGUI
             RagRetrieveModeIndex = string.Equals(config.Get(AppSettings.RagRetrieveMode), "everyturn", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
 
             MaxConsecutiveFailedToolCalls = config.Get(AppSettings.MaxConsecutiveFailedToolCalls);
+            MaxBackgroundJobs = config.Get(AppSettings.MaxBackgroundJobs);
         }
 
         /// <summary>These settings as mode.ini values, by key.</summary>
@@ -113,6 +121,7 @@ namespace SimpleLLMChatGUI
             values[AppSettings.RagRetrieveMode.Key] = RagRetrieveModeIndex == 1 ? "everyturn" : "newchat";
 
             values[AppSettings.MaxConsecutiveFailedToolCalls.Key] = Number(MaxConsecutiveFailedToolCalls);
+            values[AppSettings.MaxBackgroundJobs.Key] = Number(MaxBackgroundJobs);
         }
 
         private static string Flag(bool value)

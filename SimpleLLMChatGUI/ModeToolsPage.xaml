@@ -17,6 +17,11 @@
                      Text="{Binding MaxConsecutiveFailedToolCalls, UpdateSourceTrigger=PropertyChanged}"
                      Height="23"/>
 
+            <Label Content="Max background tool calls (0 = off):"/>
+            <TextBox x:Name="MaxBackgroundJobsTextBox"
+                     Text="{Binding MaxBackgroundJobs, UpdateSourceTrigger=PropertyChanged}"
+                     Height="23"/>
+
             <Label Content="Tools:"/>
             <WrapPanel Orientation="Horizontal" Margin="0,0,0,5">
                 <Button x:Name="AllAlwaysRunButton" Content="All always run" Height="23" Padding="6,0" Margin="0,0,6,0"/>
