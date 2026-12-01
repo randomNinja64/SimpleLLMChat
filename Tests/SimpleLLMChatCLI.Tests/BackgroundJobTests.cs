@@ -354,10 +354,23 @@ namespace SimpleLLMChatCLI.Tests
             return count;
         }
 
+        /// <summary><see cref="WaitedCount"/>, or -1 while a fixture call is appending to the log.</summary>
+        private static int WaitedCountWhenReadable(TempWorkspace ws, string tool)
+        {
+            try
+            {
+                return WaitedCount(ws, tool);
+            }
+            catch (IOException)
+            {
+                return -1;
+            }
+        }
+
         private static void WaitForWaited(TempWorkspace ws, string tool, int count)
         {
             DateTime deadline = DateTime.UtcNow.AddSeconds(20);
-            while (WaitedCount(ws, tool) < count)
+            while (WaitedCountWhenReadable(ws, tool) < count)
             {
                 if (DateTime.UtcNow > deadline)
                     throw new TestFailureException("expected " + count + " finished " + tool + " calls");

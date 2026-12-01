@@ -54,22 +54,7 @@ public partial class LLMClient
             if (Cancel.Requested)
                 return new LLMCompletionResponse(string.Empty, null, string.Empty);
 
-            string reason;
-            WebException webEx = ex as WebException;
-            if (webEx != null && webEx.Response is HttpWebResponse errorResponse)
-            {
-                using (var errorStream = errorResponse.GetResponseStream())
-                using (var errorReader = new StreamReader(errorStream, Encoding.UTF8))
-                {
-                    string body = errorReader.ReadToEnd();
-                    reason = "HTTP " + (int)errorResponse.StatusCode + " " + errorResponse.StatusDescription + ": " + body;
-                }
-            }
-            else
-            {
-                reason = ex.Message;
-            }
-
+            string reason = JsonHttpClient.ErrorText(ex);
             string serverUrl = config.Get(AppSettings.LlmServer) ?? "";
             if (!responded && TlsCurlFallback.CanAttempt(serverUrl, ex))
                 return CurlClient.SendRequest(serverUrl, config.Get(AppSettings.ApiKey), payload, sink);

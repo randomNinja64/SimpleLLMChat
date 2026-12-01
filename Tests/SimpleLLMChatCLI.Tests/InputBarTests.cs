@@ -264,7 +264,9 @@ namespace SimpleLLMChatCLI.Tests
                     rig.WaitForRequests(2);
                     TestAssert.Contains(rig.Server.ChatBodies[1], "echo-ok", "answered by the line typed after the prompt: tool ran");
                     TestAssert.Equal("steer message", rig.Sent(1), "steer sent right after the tool result");
-                    ConsoleScreen screen = rig.WaitForReplies(2);
+                    rig.WaitForReplies(2);
+                    // The "LLM:" header shows before its text streams in: wait for the reply itself.
+                    ConsoleScreen screen = rig.Console.WaitFor(s => RowOf(s, "LLM: after-tool") >= 0, "reply drawn");
                     TestAssert.True(RowOf(screen, "Approve? (Y/N): y") >= 0, "answer kept on screen\n" + screen);
                     TestAssert.True(RowOf(screen, "You: steer message") < RowOf(screen, "LLM: after-tool"), "steer shown before the reply\n" + screen);
 

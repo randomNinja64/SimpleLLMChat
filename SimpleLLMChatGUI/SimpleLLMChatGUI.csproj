@@ -120,6 +120,9 @@
     <Compile Include="..\Shared\TlsCurlFallback.cs">
       <Link>Shared\TlsCurlFallback.cs</Link>
     </Compile>
+    <Compile Include="..\Shared\JsonHttpClient.cs">
+      <Link>Shared\JsonHttpClient.cs</Link>
+    </Compile>
     <Compile Include="..\Shared\CurlHttpsClient.cs">
       <Link>Shared\CurlHttpsClient.cs</Link>
     </Compile>
