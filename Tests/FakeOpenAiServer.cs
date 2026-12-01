@@ -606,6 +606,11 @@ public sealed class FakeOpenAiServer : IDisposable
             sb.AppendLine("- item two");
             sb.AppendLine("- item three");
             sb.AppendLine();
+            sb.AppendLine("| Name | Value | Note |");
+            sb.AppendLine("| :--- | ---: | :---: |");
+            sb.AppendLine("| **turn** | " + _turn + " | `code \\| pipe` |");
+            sb.AppendLine("| link | [docs](https://example.com) | a<br>b |");
+            sb.AppendLine();
             sb.AppendLine("```csharp");
             for (int i = 0; i < 40; i++)
                 sb.AppendLine("// line " + i + " padding for ~2KB body turn=" + _turn);
