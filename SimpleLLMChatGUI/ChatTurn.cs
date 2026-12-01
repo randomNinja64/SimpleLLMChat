@@ -34,7 +34,6 @@ namespace SimpleLLMChatGUI
         private CollapsibleBlockState _activeBlock;
 
         public bool IsCompleted { get { return _completed; } }
-        public bool HasDocument { get { return _document != null; } }
         public string SourceText { get { return _completedSource ?? _source.ToString(); } }
         public int MarkdownProcessedBlockCount;
 

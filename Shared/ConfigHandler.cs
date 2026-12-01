@@ -54,9 +54,6 @@ public class ConfigHandler
     // Read declared settings with Get, which knows their scope.
     public string GetConfigValue(string key, string defaultValue = "") { return Value(modeMap, key, defaultValue); }
     public int GetConfigInt(string key, int defaultValue) { return Int(modeMap, key, defaultValue); }
-    public bool GetConfigBool(string key, bool defaultValue = false) { return Bool(modeMap, key, defaultValue); }
-    public List<string> GetConfigList(string key) { return List(modeMap, key); }
-    public ChatBlockDisplayMode GetChatBlockDisplayMode(string key, ChatBlockDisplayMode defaultValue) { return DisplayMode(modeMap, key, defaultValue); }
 
     private Dictionary<string, string> MapFor(Setting setting)
     {

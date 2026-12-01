@@ -19,7 +19,6 @@ namespace SimpleLLMChatGUI.Tests
         private readonly Dictionary<string, AutomationElement> _controls = new Dictionary<string, AutomationElement>();
 
         public Process GuiProcess { get { return _gui; } }
-        public string WorkDir { get { return _workDir; } }
 
         public GuiDriver(string workDir)
         {

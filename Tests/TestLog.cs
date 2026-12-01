@@ -31,7 +31,6 @@ public static class TestLog
     }
 
     public static string LogPath { get { return _logPath; } }
-    public static string PerfPath { get { return _perfPath; } }
     public static string IssuesPath { get { return _issuesPath; } }
 
     public static void Open(string suiteName, string logPath)
