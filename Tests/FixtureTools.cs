@@ -43,7 +43,9 @@ public static class FixtureTools
                 "if exist \"%~dp0%~1.flag\" goto wait_done",
                 "goto do_wait",
                 ":wait_done",
-                "echo %~1>>\"%~dp0waited.log\"",
+                // Calls released together append at once; cmd's >> fails while another
+                // holds the file, so retry until the line is written.
+                "2>nul (echo %~1>>\"%~dp0waited.log\") || goto wait_done",
                 "if \"%~1\"==\"fix_wait_image\" goto do_image",
                 "echo {\"text\":\"released\"}",
                 "exit 0",

@@ -29,7 +29,7 @@ public partial class LLMClient
         this.requestToolApproval = requestToolApproval ?? CliRequestApproval;
     }
 
-    public struct ChatMessage
+    public sealed class ChatMessage
     {
         public string Role;
         public string Content;
@@ -45,6 +45,10 @@ public partial class LLMClient
         public string ImageMime;
         public List<ToolRegistry.ToolCall> ToolCalls;
         public string ToolCallId;
+
+        public ChatMessage()
+        {
+        }
 
         public ChatMessage(string role, string content)
         {
@@ -322,7 +326,6 @@ public partial class LLMClient
                 if (IsRole(message, "tool") && (message.Content ?? "").EndsWith(started))
                 {
                     message.Content += BackgroundJobs.StoppedNote;
-                    conversation[i] = message;
                     break;
                 }
             }
@@ -680,7 +683,7 @@ public partial class LLMClient
     /// <summary>
     /// Replaces a tool result's output (and any image) with a short note, keeping the
     /// "Command: / Exit Code:" header. False when it is not a tool result or would
-    /// not get smaller. ChatMessage is a struct, so the change is stored back.
+    /// not get smaller.
     /// </summary>
     private static bool TryClearToolOutput(List<ChatMessage> conversation, int index, out int savedChars)
     {
@@ -703,7 +706,6 @@ public partial class LLMClient
         message.Content = replacement;
         message.Image = null;
         message.ImageMime = null;
-        conversation[index] = message;
         savedChars = before - after;
         return true;
     }
@@ -800,7 +802,6 @@ public partial class LLMClient
             ChatMessage first = recent[0];
             string block = SummaryHeader + summary + SummaryEnd;
             first.Context = string.IsNullOrEmpty(first.Context) ? block : block + "\n\n" + first.Context;
-            recent[0] = first;
         }
         else
         {
