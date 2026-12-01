@@ -72,6 +72,7 @@ namespace SimpleLLMChatCLI
             }
             finally
             {
+                BackgroundJobs.Reset();
                 ConsoleInput.Stop();
             }
         }
@@ -255,6 +256,7 @@ namespace SimpleLLMChatCLI
 
         private void Clear()
         {
+            BackgroundJobs.Reset();
             _conversation.Clear();
             _client.ResetContextInjections();
             _client.ReasoningEffort = ReasoningEfforts.FromConfig(Program.Config);
@@ -465,6 +467,7 @@ namespace SimpleLLMChatCLI
 
         private void Restore(List<LLMClient.ChatMessage> loaded, string title, string sessionPath)
         {
+            BackgroundJobs.Reset();
             _conversation.Clear();
             _conversation.AddRange(loaded);
             _client.ResetContextInjections();
@@ -489,6 +492,14 @@ namespace SimpleLLMChatCLI
             StreamSink sink = null;
             foreach (LLMClient.ChatMessage message in _conversation)
             {
+                // Background jobs' results, delivered as a user message, show as tool output.
+                if (message.Role == "user" && sink != null
+                    && (message.Content ?? "").StartsWith(BackgroundJobs.ResultPrefix, StringComparison.Ordinal))
+                {
+                    sink.ToolOutput(message.Content, ReplayedExitCode(message.Content));
+                    continue;
+                }
+
                 if (message.Role == "user")
                 {
                     EndReplayedTurn(sink);

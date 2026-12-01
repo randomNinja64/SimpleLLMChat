@@ -1,0 +1,127 @@
+using System.Collections.Generic;
+using System.Threading;
+
+namespace SimpleLLMChatCLI
+{
+    /// <summary>
+    /// Tool calls the model ran in the background (see ToolRegistry.RunsInBackground).
+    /// Each runs on its own thread; its result waits here until the turn can take it.
+    /// Jobs are numbered per chat, from 1. Stop kills the running ones; a new or loaded
+    /// chat, or the CLI exiting, kills them and drops what wasn't delivered.
+    /// </summary>
+    internal static class BackgroundJobs
+    {
+        public sealed class Result
+        {
+            public int Number;
+            public string Tool;
+            public string Content;
+            public int ExitCode;
+            public string Image;
+            public string ImageMime;
+        }
+
+        private sealed class Job
+        {
+            public int Number;
+            public string Tool;
+            public ToolRegistry.BackgroundCall Call;
+        }
+
+        private static readonly object Sync = new object();
+        private static readonly List<Job> _running = new List<Job>();
+        private static readonly List<Result> _finished = new List<Result>();
+        private static int _lastNumber;
+
+        /// <summary>The tool result a call gets when it starts as job <paramref name="number"/>.</summary>
+        public static string StartedText(int number)
+        {
+            return "Started in the background as job " + number + ". Output will be sent when it finishes.";
+        }
+
+        public const string StoppedNote = " [Job stopped.]";
+
+        /// <summary>How a delivered result starts; a chat replay shows such a message as tool output.</summary>
+        public const string ResultPrefix = "[Background job ";
+
+        /// <summary>A finished job as the model gets it: a header line, then the tool's result.</summary>
+        public static string ResultText(Result result)
+        {
+            return ResultPrefix + result.Number + " (" + result.Tool + ") finished]\n" + result.Content;
+        }
+
+        /// <summary>
+        /// Starts <paramref name="call"/> as a job and returns its number, or 0 when
+        /// <paramref name="limit"/> jobs are already running.
+        /// </summary>
+        public static int Start(ToolRegistry.BackgroundCall call, string tool, int limit)
+        {
+            Job job;
+            lock (Sync)
+            {
+                if (_running.Count >= limit)
+                    return 0;
+                job = new Job { Number = ++_lastNumber, Tool = tool, Call = call };
+                _running.Add(job);
+            }
+
+            Thread thread = new Thread(() => Run(job));
+            thread.IsBackground = true;
+            thread.Start();
+            return job.Number;
+        }
+
+        private static void Run(Job job)
+        {
+            Result result = new Result { Number = job.Number, Tool = job.Tool };
+            job.Call.Run(out result.Content, out result.ExitCode, out result.Image, out result.ImageMime);
+            lock (Sync)
+            {
+                // Gone from the list: it was killed, and its result is not wanted.
+                if (_running.Remove(job))
+                    _finished.Add(result);
+            }
+        }
+
+        /// <summary>Results not yet delivered, oldest first; empty when there are none.</summary>
+        public static List<Result> TakeFinished()
+        {
+            lock (Sync)
+            {
+                List<Result> taken = new List<Result>(_finished);
+                _finished.Clear();
+                return taken;
+            }
+        }
+
+        /// <summary>The turn was stopped: kills the running jobs and returns their numbers. Finished results stay.</summary>
+        public static List<int> Stop()
+        {
+            List<Job> stopped;
+            lock (Sync)
+            {
+                stopped = new List<Job>(_running);
+                _running.Clear();
+            }
+
+            List<int> numbers = new List<int>();
+            foreach (Job job in stopped)
+            {
+                job.Call.Kill();
+                numbers.Add(job.Number);
+            }
+            return numbers;
+        }
+
+        /// <summary>A new or loaded chat, or exit: kills every job, drops undelivered results, and numbers from 1 again.</summary>
+        public static void Reset()
+        {
+            Stop();
+            lock (Sync)
+            {
+                _finished.Clear();
+                _lastNumber = 0;
+            }
+        }
+    }
+}

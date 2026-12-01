@@ -249,7 +249,7 @@ namespace SimpleLLMChatCLI
                         required.Add(param.Name);
                 }
 
-                if (def.Backgroundable && AllowBackground && config.Get(AppSettings.MaxBackgroundJobs) > 0)
+                if (OffersBackground(def))
                 {
                     props[RunInBackgroundArgument] = new JObject
                     {
@@ -322,7 +322,7 @@ namespace SimpleLLMChatCLI
             try
             {
                 ToolProcessResult result = RunToolProcess(
-                    executablePath, commandName, BuildStdinPayload(null), 0);
+                    executablePath, commandName, BuildStdinPayload(null), 0, ResolveWorkingDirectory(), null);
                 if (result.TimedOut)
                     return null;
 
@@ -392,16 +392,18 @@ namespace SimpleLLMChatCLI
         /// <summary>
         /// Spawns a tool executable in the working directory with JSON on stdin. Always
         /// drains stdout and stderr so a chatty tool cannot deadlock the host. timeoutMs
-        /// of 0 waits indefinitely.
+        /// of 0 waits indefinitely. With <paramref name="started"/> (a background job) the
+        /// turn's Stop doesn't reach the process: the job gets it to kill instead.
         /// </summary>
-        private ToolProcessResult RunToolProcess(
-            string executablePath, string arguments, string stdinData, int timeoutMs)
+        private static ToolProcessResult RunToolProcess(
+            string executablePath, string arguments, string stdinData, int timeoutMs,
+            string workingDirectory, Action<Process> started)
         {
             ProcessStartInfo psi = new ProcessStartInfo
             {
                 FileName = executablePath,
                 Arguments = arguments ?? "",
-                WorkingDirectory = ResolveWorkingDirectory(),
+                WorkingDirectory = workingDirectory,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 RedirectStandardInput = true,
@@ -413,7 +415,10 @@ namespace SimpleLLMChatCLI
 
             using (Process process = Process.Start(psi))
             {
-                Cancel.OnAbort(process.Kill);
+                if (started != null)
+                    started(process);
+                else
+                    Cancel.OnAbort(process.Kill);
                 process.StandardInput.Write(stdinData ?? "");
                 process.StandardInput.Close();
 
@@ -430,7 +435,7 @@ namespace SimpleLLMChatCLI
                 }
 
                 // Stopped: like a timeout, don't wait on output a child may still hold open.
-                if (!exited || Cancel.Requested)
+                if (!exited || (started == null && Cancel.Requested))
                 {
                     try { process.Kill(); } catch { }
                     try { process.WaitForExit(2000); } catch { }
@@ -488,7 +493,7 @@ namespace SimpleLLMChatCLI
                 int timeoutMs = timeoutSecs > 0 ? timeoutSecs * 1000 : 0;
 
                 ToolProcessResult result = RunToolProcess(
-                    def.ExecutablePath, toolName, BuildStdinPayload(arguments), timeoutMs);
+                    def.ExecutablePath, toolName, BuildStdinPayload(arguments), timeoutMs, ResolveWorkingDirectory(), null);
 
                 if (result.TimedOut)
                 {
@@ -507,6 +512,106 @@ namespace SimpleLLMChatCLI
             {
                 exitCode = -1;
                 toolContent = FormatCommandResult(toolName, "error: " + ex.Message, exitCode);
+            }
+        }
+
+        private bool OffersBackground(ToolDefinition def)
+        {
+            return def.Backgroundable && AllowBackground && config.Get(AppSettings.MaxBackgroundJobs) > 0;
+        }
+
+        /// <summary>True when the call sets <see cref="RunInBackgroundArgument"/> and its tool is offered it.</summary>
+        public bool RunsInBackground(string toolName, string arguments)
+        {
+            ToolDefinition def;
+            if (!Tools.TryGetValue(toolName ?? "", out def) || !OffersBackground(def))
+                return false;
+
+            JToken flag;
+            try
+            {
+                flag = JObject.Parse(arguments)[RunInBackgroundArgument];
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+            if (flag == null)
+                return false;
+            // Some models send "true" as a string.
+            return flag.Type == JTokenType.Boolean
+                ? flag.Value<bool>()
+                : string.Equals(flag.ToString(), "true", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>
+        /// A call to run as a background job (see <see cref="RunsInBackground"/>). What it
+        /// needs is read now, since settings can change while it runs.
+        /// </summary>
+        public BackgroundCall PrepareBackgroundCall(string toolName, string arguments)
+        {
+            return new BackgroundCall(toolName, Tools[toolName].ExecutablePath,
+                BuildStdinPayload(arguments), ResolveWorkingDirectory());
+        }
+
+        /// <summary>A tool call run on a job's thread: no timeout, and only <see cref="Kill"/> stops it.</summary>
+        public sealed class BackgroundCall
+        {
+            private readonly string _name;
+            private readonly string _executablePath;
+            private readonly string _stdin;
+            private readonly string _workingDirectory;
+            private readonly object _lock = new object();
+            private Process _process;
+            private bool _killed;
+
+            internal BackgroundCall(string name, string executablePath, string stdin, string workingDirectory)
+            {
+                _name = name;
+                _executablePath = executablePath;
+                _stdin = stdin;
+                _workingDirectory = workingDirectory;
+            }
+
+            public void Run(out string content, out int exitCode, out string imageBase64, out string imageMime)
+            {
+                imageBase64 = null;
+                imageMime = null;
+                try
+                {
+                    ToolProcessResult result = RunToolProcess(
+                        _executablePath, _name, _stdin, 0, _workingDirectory, Started);
+                    exitCode = result.ExitCode;
+                    string text;
+                    ToolResultParser.Parse(result.Stdout, result.Stderr, out text, out imageBase64, out imageMime);
+                    content = FormatCommandResult(_name, text, exitCode);
+                }
+                catch (Exception ex)
+                {
+                    exitCode = -1;
+                    content = FormatCommandResult(_name, "error: " + ex.Message, exitCode);
+                }
+            }
+
+            /// <summary>Kills the tool's process, now or as soon as it starts.</summary>
+            public void Kill()
+            {
+                lock (_lock)
+                {
+                    _killed = true;
+                    if (_process != null)
+                        try { _process.Kill(); } catch { }
+                }
+            }
+
+            private void Started(Process process)
+            {
+                lock (_lock)
+                {
+                    _process = process;
+                    if (_killed)
+                        try { process.Kill(); } catch { }
+                }
             }
         }
 

@@ -7,7 +7,9 @@ using System.Text;
 /// fix_echo prints {"text":"echo-ok"}; fix_fail writes "boom" to stderr and exits 3;
 /// fix_stdin echoes the JSON payload it was sent (and is backgroundable); fix_hang and fix_spin never finish;
 /// fix_cwd prints its working directory; fix_image returns text "hi" with a PNG image;
-/// fix_image_err returns text "captured" with a JPEG image and a curl error on stderr.
+/// fix_image_err returns text "captured" with a JPEG image and a curl error on stderr;
+/// fix_wait (backgroundable) and fix_hold wait for &lt;name&gt;.flag beside the script, then
+/// add their name as a line to waited.log there and print {"text":"released"}.
 /// Its context injector returns "  injected-context  ".
 /// </summary>
 public static class FixtureTools
@@ -29,7 +31,17 @@ public static class FixtureTools
                 "if \"%~1\"==\"fix_cwd\" goto do_cwd",
                 "if \"%~1\"==\"fix_image\" goto do_image",
                 "if \"%~1\"==\"fix_image_err\" goto do_image_err",
+                "if \"%~1\"==\"fix_wait\" goto do_wait",
+                "if \"%~1\"==\"fix_hold\" goto do_wait",
                 "exit 9",
+                ":do_wait",
+                "if exist \"%~dp0%~1.flag\" goto wait_done",
+                "ping -n 2 127.0.0.1 >nul",
+                "goto do_wait",
+                ":wait_done",
+                "echo %~1>>\"%~dp0waited.log\"",
+                "echo {\"text\":\"released\"}",
+                "exit 0",
                 ":do_image",
                 "echo {\"text\":\"hi\",\"image\":{\"data\":\"QQ==\",\"mime\":\"image/png\"}}",
                 "exit 0",
@@ -83,6 +95,8 @@ public static class FixtureTools
             foreach (string name in new[] { "fix_fail", "fix_hang", "fix_spin", "fix_cwd", "fix_image", "fix_image_err" })
                 tools.Add(new JObject { ["name"] = name, ["description"] = name });
             tools.Add(new JObject { ["name"] = "fix_stdin", ["description"] = "fix_stdin", ["backgroundable"] = true });
+            tools.Add(new JObject { ["name"] = "fix_wait", ["description"] = "fix_wait", ["backgroundable"] = true });
+            tools.Add(new JObject { ["name"] = "fix_hold", ["description"] = "fix_hold" });
             tools.Add(new JObject { ["description"] = "no name, ignored" });
 
             JObject manifest = new JObject
