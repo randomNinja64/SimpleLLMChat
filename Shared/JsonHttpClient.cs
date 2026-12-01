@@ -56,9 +56,7 @@ public static class JsonHttpClient
             if (TlsCurlFallback.CanAttempt(url, ex))
             {
                 int exitCode;
-                string body = jsonBody == null
-                    ? CurlHttpsClient.GetJson(url, key, out exitCode)
-                    : CurlHttpsClient.PostJson(url, key, jsonBody, out exitCode);
+                string body = CurlHttpsClient.SendJson(url, key, jsonBody, out exitCode);
                 if (exitCode == 0 && !string.IsNullOrEmpty(body))
                     return body;
                 error = "curl: " + (body ?? ex.Message);

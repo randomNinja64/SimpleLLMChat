@@ -10,51 +10,27 @@ using System.Threading;
 /// </summary>
 public static class CurlHttpsClient
 {
-    /// <summary>Buffered GET (e.g. /models).</summary>
-    public static string GetJson(string url, string apiKey, out int exitCode)
+    /// <summary>
+    /// Buffered JSON request: POSTs <paramref name="jsonBody"/> over a named pipe (the body
+    /// never touches disk), or GETs (e.g. /models) when it is null. Returns the response
+    /// body, or an error message when curl fails without output.
+    /// </summary>
+    public static string SendJson(string url, string apiKey, string jsonBody, out int exitCode)
     {
-        exitCode = -1;
-        try
-        {
-            string args = "-s -X GET"
-                + " -H \"Accept: application/json\""
-                + AuthHeader(apiKey)
-                + " \"" + url + "\"";
-
-            string output = null;
-            string error = null;
-            exitCode = Run(args, process =>
-            {
-                Thread errThread = StartStderrReader(process, text => error = text);
-                output = process.StandardOutput.ReadToEnd();
-                errThread.Join(5000);
-            });
-
-            if (exitCode != 0 && string.IsNullOrEmpty(output))
-                return "cURL failed (exit " + exitCode + "): " + error;
-            return output;
-        }
-        catch (Exception ex)
-        {
-            exitCode = -1;
-            return "cURL fallback failed: " + ex.Message;
-        }
-    }
-
-    /// <summary>Buffered JSON POST via named pipe (body never touches disk).</summary>
-    public static string PostJson(string url, string apiKey, string jsonBody, out int exitCode)
-    {
-        exitCode = -1;
         try
         {
             string output = null;
             string error = null;
-            exitCode = Post(url, apiKey, Encoding.UTF8.GetBytes(jsonBody ?? ""), noBuffer: false, process =>
+            Action<Process> consume = process =>
             {
                 Thread errThread = StartStderrReader(process, text => error = text);
                 output = process.StandardOutput.ReadToEnd();
                 errThread.Join(5000);
-            });
+            };
+
+            exitCode = jsonBody == null
+                ? Run("-s -X GET -H \"Accept: application/json\"" + AuthHeader(apiKey) + " \"" + url + "\"", consume)
+                : Post(url, apiKey, Encoding.UTF8.GetBytes(jsonBody), noBuffer: false, consume);
 
             if (exitCode != 0 && string.IsNullOrEmpty(output))
                 return "cURL failed (exit " + exitCode + "): " + error;
