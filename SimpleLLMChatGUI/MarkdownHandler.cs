@@ -12,7 +12,11 @@ using System.Windows.Media;
 
 namespace SimpleLLMChatGUI
 {
-    public class MarkdownHandler
+    /// <summary>
+    /// Kept the same as NyoCoder's MarkdownHandler apart from the app-specific block at the
+    /// end of the class; change both together. C# 4 style, as NyoCoder builds with VS 2010.
+    /// </summary>
+    public static class MarkdownHandler
     {
         private static readonly Regex HeaderPattern = new Regex(@"^(#{1,6})\s+(.+)$", RegexOptions.Compiled);
         // Emphasis: the content is group "c" and may not start or end with whitespace ("2 * 3 * 4"
@@ -71,10 +75,13 @@ namespace SimpleLLMChatGUI
                 if (paragraph == null)
                     continue;
 
-                string paragraphText = new TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text;
+                string paragraphText = ParagraphText(paragraph);
                 string trimmedText = paragraphText.Trim();
 
-                if (TryParseCodeFence(trimmedText, out char fenceChar, out int fenceLength, out bool hasInfoString))
+                char fenceChar;
+                int fenceLength;
+                bool hasInfoString;
+                if (TryParseCodeFence(trimmedText, out fenceChar, out fenceLength, out hasInfoString))
                 {
                     if (activeFenceLength == 0)
                     {
@@ -104,8 +111,8 @@ namespace SimpleLLMChatGUI
                 // BlockUIContainer expanders, not paragraphs, so they are skipped above).
                 if (activeFenceLength > 0)
                 {
-                    paragraph.SetResourceReference(TextElement.BackgroundProperty, "CodeBlockBackgroundColorBrush");
-                    ApplyCodeBlockFont(paragraph);
+                    paragraph.SetResourceReference(TextElement.BackgroundProperty, CodeBackgroundKey);
+                    ApplyCodeFont(paragraph, paragraph.Inlines);
                     continue;
                 }
 
@@ -121,9 +128,9 @@ namespace SimpleLLMChatGUI
                 if (ProcessHorizontalRule(paragraph, trimmedText))
                     continue;
 
-                // Streaming AppendText leaves many Runs per line; merge before regex matching.
+                // Streaming insertion leaves many Runs per line; merge before regex matching.
                 ConsolidateRuns(paragraph);
-                trimmedText = new TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text.Trim();
+                trimmedText = ParagraphText(paragraph).Trim();
 
                 // Process headers first (paragraph-level formatting)
                 ProcessHeaders(paragraph, trimmedText, document);
@@ -143,7 +150,8 @@ namespace SimpleLLMChatGUI
             foreach (Run run in paragraph.Inlines.OfType<Run>().ToList())
             {
                 List<Inline> inlines = FormatInlineText(run.Text);
-                if (inlines.Count == 1 && inlines[0] is Run single && single.Text == run.Text)
+                Run single = inlines.Count == 1 ? inlines[0] as Run : null;
+                if (single != null && single.Text == run.Text)
                     continue;
 
                 foreach (Inline inline in inlines)
@@ -227,11 +235,9 @@ namespace SimpleLLMChatGUI
 
         private static Span CreateCodeSpan(string code)
         {
-            var codeRun = new Run(code);
-            var codeSpan = new Span(codeRun);
-            codeSpan.SetResourceReference(TextElement.BackgroundProperty, "CodeBlockBackgroundColorBrush");
-            codeSpan.SetResourceReference(TextElement.FontFamilyProperty, FontHandler.CodeBlockFontFamilyKey);
-            codeRun.ClearValue(TextElement.FontFamilyProperty);
+            var codeSpan = new Span(new Run(code));
+            codeSpan.SetResourceReference(TextElement.BackgroundProperty, CodeBackgroundKey);
+            ApplyCodeFont(codeSpan, codeSpan.Inlines);
             return codeSpan;
         }
 
@@ -313,7 +319,11 @@ namespace SimpleLLMChatGUI
                 if (rowParagraph == null)
                     break;
                 string rowText = ParagraphText(rowParagraph).Trim();
-                if (rowText.Length == 0 || rowText.IndexOf('|') < 0 || TryParseCodeFence(rowText, out _, out _, out _))
+                char fenceChar;
+                int fenceLength;
+                bool hasInfoString;
+                if (rowText.Length == 0 || rowText.IndexOf('|') < 0 ||
+                    TryParseCodeFence(rowText, out fenceChar, out fenceLength, out hasInfoString))
                     break;
                 rows.Add(SplitTableRow(rowText));
                 last = j;
@@ -335,7 +345,7 @@ namespace SimpleLLMChatGUI
                 Margin = new Thickness(0, 4, 0, 4),
                 BorderThickness = new Thickness(1, 1, 0, 0)
             };
-            table.SetResourceReference(Block.BorderBrushProperty, "ChatTextColorBrush");
+            table.SetResourceReference(Block.BorderBrushProperty, TextBrushKey);
 
             // Longest displayed line per column (after markdown is rendered and <br> splits).
             var longest = new int[columnCount];
@@ -357,7 +367,7 @@ namespace SimpleLLMChatGUI
                         Padding = new Thickness(4, 2, 4, 2),
                         TextAlignment = alignments[c]
                     };
-                    cell.SetResourceReference(TableCell.BorderBrushProperty, "ChatTextColorBrush");
+                    cell.SetResourceReference(TableCell.BorderBrushProperty, TextBrushKey);
 
                     // Models use <br> for line breaks inside cells.
                     foreach (string line in TableLineBreakPattern.Split(cellText))
@@ -411,7 +421,7 @@ namespace SimpleLLMChatGUI
                 if (ch == '|' && !inCode)
                 {
                     cells.Add(current.ToString().Trim());
-                    current.Clear();
+                    current.Length = 0;
                     continue;
                 }
                 current.Append(ch);
@@ -438,21 +448,6 @@ namespace SimpleLLMChatGUI
         private static string ParagraphText(Paragraph paragraph)
         {
             return new TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text;
-        }
-
-        /// <summary>
-        /// Streaming <see cref="TextRange"/> insertion freezes the chat font onto
-        /// each <see cref="Run"/> as a local value; clear those so inlines inherit
-        /// the paragraph's <see cref="FontHandler.CodeBlockFontFamilyKey"/> binding.
-        /// </summary>
-        private static void ApplyCodeBlockFont(Paragraph paragraph)
-        {
-            if (paragraph == null)
-                return;
-
-            paragraph.SetResourceReference(TextElement.FontFamilyProperty, FontHandler.CodeBlockFontFamilyKey);
-            foreach (Inline inline in paragraph.Inlines)
-                inline.ClearValue(TextElement.FontFamilyProperty);
         }
 
         private static void ConsolidateRuns(Paragraph paragraph)
@@ -482,7 +477,7 @@ namespace SimpleLLMChatGUI
             paragraph.Tag = headerLevel;
             double baseFontSize = document != null && document.FontSize > 0
                 ? document.FontSize
-                : FontHandler.GetFontSize();
+                : DefaultFontSize();
             paragraph.FontSize = baseFontSize * HeaderMultipliers[Math.Min(headerLevel, 6) - 1];
             paragraph.FontWeight = FontWeights.Bold;
 
@@ -538,7 +533,7 @@ namespace SimpleLLMChatGUI
             };
             foreach (Inline inline in content)
                 hyperlink.Inlines.Add(inline);
-            hyperlink.SetResourceReference(TextElement.ForegroundProperty, "ChatTextColorBrush");
+            hyperlink.SetResourceReference(TextElement.ForegroundProperty, TextBrushKey);
             AttachTooltip(hyperlink, uri.AbsoluteUri);
             hyperlink.PreviewMouseLeftButtonDown += OnHyperlinkClick;
             return hyperlink;
@@ -551,9 +546,10 @@ namespace SimpleLLMChatGUI
             ToolTipService.SetPlacement(hyperlink, PlacementMode.Mouse);
         }
 
-        private static void OnHyperlinkClick(object sender, System.Windows.Input.MouseButtonEventArgs e)
+        private static void OnHyperlinkClick(object sender, MouseButtonEventArgs e)
         {
-            if (sender is Hyperlink hyperlink && hyperlink.NavigateUri != null)
+            Hyperlink hyperlink = sender as Hyperlink;
+            if (hyperlink != null && hyperlink.NavigateUri != null)
             {
                 Process.Start(new ProcessStartInfo(hyperlink.NavigateUri.AbsoluteUri) { UseShellExecute = true });
                 e.Handled = true;
@@ -567,7 +563,7 @@ namespace SimpleLLMChatGUI
 
             paragraph.Inlines.Clear();
             paragraph.Margin = new Thickness(0, 3, 0, 3);
-            paragraph.SetResourceReference(Block.BorderBrushProperty, "ChatTextColorBrush");
+            paragraph.SetResourceReference(Block.BorderBrushProperty, TextBrushKey);
             paragraph.BorderThickness = new Thickness(0, 1, 0, 0);
             paragraph.Padding = new Thickness(0);
             paragraph.LineHeight = 1;
@@ -592,9 +588,34 @@ namespace SimpleLLMChatGUI
             string info = backtick ? match.Groups[3].Value : match.Groups[6].Value;
             fenceChar = fence[0];
             fenceLength = fence.Length;
-            hasInfoString = !string.IsNullOrWhiteSpace(info);
+            hasInfoString = info.Trim().Length > 0;
             return true;
         }
 
+        // ---- App-specific: everything above is the same in SimpleLLMChat and NyoCoder. ----
+
+        /// <summary>Theme brush for links, rules and table borders.</summary>
+        private static readonly object TextBrushKey = "ChatTextColorBrush";
+
+        /// <summary>Theme brush behind code blocks and inline code.</summary>
+        private static readonly object CodeBackgroundKey = "CodeBlockBackgroundColorBrush";
+
+        /// <summary>
+        /// Code font on a code block paragraph or inline code span, following the code block
+        /// font setting. Streaming insertion freezes the chat font onto each inline as a local
+        /// value; clear those so they inherit it.
+        /// </summary>
+        private static void ApplyCodeFont(TextElement element, InlineCollection inlines)
+        {
+            element.SetResourceReference(TextElement.FontFamilyProperty, FontHandler.CodeBlockFontFamilyKey);
+            foreach (Inline inline in inlines)
+                inline.ClearValue(TextElement.FontFamilyProperty);
+        }
+
+        /// <summary>Header base size when the document has none.</summary>
+        private static double DefaultFontSize()
+        {
+            return FontHandler.GetFontSize();
+        }
     }
 }
