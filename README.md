@@ -126,6 +126,7 @@ The options available within the INI files are as follows:
 - `jevapikey`: API key if required for your Jev-compatible server
 - `jevbaseurl`: Full URL for a Jev-compatible server (e.g. `http://127.0.0.1:8080/v1/systemone` if you're using llama.cpp)
 - `jevmodel`: Model to use (if supported by your endpoint)
+- `maxbackgroundjobs` *(mode)*: Maximum number of concurrent background tool calls a chat can run (default `4`; `0` = off)
 - `maxconsecutivefailedtoolcalls` *(mode)*: Maximum number of tool calls that can fail in a row before a session is halted (default `10`; `0` = off)
 - `tools` *(mode)*: Comma-separated list of tools the AI is allowed to use
 - `toolsrequiringapproval` *(mode)*: Comma-separated list of tools that require manual approval for the AI to use.
@@ -207,9 +208,19 @@ To manually set the user data folder for both GUI and CLI modes, run the appropr
 
 ## Tools
 
-SimpleLLMChat includes the following 7 tool packages:
+### Background Tool Calls
 
-Context injectors run once when a chat starts (and again after it is cleared, loaded, compacted, or its enabled tools change), so the system prompt stays the same between turns and the server's prompt cache is reused.
+Some included tools, `download_file`, `download_video`, `extract_file`, `run_python_script`, and `run_shell_command`, can be run in the background if requested by the model. Responses from tools running in the background are sent to the model once the tool call is complete. Background tool calls are only enabled if `maxbackgroundjobs` is greater than 0.
+
+Third-party tools can run in the background if allowed to by their manifests. For more information, see [SimpleLLMChat-Tool-SDK](https://github.com/randomNinja64/SimpleLLMChat-Tool-SDK).
+
+### Context Injectors
+
+Context injectors are a feature of tool packages that allows them to append context to the system prompt. They run once when a chat starts (and again after it is cleared, loaded, compacted, or its enabled tools change), so the system prompt stays the same between turns and the server's prompt cache is reused.
+
+### Tool Packages
+
+SimpleLLMChat includes the following 7 tool packages:
 
 - File Tools
   - Tools
@@ -292,6 +303,7 @@ Context injectors run once when a chat starts (and again after it is cleared, lo
     - `curl-ca-bundle.crt`: used for cURL
     - `curl.exe`:  used to download web content
     - `yt-dlp.exe`: used to download online videos
+
 
 **Note**: Dependencies should be placed alongside tool executables. The release builds already include these dependencies, with the exclusion of Python.
 
