@@ -28,6 +28,7 @@
         {
             "name": "download_video",
             "description": "Download an online video using YT-DLP, returning YT-DLP's output.",
+            "backgroundable": true,
             "parameters": [
                 { "name": "URL", "type": "string", "description": "The URL of the video to download.", "required": true },
                 { "name": "directory", "type": "string", "description": "Folder to save the video in (created if missing). Supports environment variables like %USERPROFILE%. Defaults to the user's desktop.", "required": false }
@@ -36,6 +37,7 @@
         {
             "name": "download_file",
             "description": "Downloads a file from the internet using cURL and saves it to the provided location.",
+            "backgroundable": true,
             "parameters": [
                 { "name": "filename", "type": "string", "description": "The full path of the file to write to. Supports environment variables like %USERPROFILE%, %APPDATA%, %TEMP%, etc.", "required": true },
                 { "name": "URL", "type": "string", "description": "The URL of the file to download.", "required": true }

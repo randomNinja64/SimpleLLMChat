@@ -60,6 +60,19 @@ namespace SimpleLLMChatCLI.Tests
             throw new TestFailureException("no tool message in the follow-up request");
         }
 
+        private const string BackgroundArgument = "run_in_background";
+
+        /// <summary>The "parameters" schema the request offered for <paramref name="tool"/>.</summary>
+        private static JObject ToolSchema(string body, string tool)
+        {
+            foreach (JToken t in (JArray)JObject.Parse(body)["tools"])
+            {
+                if ((string)t["function"]["name"] == tool)
+                    return (JObject)t["function"]["parameters"];
+            }
+            throw new TestFailureException("no " + tool + " in the request's tools");
+        }
+
         private static string OutputOf(string result)
         {
             return result.Substring(result.IndexOf("Output:\n", StringComparison.Ordinal) + 8).Trim();
@@ -172,6 +185,48 @@ namespace SimpleLLMChatCLI.Tests
                     TestAssert.Contains(content, "Exit Code: 0", "empty arguments exit");
                     payload = JObject.Parse(content.Substring(content.IndexOf('{')));
                     TestAssert.Equal("{}", payload["arguments"].ToString(Newtonsoft.Json.Formatting.None), "empty arguments");
+                }
+            });
+
+            TestRunner.Run("registry.background_argument_offered", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Setup(server, "fix_stdin,fix_echo"))
+                {
+                    server.EnqueueContent("hello");
+                    ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners", ws.Path, "ping\n", 20000);
+                    TestAssert.Equal(0, r.ExitCode, "exit");
+
+                    JObject stdin = ToolSchema(server.ChatBodies[0], "fix_stdin");
+                    JObject arg = (JObject)stdin["properties"][BackgroundArgument];
+                    TestAssert.True(arg != null, "backgroundable tool offers the argument");
+                    TestAssert.Equal("boolean", (string)arg["type"], "boolean");
+                    TestAssert.Contains((string)arg["description"], "background", "described");
+                    TestAssert.Equal("[]", stdin["required"].ToString(Newtonsoft.Json.Formatting.None), "optional");
+
+                    JObject echo = ToolSchema(server.ChatBodies[0], "fix_echo");
+                    TestAssert.True(echo["properties"][BackgroundArgument] == null, "not on other tools");
+                }
+            });
+
+            TestRunner.Run("registry.background_argument_withheld", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Setup(server, "fix_stdin"))
+                {
+                    // A one-shot run ends with its turn: nowhere for a result to come back to.
+                    ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners ping", ws.Path, null, 20000);
+                    TestAssert.Equal(0, r.ExitCode, "one-shot exit");
+                    TestAssert.True(ToolSchema(server.LastBody, "fix_stdin")["properties"][BackgroundArgument] == null,
+                        "not in a one-shot run");
+
+                    // A limit of 0 turns it off for the mode.
+                    Program.AppendCliIni(ws.Path, "[Tools]\r\nmaxbackgroundjobs=0\r\n");
+                    server.EnqueueContent("hello");
+                    r = CliProcess.Run(Exe(ws), "--no-banners", ws.Path, "ping\n", 20000);
+                    TestAssert.Equal(0, r.ExitCode, "chat exit");
+                    TestAssert.True(ToolSchema(server.LastBody, "fix_stdin")["properties"][BackgroundArgument] == null,
+                        "not with a limit of 0");
                 }
             });
 

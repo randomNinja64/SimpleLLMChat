@@ -46,6 +46,7 @@
         {
             "name": "extract_file",
             "description": "Extract an archive file using 7za.exe to a specified destination directory.",
+            "backgroundable": true,
             "parameters": [
                 { "name": "archive_path", "type": "string", "description": "The full path of the archive file to extract. Supports environment variables like %USERPROFILE%, %APPDATA%, %TEMP%, etc.", "required": true },
                 { "name": "destination_path", "type": "string", "description": "The full path of the destination directory where files will be extracted. Directory will be created if it doesn't exist. Supports environment variables like %USERPROFILE%, %APPDATA%, %TEMP%, etc.", "required": true }

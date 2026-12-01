@@ -40,7 +40,14 @@ namespace SimpleLLMChatCLI
             public string Description;
             public List<ToolParameterInfo> Parameters;
             public string ExecutablePath;
+            public bool Backgroundable;
         }
+
+        // Added to backgroundable tools' schemas.
+        public const string RunInBackgroundArgument = "run_in_background";
+
+        /// <summary>Set by interactive chats; -o and --run-task runs have nowhere for a result to go.</summary>
+        public bool AllowBackground { get; set; }
 
         private readonly Dictionary<string, ToolDefinition> Tools = new Dictionary<string, ToolDefinition>(StringComparer.OrdinalIgnoreCase);
 
@@ -180,7 +187,8 @@ namespace SimpleLLMChatCLI
                     Name = name,
                     Description = ReplacePlaceholders((string)toolObj["description"] ?? ""),
                     ExecutablePath = executablePath,
-                    Parameters = new List<ToolParameterInfo>()
+                    Parameters = new List<ToolParameterInfo>(),
+                    Backgroundable = toolObj["backgroundable"]?.Value<bool>() ?? false
                 };
 
                 JArray paramsArray = toolObj["parameters"] as JArray;
@@ -239,6 +247,15 @@ namespace SimpleLLMChatCLI
 
                     if (param.Required)
                         required.Add(param.Name);
+                }
+
+                if (def.Backgroundable && AllowBackground && config.Get(AppSettings.MaxBackgroundJobs) > 0)
+                {
+                    props[RunInBackgroundArgument] = new JObject
+                    {
+                        ["type"] = "boolean",
+                        ["description"] = "Run in the background; the output is sent to you when it finishes."
+                    };
                 }
 
                 JObject parameters = new JObject

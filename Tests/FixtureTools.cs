@@ -5,7 +5,7 @@ using System.Text;
 /// <summary>
 /// A tool package for tests, in a data folder's tools\Fixture: its executable is a batch file.
 /// fix_echo prints {"text":"echo-ok"}; fix_fail writes "boom" to stderr and exits 3;
-/// fix_stdin echoes the JSON payload it was sent; fix_hang and fix_spin never finish;
+/// fix_stdin echoes the JSON payload it was sent (and is backgroundable); fix_hang and fix_spin never finish;
 /// fix_cwd prints its working directory; fix_image returns text "hi" with a PNG image;
 /// fix_image_err returns text "captured" with a JPEG image and a curl error on stderr.
 /// Its context injector returns "  injected-context  ".
@@ -80,8 +80,9 @@ public static class FixtureTools
                     },
                     new JObject { ["name"] = "untyped" })
             });
-            foreach (string name in new[] { "fix_fail", "fix_stdin", "fix_hang", "fix_spin", "fix_cwd", "fix_image", "fix_image_err" })
+            foreach (string name in new[] { "fix_fail", "fix_hang", "fix_spin", "fix_cwd", "fix_image", "fix_image_err" })
                 tools.Add(new JObject { ["name"] = name, ["description"] = name });
+            tools.Add(new JObject { ["name"] = "fix_stdin", ["description"] = "fix_stdin", ["backgroundable"] = true });
             tools.Add(new JObject { ["description"] = "no name, ignored" });
 
             JObject manifest = new JObject

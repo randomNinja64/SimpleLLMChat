@@ -114,6 +114,7 @@ public static class AppSettings
     public static readonly Setting<string> JevApiKey = Def(SectionTools, "jevapikey", Global, "");
     public static readonly Setting<string> JevModel = Def(SectionTools, "jevmodel", Global, "");
     public static readonly Setting<int> MaxConsecutiveFailedToolCalls = Def(SectionTools, "maxconsecutivefailedtoolcalls", Mode, 10);
+    public static readonly Setting<int> MaxBackgroundJobs = Def(SectionTools, "maxbackgroundjobs", Mode, 4);
 
     /// <summary>The <c>key=default</c> lines of one section and scope, for a new settings file.</summary>
     public static List<string> DefaultLines(string section, SettingScope scope)

@@ -39,6 +39,7 @@ namespace SimpleLLMChatCLI
         {
             _client = client;
             _registry = registry;
+            _registry.AllowBackground = true;
             _toolsDir = toolsDir;
             _settings = settings;
             _showBanners = showBanners;
