@@ -221,7 +221,7 @@ namespace SimpleLLMChatCLI.Tests
                     Prompt(ws);
                     string followUp = server.ChatBodies[before + 1];
                     TestAssert.Contains(ToolMessage(followUp), "Output:\nhi", "text");
-                    TestAssert.Contains(followUp, "data:image/png;base64,QQ==", "image sent");
+                    AssertImageAfterTool(followUp, "data:image/png;base64,QQ==");
 
                     before = server.ChatBodies.Count;
                     server.EnqueueToolCall("fix_image_err", "call_2", "{}");
@@ -229,7 +229,7 @@ namespace SimpleLLMChatCLI.Tests
                     Prompt(ws);
                     followUp = server.ChatBodies[before + 1];
                     TestAssert.Contains(ToolMessage(followUp), "captured\ncurl: (23) Failed writing body", "stderr kept as text");
-                    TestAssert.Contains(followUp, "data:image/jpeg;base64,QQ==", "image kept");
+                    AssertImageAfterTool(followUp, "data:image/jpeg;base64,QQ==");
                 }
             });
 
@@ -327,6 +327,30 @@ namespace SimpleLLMChatCLI.Tests
                     }
                 }
             });
+        }
+
+        /// <summary>
+        /// The tool result is text only (OpenAI's schema); its image is in a user message
+        /// right after it, and no two user messages are in a row.
+        /// </summary>
+        internal static void AssertImageAfterTool(string body, string dataUrl)
+        {
+            JArray messages = Program.MessagesOf(body);
+            int tool = -1;
+            for (int i = 0; i < messages.Count; i++)
+            {
+                if ((string)messages[i]["role"] == "tool")
+                    tool = i;
+                if (i > 0)
+                    TestAssert.True((string)messages[i]["role"] != "user" || (string)messages[i - 1]["role"] != "user",
+                        "no two user messages in a row");
+            }
+            TestAssert.True(tool >= 0 && tool + 1 < messages.Count, "a message after the tool result");
+            TestAssert.True(messages[tool]["content"].Type == JTokenType.String, "tool result is plain text");
+            JToken next = messages[tool + 1];
+            TestAssert.Equal("user", (string)next["role"], "image in a user message");
+            TestAssert.Contains(next.ToString(), dataUrl, "image sent");
+            TestAssert.Contains(next.ToString(), "returned by the tool call", "labelled as tool output");
         }
 
         private static string ToolMessage(string body)

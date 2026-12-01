@@ -68,6 +68,45 @@ namespace SimpleLLMChatCLI.Tests
                 }
             });
 
+            TestRunner.Run("steer.tool_image_joins_steer", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Program.PackageCliWorkspace())
+                using (ManualResetEventSlim gate = new ManualResetEventSlim(false))
+                {
+                    server.StreamDelayMs = 0;
+                    server.EnqueueToolCall("fix_image", "call_1", "{}");
+                    server.EnqueueContent("image-steered");
+                    server.ReplyGate = gate;
+                    Program.WriteFixtureTools(ws);
+                    Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "fix_image", "");
+
+                    using (CliProcess cli = new CliProcess(Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", ws.Path))
+                    using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
+                    {
+                        probe.Start();
+                        TestAssert.True(probe.WaitForReady(15000), "ready");
+                        cli.WriteLine("go");
+                        WaitForRequests(server, 1);
+                        cli.WriteLine("look closer");
+                        Thread.Sleep(300);
+                        gate.Set();
+                        TestAssert.True(Program.WaitStdoutContains(cli, "image-steered", 20000), "final");
+                        cli.WriteLine("/exit");
+                        TestAssert.True(cli.WaitForExit(10000), "exit");
+
+                        List<string> bodies = server.ChatBodies;
+                        TestAssert.Equal(2, bodies.Count, "one turn, two requests");
+                        // The image joins the steer's message instead of making a second user message.
+                        CoreTests.AssertImageAfterTool(bodies[1], "data:image/png;base64,QQ==");
+                        JArray messages = Program.MessagesOf(bodies[1]);
+                        JToken last = messages[messages.Count - 1];
+                        TestAssert.Equal("tool", (string)messages[messages.Count - 2]["role"], "steer right after the tool result");
+                        TestAssert.Contains(last.ToString(), "look closer", "steer text kept");
+                    }
+                }
+            });
+
             TestRunner.Run("steer.after_reply_joined", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
