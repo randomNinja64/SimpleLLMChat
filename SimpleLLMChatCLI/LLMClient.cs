@@ -201,8 +201,12 @@ public partial class LLMClient
         }
 
         // Stop drops what was sent to steer this turn; it never becomes the next prompt.
+        // It also kills the background jobs still running.
         if (Cancel.Requested)
+        {
             InputQueue.DropSteers();
+            MarkStoppedJobs(conversation, BackgroundJobs.Stop());
+        }
 
         // Stopped or failed before any reply: drop the unanswered prompt, so the chat
         // (and its saved file) never has two user messages in a row.
@@ -215,22 +219,88 @@ public partial class LLMClient
     }
 
     /// <summary>
-    /// Adds the messages the user sent during the turn (see InputQueue.TakeSteers) as
-    /// one user message, so the next request sees them. Only call where a user message
-    /// may follow: after a whole tool batch's results, or after the reply. The user
-    /// stepping in also restarts the count of failed tool calls. Returns true when
+    /// Adds finished background jobs' results and the messages the user sent during the
+    /// turn (see InputQueue.TakeSteers) as one user message, so the next request sees
+    /// them. Only call where a user message may follow: after a whole tool batch's
+    /// results, or after the reply. The user stepping in also restarts the count of
+    /// failed tool calls (a job's result doesn't count either way). Returns true when
     /// something was added.
     /// </summary>
     private static bool InjectSteers(Turn turn)
     {
+        List<BackgroundJobs.Result> results = BackgroundJobs.TakeFinished();
         string steer = InputQueue.TakeSteers();
-        if (steer == null)
+        if (results.Count == 0 && steer == null)
             return false;
 
-        turn.Conversation.Add(new ChatMessage("user", steer));
-        turn.ConsecutiveFailedToolCalls = 0;
-        turn.Sink.UserMessage(steer);
+        // Finished background jobs first, then what the user sent, in one message.
+        ChatMessage message = new ChatMessage("user", null);
+        StringBuilder text = new StringBuilder();
+        foreach (BackgroundJobs.Result result in results)
+        {
+            string block = BackgroundJobs.ResultText(result);
+            if (text.Length > 0)
+                text.Append("\n\n");
+            text.Append(block);
+            if (message.Image == null && result.Image != null)
+            {
+                message.Image = result.Image;
+                message.ImageMime = result.ImageMime;
+            }
+            turn.Sink.ToolOutput(block, result.ExitCode);
+        }
+
+        if (steer != null)
+        {
+            if (text.Length > 0)
+                text.Append("\n\n");
+            text.Append(steer);
+            turn.ConsecutiveFailedToolCalls = 0;
+            turn.Sink.UserMessage(steer);
+        }
+
+        message.Content = text.ToString();
+        turn.Conversation.Add(message);
         return true;
+    }
+
+    /// <summary>
+    /// Starts the call as a background job. Its result for now says so; the real one
+    /// comes later (see InjectSteers). Over the mode's limit the call fails instead.
+    /// </summary>
+    private void StartBackgroundJob(ToolRegistry.ToolCall call, out string toolContent, out int exitCode)
+    {
+        int limit = config.Get(AppSettings.MaxBackgroundJobs);
+        int number = BackgroundJobs.Start(registry.PrepareBackgroundCall(call.Name, call.Arguments), call.Name, limit);
+        if (number == 0)
+        {
+            exitCode = -1;
+            toolContent = ToolRegistry.FormatCommandResult(
+                call.Name, "error: background job limit (" + limit + ") reached.", exitCode);
+            return;
+        }
+
+        exitCode = 0;
+        toolContent = ToolRegistry.FormatCommandResult(call.Name, BackgroundJobs.StartedText(number), exitCode);
+    }
+
+    /// <summary>Stop killed these jobs: their "started" results say so, in case the chat goes on.</summary>
+    private static void MarkStoppedJobs(List<ChatMessage> conversation, List<int> numbers)
+    {
+        foreach (int number in numbers)
+        {
+            string started = BackgroundJobs.StartedText(number);
+            for (int i = conversation.Count - 1; i >= 0; i--)
+            {
+                ChatMessage message = conversation[i];
+                if (IsRole(message, "tool") && (message.Content ?? "").EndsWith(started))
+                {
+                    message.Content += BackgroundJobs.StoppedNote;
+                    conversation[i] = message;
+                    break;
+                }
+            }
+        }
     }
 
     /// <summary>Records the assistant tool call, then approves and runs each call.</summary>
@@ -338,7 +408,10 @@ public partial class LLMClient
 
             if (runTool && !Cancel.Requested)
             {
-                registry.ExecuteToolCall(call.Name, call.Arguments, out toolContent, out exitCode, out toolImage, out toolImageMime);
+                if (registry.RunsInBackground(call.Name, call.Arguments))
+                    StartBackgroundJob(call, out toolContent, out exitCode);
+                else
+                    registry.ExecuteToolCall(call.Name, call.Arguments, out toolContent, out exitCode, out toolImage, out toolImageMime);
             }
 
             // Every recorded call needs a result, or the API rejects the next request.
