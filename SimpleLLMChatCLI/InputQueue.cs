@@ -5,6 +5,17 @@ using System.Threading;
 
 namespace SimpleLLMChatCLI
 {
+    /// <summary>What the prompt took next (see <see cref="InputQueue.Take"/>).</summary>
+    internal enum PromptInput
+    {
+        /// <summary>A line the user sent.</summary>
+        Line,
+        /// <summary>Background jobs finished and no line was waiting.</summary>
+        BackgroundResults,
+        /// <summary>No more input can arrive.</summary>
+        Ended
+    }
+
     /// <summary>
     /// The lines the user has sent and the CLI hasn't acted on yet, in the order they
     /// arrived. Two readers feed it: the console input bar (ConsoleInput) and, when stdin
@@ -28,6 +39,20 @@ namespace SimpleLLMChatCLI
         private static bool _answering;
         private static bool _closed;
         private static bool _reading;
+        private static bool _resultsReady;
+
+        /// <summary>
+        /// A background job finished: wakes the prompt, so its result can start a turn
+        /// while the chat is idle. Lines sent go first.
+        /// </summary>
+        public static void SignalResults()
+        {
+            lock (Sync)
+            {
+                _resultsReady = true;
+                Monitor.PulseAll(Sync);
+            }
+        }
 
         /// <summary>
         /// Starts the stdin reader when stdin is redirected and the console input bar is
@@ -93,12 +118,15 @@ namespace SimpleLLMChatCLI
         }
 
         /// <summary>
-        /// Takes the next line for the prompt, waiting for one if needed. Returns null
-        /// when none can arrive: stdin ended, or (without a reader) the console read
-        /// returned none.
+        /// Takes the next line for the prompt, waiting for one if needed. Ended when none
+        /// can arrive: stdin ended, or (without a reader) the console read returned none.
+        /// BackgroundResults when a background job finished and no line is waiting.
+        /// Without a reader the console read can't be woken, so results wait for the next turn.
+        /// <paramref name="line"/> is set only for Line.
         /// </summary>
-        public static string Take()
+        public static PromptInput Take(out string line)
         {
+            line = null;
             Start();
             while (true)
             {
@@ -106,17 +134,22 @@ namespace SimpleLLMChatCLI
                 {
                     if (_lines.Count > 0)
                     {
-                        string line = _lines[0];
+                        line = _lines[0];
                         _lines.RemoveAt(0);
-                        return line;
+                        return PromptInput.Line;
+                    }
+                    if (_resultsReady)
+                    {
+                        _resultsReady = false;
+                        return PromptInput.BackgroundResults;
                     }
                     if (!WaitForInput(null))
-                        return null;
+                        return PromptInput.Ended;
                     if (HasReader)
                         continue;
                 }
                 if (!ReadConsoleLine())
-                    return null;
+                    return PromptInput.Ended;
             }
         }
 

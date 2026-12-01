@@ -46,6 +46,12 @@ namespace SimpleLLMChatCLI
             Publish(ChatPipe.UserPrefix + ChatPipe.EncodePipeArg(text));
         }
 
+        /// <summary>The CLI is starting a turn for background results; pipe clients didn't send one.</summary>
+        public static void PublishBackgroundTurn()
+        {
+            Publish(ChatPipe.BackgroundTurnLine);
+        }
+
         private static void Publish(string line)
         {
             ChatPipeServer pipe = Program.Pipe;

@@ -98,16 +98,16 @@ namespace SimpleLLMChatCLI
         /// Waits for the next line for the prompt loop: a command queued during the turn,
         /// a message sent too late to steer it, or the next one typed.
         /// </summary>
-        public static string ReadPrompt()
+        public static PromptInput ReadPrompt(out string line)
         {
             lock (_sync)
             {
                 _barOn = true;
                 Refresh();
                 // Waits on _sync (the same lock), so key handling goes on meanwhile.
-                string line = InputQueue.Take();
+                PromptInput input = InputQueue.Take(out line);
                 Refresh();
-                return line;
+                return input;
             }
         }
 

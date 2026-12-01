@@ -84,12 +84,19 @@ namespace SimpleLLMChatCLI
                 // Pad to exactly one blank line before the prompt, regardless of
                 // how the previous turn's output ended.
                 ChatOutput.StartBlock();
-                string userInput = ReadInput();
+                string userInput;
+                PromptInput input = ReadInput(out userInput);
 
                 // Stdin is closed (piped input ended, or the GUI went away): there is
                 // nothing left to read, so exit instead of prompting forever.
-                if (userInput == null)
+                if (input == PromptInput.Ended)
                     break;
+
+                if (input == PromptInput.BackgroundResults)
+                {
+                    DeliverBackgroundResults();
+                    continue;
+                }
 
                 userInput = userInput.Replace("<<NEWLINE>>", "\n");
 
@@ -108,20 +115,21 @@ namespace SimpleLLMChatCLI
         /// the line (perhaps typed during the last reply) is shown as "You: line" once
         /// taken. Otherwise stdin is read as a line protocol (GUI, pipes), in order.
         /// </summary>
-        private string ReadInput()
+        private PromptInput ReadInput(out string line)
         {
             string ready = ChatPipe.FormatReady(_registry.ResolveWorkingDirectory());
             if (ConsoleInput.Active)
             {
                 Program.Pipe.PublishDiscrete(ready);
-                string line = ConsoleInput.ReadPrompt();
-                ChatOutput.Write(ConsoleInput.UserLabel + line + "\n", false);
-                return line;
+                PromptInput taken = ConsoleInput.ReadPrompt(out line);
+                if (taken == PromptInput.Line)
+                    ChatOutput.Write(ConsoleInput.UserLabel + line + "\n", false);
+                return taken;
             }
 
             ChatOutput.Write(ConsoleInput.UserLabel, false);
             Program.Pipe.PublishDiscrete(ready);
-            string input = InputQueue.Take();
+            PromptInput input = InputQueue.Take(out line);
             ChatOutput.EndInputLine();
             return input;
         }
@@ -147,6 +155,22 @@ namespace SimpleLLMChatCLI
                 action();
                 return true;
             };
+        }
+
+        /// <summary>
+        /// Background jobs finished while the chat was idle: their results start a turn,
+        /// saved like any other. Nothing when a turn already took them.
+        /// </summary>
+        private void DeliverBackgroundResults()
+        {
+            if (!BackgroundJobs.HasFinished)
+                return;
+
+            ChatOutput.PublishBackgroundTurn();
+            Cancel.Begin();
+            _client.ProcessBackgroundResults(_conversation, _settings);
+            Cancel.End();
+            AutoSave(Program.Config.Get(AppSettings.ChatHistoryLimit));
         }
 
         private void SendMessage(string userInput)

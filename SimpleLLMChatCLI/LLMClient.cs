@@ -98,7 +98,6 @@ public partial class LLMClient
         string imageMime,
         TurnSettings settings)
     {
-        string error = null;
         StreamSink sink = StreamSink.For(settings);
         Turn turn = new Turn { Conversation = conversation, Settings = settings, Sink = sink };
 
@@ -137,6 +136,33 @@ public partial class LLMClient
             Image = image,
             ImageMime = string.IsNullOrEmpty(imageMime) ? null : imageMime
         });
+
+        return RunTurn(turn);
+    }
+
+    /// <summary>
+    /// Runs a turn for background jobs that finished while the chat was idle: their
+    /// results are its user message (see InjectSteers). False when there were none.
+    /// </summary>
+    public bool ProcessBackgroundResults(List<ChatMessage> conversation, TurnSettings settings)
+    {
+        Turn turn = new Turn { Conversation = conversation, Settings = settings, Sink = StreamSink.For(settings) };
+        if (!InjectSteers(turn))
+            return false;
+        RunTurn(turn);
+        return true;
+    }
+
+    /// <summary>
+    /// The requests of a turn whose user message is in place, until the reply (and any
+    /// steering after it) is done. Returns why it stopped early, as ProcessConversation.
+    /// </summary>
+    private string RunTurn(Turn turn)
+    {
+        string error = null;
+        List<ChatMessage> conversation = turn.Conversation;
+        TurnSettings settings = turn.Settings;
+        StreamSink sink = turn.Sink;
 
         while (true)
         {

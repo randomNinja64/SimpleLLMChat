@@ -174,6 +174,54 @@ namespace SimpleLLMChatCLI.Tests
                 }
             });
 
+            TestRunner.Run("bg.idle_result_starts_turn", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Setup(server))
+                {
+                    server.EnqueueToolCall("fix_wait", "call_1", Background);
+                    server.EnqueueContent("waiting");
+                    server.EnqueueContent("idle-reply");
+
+                    using (CliProcess cli = Start(ws))
+                    using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
+                    {
+                        probe.Start();
+                        TestAssert.True(probe.WaitForReady(15000), "ready");
+                        cli.WriteLine("go");
+                        TestAssert.True(Program.WaitStdoutContains(cli, "waiting", 20000), "first turn done");
+                        Thread.Sleep(300);
+
+                        // The chat is idle: the job finishing starts a turn by itself.
+                        Release(ws, "fix_wait");
+                        TestAssert.True(Program.WaitStdoutContains(cli, "idle-reply", 20000), "the result started a turn");
+                        TestAssert.True(probe.WaitForSessions(2, 10000), "saved after it");
+                        cli.WriteLine("/exit");
+                        TestAssert.True(cli.WaitForExit(10000), "exit");
+
+                        List<string> bodies = server.ChatBodies;
+                        TestAssert.Equal(3, bodies.Count, "three requests");
+                        JArray messages = Program.MessagesOf(bodies[2]);
+                        TestAssert.Equal("assistant", (string)messages[messages.Count - 2]["role"], "after the first reply");
+                        JToken last = messages[messages.Count - 1];
+                        TestAssert.Equal("user", (string)last["role"], "the results are the turn's message");
+                        TestAssert.Contains(((string)last["content"]).Replace("\r\n", "\n"),
+                            "[Background job 1 (fix_wait) finished]\nCommand: fix_wait\nExit Code: 0\nOutput:\nreleased", "job 1's result");
+
+                        // Front ends hear of the turn first, then see the result and the reply.
+                        string events = probe.ChatEvents();
+                        int turn = events.IndexOf("\nbackgroundturn", StringComparison.Ordinal);
+                        TestAssert.True(turn > 0, "backgroundturn event: " + events);
+                        TestAssert.True(events.IndexOf("[Background job 1", turn, StringComparison.Ordinal) > turn, "result after it");
+                        TestAssert.True(events.IndexOf("idle-reply", turn, StringComparison.Ordinal) > turn, "reply after it");
+                        TestAssert.Equal("go", string.Join("|", probe.Users()), "no user event for the results");
+
+                        List<string> sessions = probe.Sessions();
+                        TestAssert.Contains(File.ReadAllText(sessions[sessions.Count - 1]), "idle-reply", "saved with the reply");
+                    }
+                }
+            });
+
             TestRunner.Run("bg.one_image_per_delivery", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())

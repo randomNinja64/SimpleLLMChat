@@ -23,6 +23,18 @@ public static partial class ChatPipe
     /// </summary>
     public const string UserPrefix = "USER ";
 
+    /// <summary>
+    /// The CLI started a turn itself, to give the model background jobs' results that
+    /// finished while the chat was idle. The results (as tool output blocks) and a reply
+    /// follow, then ready, as for a prompt.
+    /// </summary>
+    public const string BackgroundTurnLine = "BACKGROUNDTURN";
+
+    public static bool IsBackgroundTurnLine(string line)
+    {
+        return line != null && string.Equals(line.Trim(), BackgroundTurnLine, StringComparison.Ordinal);
+    }
+
     public static bool TryParseUserLine(string line, out string text)
     {
         text = null;

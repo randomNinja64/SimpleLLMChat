@@ -129,7 +129,7 @@ public sealed class ChatPipeProbe : IDisposable
 
     /// <summary>
     /// Chat events in order, one per line: "text ...", "block Kind name", "endblock",
-    /// "user ...". Consecutive text events are joined.
+    /// "user ...", "backgroundturn". Consecutive text events are joined.
     /// </summary>
     public string ChatEvents()
     {
@@ -159,6 +159,11 @@ public sealed class ChatPipeProbe : IDisposable
                 else if (ChatPipe.TryParseUserLine(_lines[i], out text))
                 {
                     sb.Append("\nuser " + text.Replace("\n", "\\n"));
+                    inText = false;
+                }
+                else if (ChatPipe.IsBackgroundTurnLine(_lines[i]))
+                {
+                    sb.Append("\nbackgroundturn");
                     inText = false;
                 }
             }

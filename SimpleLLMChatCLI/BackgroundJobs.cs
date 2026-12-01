@@ -78,9 +78,18 @@ namespace SimpleLLMChatCLI
             lock (Sync)
             {
                 // Gone from the list: it was killed, and its result is not wanted.
-                if (_running.Remove(job))
-                    _finished.Add(result);
+                if (!_running.Remove(job))
+                    return;
+                _finished.Add(result);
             }
+            // An idle chat starts a turn for it; a running turn takes it at its next stop.
+            InputQueue.SignalResults();
+        }
+
+        /// <summary>True when a result is waiting to be delivered.</summary>
+        public static bool HasFinished
+        {
+            get { lock (Sync) return _finished.Count > 0; }
         }
 
         /// <summary>
