@@ -28,7 +28,7 @@ namespace SimpleLLMChatGUI.Tests
                     {
                         gui.WaitUntilReady(30000);
                         gui.Submit("first");
-                        WaitForRequests(server, 1);
+                        server.WaitForChatRequests(1);
                         TestAssert.True(gui.WaitForSendButton("Stop", 10000), "nothing typed: Stop, not " + gui.ReadSendButton());
 
                         gui.TypeInput("go left");
@@ -75,7 +75,7 @@ namespace SimpleLLMChatGUI.Tests
                         {
                             gui.WaitUntilReady(30000);
                             gui.Submit("first");
-                            WaitForRequests(server, 1);
+                            server.WaitForChatRequests(1);
                             gui.Submit("never sent");
                             TestAssert.True(gui.WaitForSendButton("Stop", 10000), "Stop with the input empty");
 
@@ -127,7 +127,7 @@ namespace SimpleLLMChatGUI.Tests
                             Thread.Sleep(300);
                             titleGate.Set();
 
-                            WaitForRequests(server, 2);
+                            server.WaitForChatRequests(2);
                             TestAssert.True(gui.WaitForChatText("You: late steer", 10000), "shown");
                             gui.WaitForTurnComplete(60000);
                             TestAssert.True(gui.WaitForSendButton("Send", 10000), "idle again: " + gui.ReadSendButton());
@@ -150,17 +150,6 @@ namespace SimpleLLMChatGUI.Tests
                     }
                 }
             });
-        }
-
-        private static void WaitForRequests(FakeOpenAiServer server, int count)
-        {
-            DateTime deadline = DateTime.UtcNow.AddSeconds(20);
-            while (server.ChatBodies.Count < count)
-            {
-                if (DateTime.UtcNow > deadline)
-                    throw new TestFailureException("expected " + count + " requests, got " + server.ChatBodies.Count);
-                Thread.Sleep(25);
-            }
         }
     }
 }

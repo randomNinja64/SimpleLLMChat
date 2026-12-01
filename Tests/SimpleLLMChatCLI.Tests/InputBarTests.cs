@@ -36,13 +36,7 @@ namespace SimpleLLMChatCLI.Tests
             /// <summary>Waits until the model has been asked <paramref name="count"/> times.</summary>
             public void WaitForRequests(int count)
             {
-                DateTime deadline = DateTime.UtcNow.AddSeconds(15);
-                while (Server.ChatBodies.Count < count)
-                {
-                    if (DateTime.UtcNow > deadline)
-                        throw new TestFailureException("expected " + count + " requests, got " + Server.ChatBodies.Count);
-                    Thread.Sleep(25);
-                }
+                Server.WaitForChatRequests(count);
             }
 
             /// <summary>The last user message of request <paramref name="index"/>.</summary>

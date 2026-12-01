@@ -34,7 +34,7 @@ namespace SimpleLLMChatCLI.Tests
                         probe.Start();
                         TestAssert.True(probe.WaitForReady(15000), "ready");
                         cli.WriteLine("go");
-                        WaitForRequests(server, 1);
+                        server.WaitForChatRequests(1);
 
                         // Sent before the approval is asked (the GUI's encoding for a
                         // line break): it waits for the tool batch, it is not an answer.
@@ -87,7 +87,7 @@ namespace SimpleLLMChatCLI.Tests
                         probe.Start();
                         TestAssert.True(probe.WaitForReady(15000), "ready");
                         cli.WriteLine("go");
-                        WaitForRequests(server, 1);
+                        server.WaitForChatRequests(1);
                         cli.WriteLine("look closer");
                         Thread.Sleep(300);
                         gate.Set();
@@ -124,13 +124,13 @@ namespace SimpleLLMChatCLI.Tests
                         probe.Start();
                         TestAssert.True(probe.WaitForReady(15000), "ready");
                         cli.WriteLine("go");
-                        WaitForRequests(server, 1);
+                        server.WaitForChatRequests(1);
                         cli.WriteLine("first steer");
                         cli.WriteLine("second steer");
                         Thread.Sleep(300);
                         gate.Set();
 
-                        WaitForRequests(server, 2);
+                        server.WaitForChatRequests(2);
                         cli.WriteLine("/exit");
                         TestAssert.True(cli.WaitForExit(10000), "exit");
 
@@ -162,7 +162,7 @@ namespace SimpleLLMChatCLI.Tests
                         probe.Start();
                         TestAssert.True(probe.WaitForReady(15000), "ready");
                         cli.WriteLine("go");
-                        WaitForRequests(server, 1);
+                        server.WaitForChatRequests(1);
                         cli.WriteLine("never sent");
                         Thread.Sleep(300);
 
@@ -173,7 +173,7 @@ namespace SimpleLLMChatCLI.Tests
                         gate.Set();
 
                         cli.WriteLine("fresh");
-                        WaitForRequests(server, 2);
+                        server.WaitForChatRequests(2);
                         TestAssert.True(Program.WaitStdoutContains(cli, "fresh-reply", 20000), "next turn");
                         cli.WriteLine("/exit");
                         TestAssert.True(cli.WaitForExit(10000), "exit");
@@ -206,7 +206,7 @@ namespace SimpleLLMChatCLI.Tests
                         probe.Start();
                         TestAssert.True(probe.WaitForReady(15000), "ready");
                         cli.WriteLine("go");
-                        WaitForRequests(server, 1);
+                        server.WaitForChatRequests(1);
 
                         // Sent during the turn: the message after the command must not jump it.
                         cli.WriteLine("/reasoning high");
@@ -264,17 +264,6 @@ namespace SimpleLLMChatCLI.Tests
                     }
                 }
             });
-        }
-
-        private static void WaitForRequests(FakeOpenAiServer server, int count)
-        {
-            DateTime deadline = DateTime.UtcNow.AddSeconds(20);
-            while (server.ChatBodies.Count < count)
-            {
-                if (DateTime.UtcNow > deadline)
-                    throw new TestFailureException("expected " + count + " requests, got " + server.ChatBodies.Count);
-                Thread.Sleep(25);
-            }
         }
     }
 }

@@ -1,11 +1,7 @@
-using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using SimpleLLMChatCLI.RAG;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using System.IO;
-using System.Net;
 using System.Text;
 
 namespace SimpleLLMChatCLI

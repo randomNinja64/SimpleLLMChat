@@ -20,21 +20,13 @@ namespace SimpleLLMChatCLI.Tests
             StopTests();
         }
 
-        private static string Exe(TempWorkspace ws)
-        {
-            return Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
-        }
-
         /// <summary>
         /// A packaged CLI with the fixture tools, the given ones enabled, and the fixture's
         /// settings: maxlines=50, fixopt2=fromini, and a 1 second timeout for fix_hang.
         /// </summary>
         private static TempWorkspace Setup(FakeOpenAiServer server, string tools)
         {
-            server.StreamDelayMs = 0;
-            TempWorkspace ws = Program.PackageCliWorkspace();
-            Program.WriteFixtureTools(ws);
-            Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", tools, "");
+            TempWorkspace ws = Program.FixtureCli(server, tools);
             Program.AppendCliIni(ws.Path, "[Tools]\r\nmaxlines=50\r\nfixopt2=fromini\r\ntooltimeout.fix_hang=1\r\n");
             return ws;
         }
@@ -49,7 +41,7 @@ namespace SimpleLLMChatCLI.Tests
             int before = server.ChatBodies.Count;
             server.EnqueueToolCall(tool, "call_t", arguments);
             server.EnqueueContent("done");
-            ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners ping", workingDirectory ?? ws.Path, null, 30000);
+            ProcessResult r = CliProcess.Run(Program.CliExe(ws), "--no-banners ping", workingDirectory ?? ws.Path, null, 30000);
             TestAssert.Equal(0, r.ExitCode, "exit");
             TestAssert.Equal(before + 2, server.ChatBodies.Count, "the result went back to the model");
             foreach (JToken m in Program.MessagesOf(server.ChatBodies[before + 1]))
@@ -85,7 +77,7 @@ namespace SimpleLLMChatCLI.Tests
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
                 using (TempWorkspace ws = Setup(server, "FIX_FAIL,not_loaded,fix_echo"))
                 {
-                    ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners ping", ws.Path, null, 20000);
+                    ProcessResult r = CliProcess.Run(Program.CliExe(ws), "--no-banners ping", ws.Path, null, 20000);
                     TestAssert.Equal(0, r.ExitCode, "exit");
 
                     JArray array = (JArray)JObject.Parse(server.LastBody)["tools"];
@@ -124,7 +116,7 @@ namespace SimpleLLMChatCLI.Tests
                     Directory.CreateDirectory(Path.Combine(toolsDir, "NoTools"));
                     File.WriteAllText(Path.Combine(toolsDir, "NoTools", "NoTools.json"), "{\"executable\":\"x.exe\"}");
 
-                    ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners ping", ws.Path, null, 20000);
+                    ProcessResult r = CliProcess.Run(Program.CliExe(ws), "--no-banners ping", ws.Path, null, 20000);
                     TestAssert.Equal(0, r.ExitCode, "exit");
                     TestAssert.Contains(r.Stderr, "Skipping tool manifest", "reported");
                     TestAssert.Contains(r.Stderr, "Broken.json", "names the file");
@@ -194,7 +186,7 @@ namespace SimpleLLMChatCLI.Tests
                 using (TempWorkspace ws = Setup(server, "fix_stdin,fix_echo"))
                 {
                     server.EnqueueContent("hello");
-                    ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners", ws.Path, "ping\n", 20000);
+                    ProcessResult r = CliProcess.Run(Program.CliExe(ws), "--no-banners", ws.Path, "ping\n", 20000);
                     TestAssert.Equal(0, r.ExitCode, "exit");
 
                     JObject stdin = ToolSchema(server.ChatBodies[0], "fix_stdin");
@@ -215,7 +207,7 @@ namespace SimpleLLMChatCLI.Tests
                 using (TempWorkspace ws = Setup(server, "fix_stdin"))
                 {
                     // A one-shot run ends with its turn: nowhere for a result to come back to.
-                    ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners ping", ws.Path, null, 20000);
+                    ProcessResult r = CliProcess.Run(Program.CliExe(ws), "--no-banners ping", ws.Path, null, 20000);
                     TestAssert.Equal(0, r.ExitCode, "one-shot exit");
                     TestAssert.True(ToolSchema(server.LastBody, "fix_stdin")["properties"][BackgroundArgument] == null,
                         "not in a one-shot run");
@@ -223,7 +215,7 @@ namespace SimpleLLMChatCLI.Tests
                     // A limit of 0 turns it off for the mode.
                     Program.AppendCliIni(ws.Path, "[Tools]\r\nmaxbackgroundjobs=0\r\n");
                     server.EnqueueContent("hello");
-                    r = CliProcess.Run(Exe(ws), "--no-banners", ws.Path, "ping\n", 20000);
+                    r = CliProcess.Run(Program.CliExe(ws), "--no-banners", ws.Path, "ping\n", 20000);
                     TestAssert.Equal(0, r.ExitCode, "chat exit");
                     TestAssert.True(ToolSchema(server.LastBody, "fix_stdin")["properties"][BackgroundArgument] == null,
                         "not with a limit of 0");
@@ -251,7 +243,7 @@ namespace SimpleLLMChatCLI.Tests
                 {
                     server.EnqueueToolCall("fix_own_bg", "call_own", "{\"" + BackgroundArgument + "\":\"true\"}");
                     server.EnqueueContent("done");
-                    ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners", ws.Path, "ping\n", 30000);
+                    ProcessResult r = CliProcess.Run(Program.CliExe(ws), "--no-banners", ws.Path, "ping\n", 30000);
                     TestAssert.Equal(0, r.ExitCode, "exit");
 
                     JObject arg = (JObject)ToolSchema(server.ChatBodies[0], "fix_own_bg")["properties"][BackgroundArgument];
@@ -309,7 +301,7 @@ namespace SimpleLLMChatCLI.Tests
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
                 using (TempWorkspace ws = Setup(server, "fix_echo,fix_fail"))
                 {
-                    ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners ping", ws.Path, null, 20000);
+                    ProcessResult r = CliProcess.Run(Program.CliExe(ws), "--no-banners ping", ws.Path, null, 20000);
                     TestAssert.Equal(0, r.ExitCode, "exit");
                     string system = Program.SystemPromptOf(server.LastBody);
                     TestAssert.Contains(system, "injected-context", "injected");
@@ -319,7 +311,7 @@ namespace SimpleLLMChatCLI.Tests
 
                     // A package with no enabled tool is not asked.
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
-                    r = CliProcess.Run(Exe(ws), "--no-banners ping", ws.Path, null, 20000);
+                    r = CliProcess.Run(Program.CliExe(ws), "--no-banners ping", ws.Path, null, 20000);
                     TestAssert.Equal(0, r.ExitCode, "exit without tools");
                     TestAssert.True(Program.SystemPromptOf(server.LastBody).IndexOf("injected-context", StringComparison.Ordinal) < 0,
                         "not injected without its tools");
@@ -338,7 +330,7 @@ namespace SimpleLLMChatCLI.Tests
             int before = server.ChatBodies.Count;
             server.EnqueueToolCall("fix_cwd", "call_cwd", "{}");
             server.EnqueueContent("done");
-            ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners", ws.Path, "/load " + chat + "\nping\n", 30000);
+            ProcessResult r = CliProcess.Run(Program.CliExe(ws), "--no-banners", ws.Path, "/load " + chat + "\nping\n", 30000);
             TestAssert.Equal(0, r.ExitCode, "exit");
             foreach (JToken m in Program.MessagesOf(server.ChatBodies[before + 1]))
             {
@@ -362,7 +354,7 @@ namespace SimpleLLMChatCLI.Tests
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
                 using (TempWorkspace ws = Setup(server, "fix_spin"))
-                using (CliProcess cli = new CliProcess(Exe(ws), "--no-banners", ws.Path))
+                using (CliProcess cli = new CliProcess(Program.CliExe(ws), "--no-banners", ws.Path))
                 using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                 {
                     probe.Start();
@@ -388,7 +380,7 @@ namespace SimpleLLMChatCLI.Tests
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
                 using (TempWorkspace ws = Setup(server, ""))
-                using (CliProcess cli = new CliProcess(Exe(ws), "--no-banners", ws.Path))
+                using (CliProcess cli = new CliProcess(Program.CliExe(ws), "--no-banners", ws.Path))
                 using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                 {
                     probe.Start();

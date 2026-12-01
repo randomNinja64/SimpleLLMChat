@@ -13,23 +13,9 @@ namespace SimpleLLMChatCLI.Tests
     /// </summary>
     internal static class CoreTests
     {
-        private static string Exe(TempWorkspace ws)
-        {
-            return Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
-        }
-
-        private static TempWorkspace Setup(FakeOpenAiServer server, string tools = "", string approval = "")
-        {
-            server.StreamDelayMs = 0;
-            TempWorkspace ws = Program.PackageCliWorkspace();
-            Program.WriteFixtureTools(ws);
-            Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", tools, approval);
-            return ws;
-        }
-
         private static string Prompt(TempWorkspace ws, string flags = "--no-banners")
         {
-            ProcessResult r = CliProcess.Run(Exe(ws), flags + " ping", ws.Path, null, 30000);
+            ProcessResult r = CliProcess.Run(Program.CliExe(ws), flags + " ping", ws.Path, null, 30000);
             TestAssert.Equal(0, r.ExitCode, "exit");
             return r.Stdout.Replace("\r\n", "\n");
         }
@@ -39,7 +25,7 @@ namespace SimpleLLMChatCLI.Tests
             TestRunner.Run("core.config_values_sent", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
-                using (TempWorkspace ws = Setup(server))
+                using (TempWorkspace ws = Program.FixtureCli(server))
                 {
                     Prompt(ws);
                     TestAssert.Equal("Bearer test-key", server.LastAuthorization, "api key");
@@ -51,21 +37,21 @@ namespace SimpleLLMChatCLI.Tests
             TestRunner.Run("core.data_dir_argument", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
-                using (TempWorkspace ws = Setup(server))
+                using (TempWorkspace ws = Program.FixtureCli(server))
                 {
                     // A data folder with a space in its name; the flag and path are not prompt text.
                     string data = ws.Combine("data one");
                     Directory.CreateDirectory(data);
                     Program.WriteCliIni(data, server.BaseUrl + "/v1", "", "");
                     server.FixedReply = "data-dir-ok";
-                    ProcessResult r = ProcessRunner.Run(Exe(ws),
+                    ProcessResult r = ProcessRunner.Run(Program.CliExe(ws),
                         "-o --data-dir \"" + data + "\" ping", ws.Path, null, 20000);
                     TestAssert.Equal(0, r.ExitCode, "exit");
                     TestAssert.Contains(r.Stdout, "data-dir-ok", "settings read from the data folder");
                     JArray messages = Program.MessagesOf(server.LastBody);
                     TestAssert.Equal("ping", (string)messages[messages.Count - 1]["content"], "flag and path removed");
 
-                    r = ProcessRunner.Run(Exe(ws), "--data-dir", ws.Path, null, 20000);
+                    r = ProcessRunner.Run(Program.CliExe(ws), "--data-dir", ws.Path, null, 20000);
                     TestAssert.ContainsIgnoreCase(r.Stderr + r.Stdout, "--data-dir", "missing path rejected");
                 }
             });
@@ -73,7 +59,7 @@ namespace SimpleLLMChatCLI.Tests
             TestRunner.Run("core.image_mime", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
-                using (TempWorkspace ws = Setup(server))
+                using (TempWorkspace ws = Program.FixtureCli(server))
                 {
                     var cases = new[]
                     {
@@ -85,7 +71,7 @@ namespace SimpleLLMChatCLI.Tests
                     {
                         string path = ws.Combine(c[0]);
                         File.WriteAllBytes(path, new byte[] { 0x41 });
-                        ProcessResult r = CliProcess.Run(Exe(ws), "-o --no-banners --image \"" + path + "\" look", ws.Path, null, 20000);
+                        ProcessResult r = CliProcess.Run(Program.CliExe(ws), "-o --no-banners --image \"" + path + "\" look", ws.Path, null, 20000);
                         TestAssert.Equal(0, r.ExitCode, c[0] + " exit");
                         TestAssert.Contains(server.LastBody, "data:" + c[1] + ";base64,QQ==", c[0]);
                     }
@@ -95,7 +81,7 @@ namespace SimpleLLMChatCLI.Tests
             TestRunner.Run("core.consecutive_tool_failures", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
-                using (TempWorkspace ws = Setup(server, "fix_fail,fix_echo"))
+                using (TempWorkspace ws = Program.FixtureCli(server, "fix_fail,fix_echo"))
                 {
                     Program.AppendCliIni(ws.Path, "[Tools]\r\nmaxconsecutivefailedtoolcalls=3\r\n");
                     Action<string[]> script = calls =>
@@ -132,11 +118,11 @@ namespace SimpleLLMChatCLI.Tests
             TestRunner.Run("core.approval_message", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
-                using (TempWorkspace ws = Setup(server, "fix_echo", "fix_echo"))
+                using (TempWorkspace ws = Program.FixtureCli(server, "fix_echo", "fix_echo"))
                 {
                     // Arguments the model sent with escaped quotes are shown unescaped.
                     server.EnqueueToolCall("fix_echo", "call_1", "{\\\"filename\\\":\\\"a.txt\\\"}");
-                    ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners", ws.Path, "go\nN\n", 20000);
+                    ProcessResult r = CliProcess.Run(Program.CliExe(ws), "--no-banners", ws.Path, "go\nN\n", 20000);
                     TestAssert.Contains(r.Stdout.Replace("\r\n", "\n"), "Run tool: fix_echo\n{\"filename\":\"a.txt\"}", "message");
                 }
             });
@@ -144,8 +130,8 @@ namespace SimpleLLMChatCLI.Tests
             TestRunner.Run("core.pipe_approval_roundtrip", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
-                using (TempWorkspace ws = Setup(server, "fix_echo", "fix_echo"))
-                using (CliProcess cli = new CliProcess(Exe(ws), "--no-banners", ws.Path))
+                using (TempWorkspace ws = Program.FixtureCli(server, "fix_echo", "fix_echo"))
+                using (CliProcess cli = new CliProcess(Program.CliExe(ws), "--no-banners", ws.Path))
                 using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                 {
                     string args = "{\"command\":\"echo hi\\nnext\"}";
@@ -177,7 +163,7 @@ namespace SimpleLLMChatCLI.Tests
                     {
                         server.SystemOneRawBody = body;
                         server.EnqueueToolCall("fix_echo", "call_1", "{\"text\":\"hi\"}");
-                        ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners", ws.Path, "go\nN\n", 20000);
+                        ProcessResult r = CliProcess.Run(Program.CliExe(ws), "--no-banners", ws.Path, "go\nN\n", 20000);
                         TestAssert.Contains(r.Stdout, "Approve? (Y/N)", "asks for " + body);
                         server.ClearScript();
                     }
@@ -197,7 +183,7 @@ namespace SimpleLLMChatCLI.Tests
                     }.ToString(), Encoding.UTF8);
                     server.EnqueueToolCall("fix_echo", "call_2", "{\"text\":\"hi\"}");
                     server.EnqueueContent("done");
-                    ProcessResult run = CliProcess.Run(Exe(ws), "--no-banners", ws.Path, "/load " + chat + "\nplease read\n", 20000);
+                    ProcessResult run = CliProcess.Run(Program.CliExe(ws), "--no-banners", ws.Path, "/load " + chat + "\nplease read\n", 20000);
                     TestAssert.Equal(0, run.ExitCode, "exit");
                     string request = server.SystemOneBody;
                     TestAssert.Contains(request, "\"allow\"", "allow criterion");
@@ -213,7 +199,7 @@ namespace SimpleLLMChatCLI.Tests
             TestRunner.Run("core.tool_result_with_image", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
-                using (TempWorkspace ws = Setup(server, "fix_image,fix_image_err"))
+                using (TempWorkspace ws = Program.FixtureCli(server, "fix_image,fix_image_err"))
                 {
                     int before = server.ChatBodies.Count;
                     server.EnqueueToolCall("fix_image", "call_1", "{}");
@@ -236,7 +222,7 @@ namespace SimpleLLMChatCLI.Tests
             TestRunner.Run("core.model_title_cleaning", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
-                using (TempWorkspace ws = Setup(server))
+                using (TempWorkspace ws = Program.FixtureCli(server))
                 {
                     string project = Program.UseProjectWorkspace(ws.Path, "project");
                     var cases = new[]
@@ -261,7 +247,7 @@ namespace SimpleLLMChatCLI.Tests
             TestRunner.Run("core.chat_folders_by_workspace", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
-                using (TempWorkspace ws = Setup(server))
+                using (TempWorkspace ws = Program.FixtureCli(server))
                 {
                     string app = Program.UseProjectWorkspace(ws.Path, Path.Combine("Work", "App"));
                     string otherApp = Program.UseProjectWorkspace(ws.Path, Path.Combine("Other", "App"));
@@ -286,13 +272,13 @@ namespace SimpleLLMChatCLI.Tests
             TestRunner.Run("core.chat_claims", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
-                using (TempWorkspace ws = Setup(server))
+                using (TempWorkspace ws = Program.FixtureCli(server))
                 {
                     Program.SetSystemIniValue(ws.Path, "chathistorylimit=2");
                     string project = Program.UseProjectWorkspace(ws.Path, "project");
 
-                    using (CliProcess a = new CliProcess(Exe(ws), "--no-banners", project))
-                    using (CliProcess b = new CliProcess(Exe(ws), "--no-banners", project))
+                    using (CliProcess a = new CliProcess(Program.CliExe(ws), "--no-banners", project))
+                    using (CliProcess b = new CliProcess(Program.CliExe(ws), "--no-banners", project))
                     using (ChatPipeProbe probeA = new ChatPipeProbe(a.Id))
                     using (ChatPipeProbe probeB = new ChatPipeProbe(b.Id))
                     {
@@ -372,7 +358,7 @@ namespace SimpleLLMChatCLI.Tests
         /// <summary>Starts a chat in <paramref name="project"/> and returns the title it was saved under.</summary>
         private static string SavedTitle(TempWorkspace ws, string project, string prompt)
         {
-            using (CliProcess cli = new CliProcess(Exe(ws), "--no-banners", project))
+            using (CliProcess cli = new CliProcess(Program.CliExe(ws), "--no-banners", project))
             using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
             {
                 probe.Start();
@@ -390,7 +376,7 @@ namespace SimpleLLMChatCLI.Tests
         /// <summary>Starts the CLI in <paramref name="workspace"/>, sends a message, and returns the folder its chat was saved in.</summary>
         private static string ChatFolder(TempWorkspace ws, string workspace)
         {
-            using (CliProcess cli = new CliProcess(Exe(ws), "--no-banners", workspace))
+            using (CliProcess cli = new CliProcess(Program.CliExe(ws), "--no-banners", workspace))
             using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
             {
                 probe.Start();

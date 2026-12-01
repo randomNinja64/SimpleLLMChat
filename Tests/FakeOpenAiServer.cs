@@ -195,6 +195,18 @@ public sealed class FakeOpenAiServer : IDisposable
         get { lock (_scriptGate) return new List<string>(_chatBodies); }
     }
 
+    /// <summary>Waits until <paramref name="count"/> chat requests have arrived; fails after 20 seconds.</summary>
+    public void WaitForChatRequests(int count)
+    {
+        DateTime deadline = DateTime.UtcNow.AddSeconds(20);
+        while (ChatBodies.Count < count)
+        {
+            if (DateTime.UtcNow > deadline)
+                throw new TestFailureException("expected " + count + " requests, got " + ChatBodies.Count);
+            Thread.Sleep(25);
+        }
+    }
+
     /// <summary>
     /// Text in the CLI's chat-title request. Title requests are answered with
     /// <see cref="TitleReply"/> and kept apart from the scripted replies and

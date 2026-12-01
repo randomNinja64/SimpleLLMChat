@@ -64,6 +64,26 @@ namespace SimpleLLMChatCLI.Tests
             return ws;
         }
 
+        /// <summary>The packaged CLI in <paramref name="ws"/>.</summary>
+        internal static string CliExe(TempWorkspace ws)
+        {
+            return Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
+        }
+
+        /// <summary>
+        /// A packaged CLI with the fixture tools, talking to <paramref name="server"/> (which
+        /// streams without delay), with <paramref name="tools"/> enabled and
+        /// <paramref name="approval"/> needing approval.
+        /// </summary>
+        internal static TempWorkspace FixtureCli(FakeOpenAiServer server, string tools = "", string approval = "")
+        {
+            server.StreamDelayMs = 0;
+            TempWorkspace ws = PackageCliWorkspace();
+            WriteFixtureTools(ws);
+            WriteCliIni(ws.Path, server.BaseUrl + "/v1", tools, approval);
+            return ws;
+        }
+
         // A package whose context injector returns SNAP-<n>, counting up on every call.
         internal static void WriteCounterInjectorPackage(TempWorkspace ws)
         {

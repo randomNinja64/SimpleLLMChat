@@ -10,18 +10,13 @@ namespace SimpleLLMChatCLI.Tests
     /// <summary>Modes and settings scopes, through the packaged CLI.</summary>
     internal static class ModeTests
     {
-        private static string Exe(TempWorkspace ws)
-        {
-            return Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
-        }
-
         /// <summary>Has the model call fix_stdin and returns the "config" the tool was sent: every setting, resolved.</summary>
         private static JObject ToolConfig(FakeOpenAiServer server, TempWorkspace ws, string flags = "")
         {
             int before = server.ChatBodies.Count;
             server.EnqueueToolCall("fix_stdin", "call_cfg", "{}");
             server.EnqueueContent("done");
-            ProcessResult r = CliProcess.Run(Exe(ws), flags + " --no-banners ping", ws.Path, null, 30000);
+            ProcessResult r = CliProcess.Run(Program.CliExe(ws), flags + " --no-banners ping", ws.Path, null, 30000);
             TestAssert.Equal(0, r.ExitCode, "exit: " + r.Stderr);
             foreach (JToken m in Program.MessagesOf(server.ChatBodies[before + 1]))
             {
@@ -45,7 +40,7 @@ namespace SimpleLLMChatCLI.Tests
                     File.WriteAllText(ws.Combine("globalsettings.ini"),
                         "[System]\r\napikey=test-key\r\nllmserver=" + server.BaseUrl + "/v1\r\n", Encoding.UTF8);
                     string ini = ws.Combine("modes", "Default", "mode.ini");
-                    TestAssert.Equal(0, CliProcess.Run(Exe(ws), "-o ping", ws.Path, null, 20000).ExitCode, "exit");
+                    TestAssert.Equal(0, CliProcess.Run(Program.CliExe(ws), "-o ping", ws.Path, null, 20000).ExitCode, "exit");
 
                     string text = File.ReadAllText(ini);
                     TestAssert.Contains(text, "model=", "mode setting written");
@@ -54,7 +49,7 @@ namespace SimpleLLMChatCLI.Tests
                     TestAssert.True(!text.Contains("llmserver="), "global setting not written");
 
                     File.Delete(ini);
-                    TestAssert.Equal(0, CliProcess.Run(Exe(ws), "-o ping", ws.Path, null, 20000).ExitCode, "exit again");
+                    TestAssert.Equal(0, CliProcess.Run(Program.CliExe(ws), "-o ping", ws.Path, null, 20000).ExitCode, "exit again");
                     TestAssert.True(File.Exists(ini), "recreated when deleted");
                 }
             });
@@ -67,20 +62,20 @@ namespace SimpleLLMChatCLI.Tests
                     server.StreamDelayMs = 0;
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
 
-                    TestAssert.Equal(0, CliProcess.Run(Exe(ws), "-o --reasoning-effort \" HIGH \" ping", ws.Path, null, 20000).ExitCode, "exit");
+                    TestAssert.Equal(0, CliProcess.Run(Program.CliExe(ws), "-o --reasoning-effort \" HIGH \" ping", ws.Path, null, 20000).ExitCode, "exit");
                     TestAssert.Equal("high", (string)JObject.Parse(server.LastBody)["reasoning_effort"], "valid, any case");
 
                     Program.AppendCliIni(ws.Path, "[System]\r\nreasoningeffort=\r\n");
-                    CliProcess.Run(Exe(ws), "-o ping", ws.Path, null, 20000);
+                    CliProcess.Run(Program.CliExe(ws), "-o ping", ws.Path, null, 20000);
                     TestAssert.True(JObject.Parse(server.LastBody)["reasoning_effort"] == null, "blank: API default");
 
                     int sent = server.ChatBodies.Count;
-                    ProcessResult r = CliProcess.Run(Exe(ws), "-o --reasoning-effort default ping", ws.Path, null, 20000);
+                    ProcessResult r = CliProcess.Run(Program.CliExe(ws), "-o --reasoning-effort default ping", ws.Path, null, 20000);
                     TestAssert.ContainsIgnoreCase(r.Stderr + r.Stdout, "Invalid reasoning effort", "the word default is not a value");
                     TestAssert.Equal(sent, server.ChatBodies.Count, "nothing sent");
 
                     Program.AppendCliIni(ws.Path, "[System]\r\nreasoningeffort=bogus\r\n");
-                    CliProcess.Run(Exe(ws), "-o ping", ws.Path, null, 20000);
+                    CliProcess.Run(Program.CliExe(ws), "-o ping", ws.Path, null, 20000);
                     TestAssert.True(JObject.Parse(server.LastBody)["reasoning_effort"] == null, "unrecognized mode value: API default");
                 }
             });
@@ -135,7 +130,7 @@ namespace SimpleLLMChatCLI.Tests
                     Directory.CreateDirectory(knowledge);
                     File.WriteAllText(Path.Combine(knowledge, "notes.txt"), "RESEARCH-NOTE\r\n");
                     server.EnqueueContent("answered");
-                    ProcessResult r = CliProcess.Run(Exe(ws), "--mode Research --no-banners what do my notes say", ws.Path, null, 30000);
+                    ProcessResult r = CliProcess.Run(Program.CliExe(ws), "--mode Research --no-banners what do my notes say", ws.Path, null, 30000);
                     TestAssert.Equal(0, r.ExitCode, "exit");
                     TestAssert.Contains(server.LastBody, "RESEARCH-NOTE", "retrieved from the mode's knowledge folder");
                 }
@@ -154,7 +149,7 @@ namespace SimpleLLMChatCLI.Tests
                     Directory.CreateDirectory(knowledge);
                     File.WriteAllText(Path.Combine(knowledge, "notes.txt"), "MOVED-NOTE\r\n");
 
-                    TestAssert.Equal(0, CliProcess.Run(Exe(ws), "--no-banners first", ws.Path, null, 30000).ExitCode, "indexed");
+                    TestAssert.Equal(0, CliProcess.Run(Program.CliExe(ws), "--no-banners first", ws.Path, null, 30000).ExitCode, "indexed");
                     TestAssert.Contains(server.LastBody, "MOVED-NOTE", "retrieved before the move");
 
                     // The whole data folder moves (the CLI with it); the index is still good.

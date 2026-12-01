@@ -33,7 +33,7 @@ namespace SimpleLLMChatCLI.Tests
                     {
                         cli.WriteLine("go");
                         // fix_hold holds the turn while both jobs finish.
-                        WaitForRequests(server, 3);
+                        server.WaitForChatRequests(3);
                         Release(ws, "fix_wait");
                         WaitForWaited(ws, "fix_wait", 2);
                         Thread.Sleep(300);
@@ -110,7 +110,7 @@ namespace SimpleLLMChatCLI.Tests
                         TestAssert.True(Program.WaitStdoutContains(cli, "[tool call] fix_hold", 20000), "fix_hold called");
                         server.ReplyGate = gate;
                         Release(ws, "fix_hold");
-                        WaitForRequests(server, 3);
+                        server.WaitForChatRequests(3);
 
                         using (EventWaitHandle stop = EventWaitHandle.OpenExisting(ChatPipe.GetCancelEventName(cli.Id)))
                             stop.Set();
@@ -162,7 +162,7 @@ namespace SimpleLLMChatCLI.Tests
                         TestAssert.True(Program.WaitStdoutContains(cli, "[tool call] fix_hold", 20000), "fix_hold called");
                         server.ReplyGate = gate;
                         Release(ws, "fix_hold");
-                        WaitForRequests(server, 3);
+                        server.WaitForChatRequests(3);
 
                         // The job finishes while the reply is held: its result waits for the turn.
                         Release(ws, "fix_wait");
@@ -282,7 +282,7 @@ namespace SimpleLLMChatCLI.Tests
                     using (CliProcess cli = Start(ws))
                     {
                         cli.WriteLine("go");
-                        WaitForRequests(server, 3);
+                        server.WaitForChatRequests(3);
                         Release(ws, "fix_wait_image");
                         WaitForWaited(ws, "fix_wait_image", 2);
                         Thread.Sleep(300);
@@ -320,11 +320,7 @@ namespace SimpleLLMChatCLI.Tests
 
         private static TempWorkspace Setup(FakeOpenAiServer server)
         {
-            server.StreamDelayMs = 0;
-            TempWorkspace ws = Program.PackageCliWorkspace();
-            Program.WriteFixtureTools(ws);
-            Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "fix_wait,fix_hold,fix_wait_image", "");
-            return ws;
+            return Program.FixtureCli(server, "fix_wait,fix_hold,fix_wait_image");
         }
 
         private static CliProcess Start(TempWorkspace ws)
@@ -366,17 +362,6 @@ namespace SimpleLLMChatCLI.Tests
                 if (DateTime.UtcNow > deadline)
                     throw new TestFailureException("expected " + count + " finished " + tool + " calls");
                 Thread.Sleep(50);
-            }
-        }
-
-        private static void WaitForRequests(FakeOpenAiServer server, int count)
-        {
-            DateTime deadline = DateTime.UtcNow.AddSeconds(20);
-            while (server.ChatBodies.Count < count)
-            {
-                if (DateTime.UtcNow > deadline)
-                    throw new TestFailureException("expected " + count + " requests, got " + server.ChatBodies.Count);
-                Thread.Sleep(25);
             }
         }
 
