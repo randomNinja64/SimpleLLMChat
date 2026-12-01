@@ -145,6 +145,52 @@ namespace SimpleLLMChatCLI.Tests
                 }
             });
 
+            // A result that finished but wasn't delivered yet is dropped by Stop: no turn starts for it.
+            TestRunner.Run("bg.stop_drops_finished_result", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Setup(server))
+                using (ManualResetEventSlim gate = new ManualResetEventSlim(false))
+                {
+                    server.EnqueueToolCall("fix_wait", "call_1", Background);
+                    server.EnqueueToolCall("fix_hold", "call_2", "{}");
+                    server.FixedReply = "after-stop";
+
+                    using (CliProcess cli = Start(ws))
+                    {
+                        cli.WriteLine("go");
+                        TestAssert.True(Program.WaitStdoutContains(cli, "[tool call] fix_hold", 20000), "fix_hold called");
+                        server.ReplyGate = gate;
+                        Release(ws, "fix_hold");
+                        WaitForRequests(server, 3);
+
+                        // The job finishes while the reply is held: its result waits for the turn.
+                        Release(ws, "fix_wait");
+                        WaitForWaited(ws, "fix_wait", 1);
+                        Thread.Sleep(500);
+
+                        using (EventWaitHandle stop = EventWaitHandle.OpenExisting(ChatPipe.GetCancelEventName(cli.Id)))
+                            stop.Set();
+                        TestAssert.True(Program.WaitStdoutContains(cli, "[Stopped]", 10000), "stopped");
+                        gate.Set();
+
+                        Thread.Sleep(2500);
+                        TestAssert.Equal(3, server.ChatBodies.Count, "no turn started for the dropped result");
+
+                        cli.WriteLine("again");
+                        TestAssert.True(Program.WaitStdoutContains(cli, "after-stop", 20000), "next turn");
+                        cli.WriteLine("/exit");
+                        TestAssert.True(cli.WaitForExit(10000), "exit");
+                    }
+
+                    List<string> bodies = server.ChatBodies;
+                    TestAssert.Equal(4, bodies.Count, "four requests");
+                    TestAssert.True(bodies[3].IndexOf("[Background job ", StringComparison.Ordinal) < 0, "result never delivered");
+                    TestAssert.True(bodies[3].IndexOf("Output will be sent when it finishes. [Job stopped.]", StringComparison.Ordinal) >= 0,
+                        "its job noted as stopped");
+                }
+            });
+
             TestRunner.Run("bg.clear_restarts_jobs", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())

@@ -121,19 +121,25 @@ namespace SimpleLLMChatCLI
             }
         }
 
-        /// <summary>The turn was stopped: kills the running jobs and returns their numbers. Finished results stay.</summary>
+        /// <summary>
+        /// The turn was stopped: kills the running jobs and drops results not yet delivered,
+        /// so nothing starts a turn after Stop. Returns the numbers of both.
+        /// </summary>
         public static List<int> Stop()
         {
             List<Job> stopped;
+            List<int> numbers = new List<int>();
             lock (Sync)
             {
                 stopped = new List<Job>(_running);
                 _running.Clear();
                 if (stopped.Count > 0)
                     ChatOutput.PublishRunningJobs(0);
+                foreach (Result result in _finished)
+                    numbers.Add(result.Number);
+                _finished.Clear();
             }
 
-            List<int> numbers = new List<int>();
             foreach (Job job in stopped)
             {
                 job.Call.Kill();
@@ -147,10 +153,7 @@ namespace SimpleLLMChatCLI
         {
             Stop();
             lock (Sync)
-            {
-                _finished.Clear();
                 _lastNumber = 0;
-            }
         }
     }
 }
