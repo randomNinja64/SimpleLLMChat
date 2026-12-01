@@ -36,8 +36,11 @@
     <Reference Include="Newtonsoft.Json, Version=13.0.0.0, Culture=neutral, PublicKeyToken=30ad4fe6b2a6aeed, processorArchitecture=MSIL">
       <HintPath>..\..\packages\Newtonsoft.Json.13.0.4\lib\net40\Newtonsoft.Json.dll</HintPath>
     </Reference>
+    <Reference Include="PresentationCore" />
+    <Reference Include="PresentationFramework" />
     <Reference Include="System" />
     <Reference Include="System.Core" />
+    <Reference Include="System.Xaml" />
     <Reference Include="System.Xml" />
     <Reference Include="System.Xml.Linq" />
     <Reference Include="UIAutomationClient" />
@@ -71,6 +74,11 @@
     </Compile>
     <Compile Include="FakeSchtasks.cs" />
     <Compile Include="GuiLogicTests.cs" />
+    <Compile Include="MarkdownTests.cs" />
+    <Compile Include="FontHandlerStub.cs" />
+    <Compile Include="..\..\SimpleLLMChatGUI\MarkdownHandler.cs">
+      <Link>MarkdownHandler.cs</Link>
+    </Compile>
     <Compile Include="SteeringTests.cs" />
     <Compile Include="BackgroundJobTests.cs" />
     <Compile Include="..\..\Shared\IniFileHandler.cs">

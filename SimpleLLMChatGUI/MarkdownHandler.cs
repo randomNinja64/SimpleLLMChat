@@ -15,23 +15,26 @@ namespace SimpleLLMChatGUI
     public class MarkdownHandler
     {
         private static readonly Regex HeaderPattern = new Regex(@"^(#{1,6})\s+(.+)$", RegexOptions.Compiled);
-        // Bold italic: requires word boundaries (not adjacent to word characters including underscore)
-        private static readonly Regex BoldItalicPattern = new Regex(@"(?<![a-zA-Z0-9_])(\*\*\*|___)(.+?)\1(?![a-zA-Z0-9_])", RegexOptions.Compiled);
-        // Bold: **text** or __text__, not adjacent to word characters or the same marker character
-        private static readonly Regex BoldPattern = new Regex(@"(?<![a-zA-Z0-9_])(?<!\*)\*\*(.+?)\*\*(?![a-zA-Z0-9_])(?!\*)|(?<![a-zA-Z0-9_])(?<!_)__(.+?)__(?![a-zA-Z0-9_])(?!_)", RegexOptions.Compiled);
-        // Italic: *text* or _text_, not adjacent to word characters or the same marker character
-        private static readonly Regex ItalicPattern = new Regex(@"(?<![a-zA-Z0-9_])(?<!\*)\*(.+?)\*(?![a-zA-Z0-9_])(?!\*)|(?<![a-zA-Z0-9_])(?<!_)_(.+?)_(?![a-zA-Z0-9_])(?!_)", RegexOptions.Compiled);
-        private static readonly Regex StrikethroughPattern = new Regex(@"~~(.+?)~~", RegexOptions.Compiled);
+        // Emphasis: the content is group "c" and may not start or end with whitespace ("2 * 3 * 4"
+        // stays plain). Markers may not touch word characters, so snake_case stays plain.
+        // Bold italic: ***text*** or ___text___
+        private static readonly Regex BoldItalicPattern = new Regex(@"(?<![a-zA-Z0-9_])(\*\*\*|___)(?!\s)(?<c>.+?)(?<!\s)\1(?![a-zA-Z0-9_])", RegexOptions.Compiled);
+        // Bold: **text** or __text__, not adjacent to the same marker character
+        private static readonly Regex BoldPattern = new Regex(@"(?<![a-zA-Z0-9_])(?<!\*)\*\*(?!\s)(?<c>.+?)(?<!\s)\*\*(?![a-zA-Z0-9_])(?!\*)|(?<![a-zA-Z0-9_])(?<!_)__(?!\s)(?<c>.+?)(?<!\s)__(?![a-zA-Z0-9_])(?!_)", RegexOptions.Compiled);
+        // Italic: *text* or _text_; neither marker may be part of a doubled marker, so the
+        // italic in "*a **b** c*" closes at the last "*", not inside "**".
+        private static readonly Regex ItalicPattern = new Regex(@"(?<![a-zA-Z0-9_])(?<!\*)\*(?![\s*])(?<c>.+?)(?<![\s*])\*(?![a-zA-Z0-9_])(?!\*)|(?<![a-zA-Z0-9_])(?<!_)_(?![\s_])(?<c>.+?)(?<![\s_])_(?![a-zA-Z0-9_])(?!_)", RegexOptions.Compiled);
+        private static readonly Regex StrikethroughPattern = new Regex(@"~~(?!\s)(?<c>.+?)(?<!\s)~~", RegexOptions.Compiled);
+        // Tried at each position in this order; the earliest match wins, ties go to the first listed.
+        private static readonly Regex[] EmphasisPatterns = { BoldItalicPattern, BoldPattern, ItalicPattern, StrikethroughPattern };
         private static readonly Regex InlineCodePattern = new Regex(@"`([^`]+)`", RegexOptions.Compiled);
         // Link target in (...): one capture group; allows balanced parentheses such as Wikipedia's Foo_(bar).
         private const string LinkUrl = @"((?:[^()]|\([^()]*\))+)";
-        // Bold italic link: ***[text](url)*** or ___[text](url)___
-        private static readonly Regex BoldItalicLinkPattern = new Regex(@"(?<![a-zA-Z0-9_])(\*\*\*|___)\[([^\[\]]+)\]\(" + LinkUrl + @"\)\1(?![a-zA-Z0-9_])", RegexOptions.Compiled);
-        // Bold link: **[text](url)** or __[text](url)__
-        private static readonly Regex BoldLinkPattern = new Regex(@"(?<![a-zA-Z0-9_])(?<!\*)\*\*\[([^\[\]]+)\]\(" + LinkUrl + @"\)\*\*(?![a-zA-Z0-9_])(?!\*)|(?<![a-zA-Z0-9_])(?<!_)__\[([^\[\]]+)\]\(" + LinkUrl + @"\)__(?![a-zA-Z0-9_])(?!_)", RegexOptions.Compiled);
         private static readonly Regex LinkPattern = new Regex(@"\[([^\[\]]+)\]\(" + LinkUrl + @"\)", RegexOptions.Compiled);
         // Bare URL; parentheses only as balanced pairs, so "(see https://x.com)" stops before the ")".
-        private static readonly Regex BareUrlPattern = new Regex(@"https?://(?:[^\s<>""'()\[\]{}]|\([^\s<>""'()\[\]{}]*\))+(?<![.,;:!?])", RegexOptions.Compiled);
+        // Never ends in punctuation or an emphasis marker ("**see https://x.com**"), and never
+        // takes in an inline placeholder (private use characters, see InlineAtoms).
+        private static readonly Regex BareUrlPattern = new Regex(@"https?://(?:[^\s<>""'()\[\]{}-]|\([^\s<>""'()\[\]{}-]*\))+(?<![.,;:!?*_~])", RegexOptions.Compiled);
         private static readonly Regex HorizontalRulePattern = new Regex(@"^(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$", RegexOptions.Compiled);
         // Table delimiter row: cells of dashes with optional alignment colons, e.g. | :--- | ---: |
         private static readonly Regex TableDelimiterPattern = new Regex(@"^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$", RegexOptions.Compiled);
@@ -137,35 +140,145 @@ namespace SimpleLLMChatGUI
         /// </summary>
         private static void ApplyInlineFormatting(Paragraph paragraph)
         {
-            // Process inline code blocks first to split them out
-            ReplaceInRuns(paragraph, InlineCodePattern, match =>
+            foreach (Run run in paragraph.Inlines.OfType<Run>().ToList())
             {
-                var codeRun = new Run(match.Groups[1].Value);
-                var codeSpan = new Span(codeRun);
-                codeSpan.SetResourceReference(TextElement.BackgroundProperty, "CodeBlockBackgroundColorBrush");
-                codeSpan.SetResourceReference(TextElement.FontFamilyProperty, FontHandler.CodeBlockFontFamilyKey);
-                codeRun.ClearValue(TextElement.FontFamilyProperty);
-                return codeSpan;
+                List<Inline> inlines = FormatInlineText(run.Text);
+                if (inlines.Count == 1 && inlines[0] is Run single && single.Text == run.Text)
+                    continue;
+
+                foreach (Inline inline in inlines)
+                    paragraph.Inlines.InsertBefore(run, inline);
+                paragraph.Inlines.Remove(run);
+            }
+        }
+
+        /// <summary>
+        /// Code spans and links become placeholders first, so emphasis can wrap them without
+        /// splitting them (<c>**see https://x.com**</c>) and never looks inside code. Emphasis is
+        /// then applied outermost first, each match a <see cref="Span"/> formatted recursively,
+        /// so nesting works either way round.
+        /// </summary>
+        private static List<Inline> FormatInlineText(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return new List<Inline> { new Run(text ?? string.Empty) };
+
+            var atoms = new InlineAtoms(text);
+            string s = InlineCodePattern.Replace(text, m => atoms.Add(CreateCodeSpan(m.Groups[1].Value)));
+            s = LinkPattern.Replace(s, m =>
+            {
+                Uri uri;
+                if (!TryParseLinkUri(m.Groups[2].Value.Trim(), out uri))
+                    return m.Value;
+                // Link text can itself hold emphasis and code: [**bold**](url), [`f()`](url).
+                return atoms.Add(CreateHyperlink(FormatEmphasis(m.Groups[1].Value, atoms), uri));
             });
+            s = BareUrlPattern.Replace(s, m =>
+            {
+                Uri uri;
+                return TryParseLinkUri(m.Value, out uri)
+                    ? atoms.Add(CreateHyperlink(new List<Inline> { new Run(m.Value) }, uri))
+                    : m.Value;
+            });
+            return FormatEmphasis(s, atoms);
+        }
 
-            // Emphasized links before plain links (e.g. **[text](url)** / ***[text](url)***).
-            ReplaceInRuns(paragraph, BoldItalicLinkPattern, match =>
-                (Inline)CreateHyperlink(match.Groups[2].Value, match.Groups[3].Value.Trim(), FontWeights.Bold, FontStyles.Italic)
-                ?? new Run(match.Value));
-            ReplaceInRuns(paragraph, BoldLinkPattern, match =>
-                (Inline)CreateHyperlink(BoldLinkText(match), BoldLinkUrl(match), FontWeights.Bold)
-                ?? new Run(match.Value));
-            // Plain links; unwrap [**text**](url) / [***text***](url) into emphasized hyperlinks.
-            ReplaceInRuns(paragraph, LinkPattern, match =>
-                (Inline)CreateLinkInline(match.Groups[1].Value, match.Groups[2].Value.Trim()) ?? new Run(match.Value));
-            ReplaceInRuns(paragraph, BareUrlPattern, match =>
-                (Inline)CreateHyperlink(match.Value, match.Value) ?? new Run(match.Value));
+        private static List<Inline> FormatEmphasis(string s, InlineAtoms atoms)
+        {
+            var result = new List<Inline>();
+            int pos = 0;
+            while (pos < s.Length)
+            {
+                Match best = null;
+                int bestKind = -1;
+                for (int k = 0; k < EmphasisPatterns.Length; k++)
+                {
+                    Match m = EmphasisPatterns[k].Match(s, pos);
+                    if (m.Success && (best == null || m.Index < best.Index))
+                    {
+                        best = m;
+                        bestKind = k;
+                    }
+                }
+                if (best == null)
+                    break;
 
-            // Process formatting in order: bold italic, bold, italic, strikethrough
-            ReplaceInRuns(paragraph, BoldItalicPattern, match => new Run(match.Groups[2].Value) { FontWeight = FontWeights.Bold, FontStyle = FontStyles.Italic });
-            ReplaceInRuns(paragraph, BoldPattern, match => new Run(FirstCapturedGroup(match)) { FontWeight = FontWeights.Bold });
-            ReplaceInRuns(paragraph, ItalicPattern, match => new Run(FirstCapturedGroup(match)) { FontStyle = FontStyles.Italic });
-            ReplaceInRuns(paragraph, StrikethroughPattern, match => new Run(match.Groups[1].Value) { TextDecorations = TextDecorations.Strikethrough });
+                atoms.AddText(result, s.Substring(pos, best.Index - pos));
+                Span span = CreateEmphasisSpan(EmphasisPatterns[bestKind]);
+                foreach (Inline inner in FormatEmphasis(best.Groups["c"].Value, atoms))
+                    span.Inlines.Add(inner);
+                result.Add(span);
+                pos = best.Index + best.Length;
+            }
+            atoms.AddText(result, s.Substring(pos));
+            return result;
+        }
+
+        private static Span CreateEmphasisSpan(Regex pattern)
+        {
+            if (pattern == BoldItalicPattern)
+                return new Span { FontWeight = FontWeights.Bold, FontStyle = FontStyles.Italic };
+            if (pattern == BoldPattern)
+                return new Span { FontWeight = FontWeights.Bold };
+            if (pattern == ItalicPattern)
+                return new Span { FontStyle = FontStyles.Italic };
+            return new Span { TextDecorations = TextDecorations.Strikethrough };
+        }
+
+        private static Span CreateCodeSpan(string code)
+        {
+            var codeRun = new Run(code);
+            var codeSpan = new Span(codeRun);
+            codeSpan.SetResourceReference(TextElement.BackgroundProperty, "CodeBlockBackgroundColorBrush");
+            codeSpan.SetResourceReference(TextElement.FontFamilyProperty, FontHandler.CodeBlockFontFamilyKey);
+            codeRun.ClearValue(TextElement.FontFamilyProperty);
+            return codeSpan;
+        }
+
+        /// <summary>
+        /// Finished inlines (code spans, links) stood in for by one private use character each,
+        /// skipping any such characters the text already has so those stay as they are.
+        /// </summary>
+        private sealed class InlineAtoms
+        {
+            private readonly Dictionary<char, Inline> _atoms = new Dictionary<char, Inline>();
+            private readonly HashSet<char> _inText = new HashSet<char>();
+            private char _next = '';
+
+            public InlineAtoms(string text)
+            {
+                foreach (char c in text)
+                    if (c >= '' && c <= '')
+                        _inText.Add(c);
+            }
+
+            public string Add(Inline inline)
+            {
+                while (_inText.Contains(_next))
+                    _next++;
+                char placeholder = _next++;
+                _atoms[placeholder] = inline;
+                return placeholder.ToString();
+            }
+
+            /// <summary>Plain text as runs, with placeholders swapped back for their inlines.</summary>
+            public void AddText(List<Inline> target, string text)
+            {
+                int start = 0;
+                for (int i = 0; i < text.Length; i++)
+                {
+                    Inline atom;
+                    if (!_atoms.TryGetValue(text[i], out atom))
+                        continue;
+                    if (i > start)
+                        target.Add(new Run(text.Substring(start, i - start)));
+                    target.Add(atom);
+                    _atoms.Remove(text[i]);
+                    start = i + 1;
+                }
+                if (start < text.Length)
+                    target.Add(new Run(text.Substring(start)));
+            }
         }
 
         /// <summary>
@@ -403,88 +516,28 @@ namespace SimpleLLMChatGUI
             }
         }
 
-        private static void ReplaceInRuns(Paragraph paragraph, Regex pattern, Func<Match, Inline> createInline)
+        /// <summary>Only http and https links are made clickable.</summary>
+        private static bool TryParseLinkUri(string url, out Uri uri)
         {
-            foreach (var run in paragraph.Inlines.OfType<Run>().ToList())
-            {
-                if (!pattern.IsMatch(run.Text) || !(run.Parent is Paragraph parent))
-                    continue;
-
-                var newInlines = BuildInlines(run.Text, pattern.Matches(run.Text), createInline);
-
-                foreach (var inline in newInlines)
-                    parent.Inlines.InsertBefore(run, inline);
-                parent.Inlines.Remove(run);
-            }
+            if (Uri.TryCreate(url, UriKind.Absolute, out uri) &&
+                (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
+                return true;
+            uri = null;
+            return false;
         }
 
-        private static Hyperlink CreateLinkInline(string displayText, string url)
+        /// <summary>
+        /// Weight and style are left unset so a link takes them from the emphasis around it.
+        /// </summary>
+        private static Hyperlink CreateHyperlink(List<Inline> content, Uri uri)
         {
-            string text = displayText;
-            FontWeight fontWeight = FontWeights.Normal;
-            FontStyle fontStyle = FontStyles.Normal;
-
-            if (TryStripWrappedMarkers(ref text, "***") || TryStripWrappedMarkers(ref text, "___"))
-            {
-                fontWeight = FontWeights.Bold;
-                fontStyle = FontStyles.Italic;
-            }
-            else if (TryStripWrappedMarkers(ref text, "**") || TryStripWrappedMarkers(ref text, "__"))
-            {
-                fontWeight = FontWeights.Bold;
-            }
-
-            return CreateHyperlink(text, url, fontWeight, fontStyle);
-        }
-
-        private static bool TryStripWrappedMarkers(ref string text, string marker)
-        {
-            if (text == null || marker == null || text.Length <= marker.Length * 2)
-                return false;
-            if (!text.StartsWith(marker, StringComparison.Ordinal) ||
-                !text.EndsWith(marker, StringComparison.Ordinal))
-                return false;
-
-            text = text.Substring(marker.Length, text.Length - marker.Length * 2);
-            return true;
-        }
-
-        private static string BoldLinkText(Match match)
-        {
-            return !string.IsNullOrEmpty(match.Groups[1].Value)
-                ? match.Groups[1].Value
-                : match.Groups[3].Value;
-        }
-
-        private static string BoldLinkUrl(Match match)
-        {
-            return !string.IsNullOrEmpty(match.Groups[2].Value)
-                ? match.Groups[2].Value.Trim()
-                : match.Groups[4].Value.Trim();
-        }
-
-        private static Hyperlink CreateHyperlink(
-            string displayText,
-            string url,
-            FontWeight fontWeight = default(FontWeight),
-            FontStyle fontStyle = default(FontStyle))
-        {
-            if (!Uri.TryCreate(url, UriKind.Absolute, out Uri uri) ||
-                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
-                return null;
-
-            if (fontWeight == default(FontWeight))
-                fontWeight = FontWeights.Normal;
-            if (fontStyle == default(FontStyle))
-                fontStyle = FontStyles.Normal;
-
-            var hyperlink = new Hyperlink(new Run(displayText))
+            var hyperlink = new Hyperlink
             {
                 NavigateUri = uri,
-                Cursor = Cursors.Hand,
-                FontWeight = fontWeight,
-                FontStyle = fontStyle
+                Cursor = Cursors.Hand
             };
+            foreach (Inline inline in content)
+                hyperlink.Inlines.Add(inline);
             hyperlink.SetResourceReference(TextElement.ForegroundProperty, "ChatTextColorBrush");
             AttachTooltip(hyperlink, uri.AbsoluteUri);
             hyperlink.PreviewMouseLeftButtonDown += OnHyperlinkClick;
@@ -541,31 +594,6 @@ namespace SimpleLLMChatGUI
             fenceLength = fence.Length;
             hasInfoString = !string.IsNullOrWhiteSpace(info);
             return true;
-        }
-
-        private static string FirstCapturedGroup(Match match)
-        {
-            return !string.IsNullOrEmpty(match.Groups[1].Value) ? match.Groups[1].Value : match.Groups[2].Value;
-        }
-
-        private static List<Inline> BuildInlines(string text, MatchCollection matches, Func<Match, Inline> createFormattedInline)
-        {
-            var inlines = new List<Inline>();
-            int lastIndex = 0;
-
-            foreach (Match match in matches)
-            {
-                if (match.Index > lastIndex)
-                    inlines.Add(new Run(text.Substring(lastIndex, match.Index - lastIndex)));
-
-                inlines.Add(createFormattedInline(match));
-                lastIndex = match.Index + match.Length;
-            }
-
-            if (lastIndex < text.Length)
-                inlines.Add(new Run(text.Substring(lastIndex)));
-
-            return inlines;
         }
 
     }

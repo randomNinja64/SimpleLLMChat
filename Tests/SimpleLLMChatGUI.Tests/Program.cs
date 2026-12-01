@@ -25,6 +25,8 @@ namespace SimpleLLMChatGUI.Tests
         {
             // Only the XP schtasks options stay in-process (see SchedulerTests).
             SchedulerTests.Run();
+            // Markdown rendering, in-process.
+            MarkdownTests.Run();
             // Options, Tasks, the sidebar, the approval dialog and the model list, driven through the GUI.
             GuiLogicTests.Run();
             SteeringTests.Run();
