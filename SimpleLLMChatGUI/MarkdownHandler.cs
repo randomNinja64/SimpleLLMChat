@@ -23,17 +23,21 @@ namespace SimpleLLMChatGUI
         private static readonly Regex ItalicPattern = new Regex(@"(?<![a-zA-Z0-9_])(?<!\*)\*(.+?)\*(?![a-zA-Z0-9_])(?!\*)|(?<![a-zA-Z0-9_])(?<!_)_(.+?)_(?![a-zA-Z0-9_])(?!_)", RegexOptions.Compiled);
         private static readonly Regex StrikethroughPattern = new Regex(@"~~(.+?)~~", RegexOptions.Compiled);
         private static readonly Regex InlineCodePattern = new Regex(@"`([^`]+)`", RegexOptions.Compiled);
+        // Link target in (...): one capture group; allows balanced parentheses such as Wikipedia's Foo_(bar).
+        private const string LinkUrl = @"((?:[^()]|\([^()]*\))+)";
         // Bold italic link: ***[text](url)*** or ___[text](url)___
-        private static readonly Regex BoldItalicLinkPattern = new Regex(@"(?<![a-zA-Z0-9_])(\*\*\*|___)\[([^\[\]]+)\]\(([^()]+)\)\1(?![a-zA-Z0-9_])", RegexOptions.Compiled);
+        private static readonly Regex BoldItalicLinkPattern = new Regex(@"(?<![a-zA-Z0-9_])(\*\*\*|___)\[([^\[\]]+)\]\(" + LinkUrl + @"\)\1(?![a-zA-Z0-9_])", RegexOptions.Compiled);
         // Bold link: **[text](url)** or __[text](url)__
-        private static readonly Regex BoldLinkPattern = new Regex(@"(?<![a-zA-Z0-9_])(?<!\*)\*\*\[([^\[\]]+)\]\(([^()]+)\)\*\*(?![a-zA-Z0-9_])(?!\*)|(?<![a-zA-Z0-9_])(?<!_)__\[([^\[\]]+)\]\(([^()]+)\)__(?![a-zA-Z0-9_])(?!_)", RegexOptions.Compiled);
-        private static readonly Regex LinkPattern = new Regex(@"\[([^\[\]]+)\]\(([^()]+)\)", RegexOptions.Compiled);
-        private static readonly Regex BareUrlPattern = new Regex(@"https?://[^\s<>""'()\[\]{}]+(?<![.,;:!?])", RegexOptions.Compiled);
+        private static readonly Regex BoldLinkPattern = new Regex(@"(?<![a-zA-Z0-9_])(?<!\*)\*\*\[([^\[\]]+)\]\(" + LinkUrl + @"\)\*\*(?![a-zA-Z0-9_])(?!\*)|(?<![a-zA-Z0-9_])(?<!_)__\[([^\[\]]+)\]\(" + LinkUrl + @"\)__(?![a-zA-Z0-9_])(?!_)", RegexOptions.Compiled);
+        private static readonly Regex LinkPattern = new Regex(@"\[([^\[\]]+)\]\(" + LinkUrl + @"\)", RegexOptions.Compiled);
+        // Bare URL; parentheses only as balanced pairs, so "(see https://x.com)" stops before the ")".
+        private static readonly Regex BareUrlPattern = new Regex(@"https?://(?:[^\s<>""'()\[\]{}]|\([^\s<>""'()\[\]{}]*\))+(?<![.,;:!?])", RegexOptions.Compiled);
         private static readonly Regex HorizontalRulePattern = new Regex(@"^(?:(?:-\s*){3,}|(?:\*\s*){3,}|(?:_\s*){3,})$", RegexOptions.Compiled);
         // Table delimiter row: cells of dashes with optional alignment colons, e.g. | :--- | ---: |
         private static readonly Regex TableDelimiterPattern = new Regex(@"^\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?$", RegexOptions.Compiled);
         private static readonly Regex TableLineBreakPattern = new Regex(@"<br\s*/?>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-        private static readonly Regex BacktickFencePattern = new Regex(@"^([^`]*:\s*)?(`{3,})([^`]*)$", RegexOptions.Compiled);
+        // Code fence: ``` or ~~~ with an optional info string (a backtick info string may not contain backticks).
+        private static readonly Regex CodeFencePattern = new Regex(@"^(?:([^`]*:\s*)?(`{3,})([^`]*)|([^`~]*:\s*)?(~{3,})(.*))$", RegexOptions.Compiled);
 
         /// <summary>
         /// H1–H6 size relative to the document base font size.
@@ -55,7 +59,8 @@ namespace SimpleLLMChatGUI
             if (startBlockIndex > blocks.Count)
                 startBlockIndex = blocks.Count;
 
-            int activeBacktickFenceLength = 0;
+            int activeFenceLength = 0;
+            char activeFenceChar = '\0';
 
             for (int i = startBlockIndex; i < blocks.Count; i++)
             {
@@ -66,24 +71,27 @@ namespace SimpleLLMChatGUI
                 string paragraphText = new TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text;
                 string trimmedText = paragraphText.Trim();
 
-                if (TryParseBacktickFence(trimmedText, out int fenceLength, out bool hasInfoString))
+                if (TryParseCodeFence(trimmedText, out char fenceChar, out int fenceLength, out bool hasInfoString))
                 {
-                    if (activeBacktickFenceLength == 0)
+                    if (activeFenceLength == 0)
                     {
                         // Opening fence can include an optional language/info string.
-                        activeBacktickFenceLength = fenceLength;
-                        int backtickIdx = paragraphText.IndexOf('`');
-                        string prefix = backtickIdx > 0 ? paragraphText.Substring(0, backtickIdx).TrimEnd() : null;
+                        activeFenceLength = fenceLength;
+                        activeFenceChar = fenceChar;
+                        int fenceIdx = paragraphText.IndexOf(fenceChar);
+                        string prefix = fenceIdx > 0 ? paragraphText.Substring(0, fenceIdx).TrimEnd() : null;
                         paragraph.Inlines.Clear();
                         if (!string.IsNullOrEmpty(prefix))
                             paragraph.Inlines.Add(new Run(prefix));
                         continue;
                     }
 
-                    // Closing fence must be backticks only and at least the opening fence length.
-                    if (!hasInfoString && fenceLength >= activeBacktickFenceLength)
+                    // Closing fence must use the opening character, have no info string,
+                    // and be at least the opening fence length.
+                    if (fenceChar == activeFenceChar && !hasInfoString && fenceLength >= activeFenceLength)
                     {
-                        activeBacktickFenceLength = 0;
+                        activeFenceLength = 0;
+                        activeFenceChar = '\0';
                         paragraph.Inlines.Clear();
                         continue;
                     }
@@ -91,7 +99,7 @@ namespace SimpleLLMChatGUI
 
                 // Skip processing inside fenced code blocks (thinking/tool bodies are
                 // BlockUIContainer expanders, not paragraphs, so they are skipped above).
-                if (activeBacktickFenceLength > 0)
+                if (activeFenceLength > 0)
                 {
                     paragraph.SetResourceReference(TextElement.BackgroundProperty, "CodeBlockBackgroundColorBrush");
                     ApplyCodeBlockFont(paragraph);
@@ -192,7 +200,7 @@ namespace SimpleLLMChatGUI
                 if (rowParagraph == null)
                     break;
                 string rowText = ParagraphText(rowParagraph).Trim();
-                if (rowText.Length == 0 || rowText.IndexOf('|') < 0 || TryParseBacktickFence(rowText, out _, out _))
+                if (rowText.Length == 0 || rowText.IndexOf('|') < 0 || TryParseCodeFence(rowText, out _, out _, out _))
                     break;
                 rows.Add(SplitTableRow(rowText));
                 last = j;
@@ -216,16 +224,8 @@ namespace SimpleLLMChatGUI
             };
             table.SetResourceReference(Block.BorderBrushProperty, "ChatTextColorBrush");
 
-            // Columns share the width in proportion to their longest cell, within limits.
-            for (int c = 0; c < columnCount; c++)
-            {
-                int longest = 0;
-                foreach (List<string> row in rows)
-                    if (c < row.Count)
-                        longest = Math.Max(longest, row[c].Length);
-                double weight = Math.Max(3, Math.Min(40, longest));
-                table.Columns.Add(new TableColumn { Width = new GridLength(weight, GridUnitType.Star) });
-            }
+            // Longest displayed line per column (after markdown is rendered and <br> splits).
+            var longest = new int[columnCount];
 
             var group = new TableRowGroup();
             table.RowGroups.Add(group);
@@ -252,10 +252,18 @@ namespace SimpleLLMChatGUI
                         var cellParagraph = new Paragraph(new Run(line.Trim())) { Margin = new Thickness(0) };
                         ApplyInlineFormatting(cellParagraph);
                         cell.Blocks.Add(cellParagraph);
+                        longest[c] = Math.Max(longest[c], ParagraphText(cellParagraph).Length);
                     }
                     tableRow.Cells.Add(cell);
                 }
                 group.Rows.Add(tableRow);
+            }
+
+            // Columns share the width in proportion to their longest cell, within limits.
+            for (int c = 0; c < columnCount; c++)
+            {
+                double weight = Math.Max(3, Math.Min(40, longest[c]));
+                table.Columns.Add(new TableColumn { Width = new GridLength(weight, GridUnitType.Star) });
             }
 
             return table;
@@ -504,13 +512,9 @@ namespace SimpleLLMChatGUI
             if (!HorizontalRulePattern.IsMatch(trimmedText))
                 return false;
 
-            Brush separatorBrush = paragraph.Foreground
-                ?? (Application.Current?.MainWindow?.Foreground as Brush)
-                ?? SystemColors.ControlTextBrush;
-
             paragraph.Inlines.Clear();
             paragraph.Margin = new Thickness(0, 3, 0, 3);
-            paragraph.BorderBrush = separatorBrush;
+            paragraph.SetResourceReference(Block.BorderBrushProperty, "ChatTextColorBrush");
             paragraph.BorderThickness = new Thickness(0, 1, 0, 0);
             paragraph.Padding = new Thickness(0);
             paragraph.LineHeight = 1;
@@ -520,17 +524,22 @@ namespace SimpleLLMChatGUI
             return true;
         }
 
-        private static bool TryParseBacktickFence(string trimmedText, out int fenceLength, out bool hasInfoString)
+        private static bool TryParseCodeFence(string trimmedText, out char fenceChar, out int fenceLength, out bool hasInfoString)
         {
+            fenceChar = '\0';
             fenceLength = 0;
             hasInfoString = false;
 
-            Match match = BacktickFencePattern.Match(trimmedText);
+            Match match = CodeFencePattern.Match(trimmedText);
             if (!match.Success)
                 return false;
 
-            fenceLength = match.Groups[2].Value.Length;
-            hasInfoString = !string.IsNullOrWhiteSpace(match.Groups[3].Value);
+            bool backtick = match.Groups[2].Success;
+            string fence = backtick ? match.Groups[2].Value : match.Groups[5].Value;
+            string info = backtick ? match.Groups[3].Value : match.Groups[6].Value;
+            fenceChar = fence[0];
+            fenceLength = fence.Length;
+            hasInfoString = !string.IsNullOrWhiteSpace(info);
             return true;
         }
 
