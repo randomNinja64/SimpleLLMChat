@@ -18,17 +18,14 @@ namespace SimpleLLMChatCLI.Tests
             TestRunner.Run("steer.after_tool_batch", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
-                using (TempWorkspace ws = Program.PackageCliWorkspace())
+                using (TempWorkspace ws = Program.FixtureCli(server, "fix_echo", "fix_echo"))
                 using (ManualResetEventSlim gate = new ManualResetEventSlim(false))
                 {
-                    server.StreamDelayMs = 0;
                     server.EnqueueToolCall("fix_echo", "call_1", "{\"text\":\"hi\"}");
                     server.EnqueueContent("steered-final");
                     server.ReplyGate = gate;
-                    Program.WriteFixtureTools(ws);
-                    Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "fix_echo", "fix_echo");
 
-                    using (CliProcess cli = new CliProcess(Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", ws.Path))
+                    using (CliProcess cli = new CliProcess(Program.CliExe(ws), "--no-banners", ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                     {
                         probe.Start();
@@ -71,17 +68,14 @@ namespace SimpleLLMChatCLI.Tests
             TestRunner.Run("steer.tool_image_joins_steer", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
-                using (TempWorkspace ws = Program.PackageCliWorkspace())
+                using (TempWorkspace ws = Program.FixtureCli(server, "fix_image"))
                 using (ManualResetEventSlim gate = new ManualResetEventSlim(false))
                 {
-                    server.StreamDelayMs = 0;
                     server.EnqueueToolCall("fix_image", "call_1", "{}");
                     server.EnqueueContent("image-steered");
                     server.ReplyGate = gate;
-                    Program.WriteFixtureTools(ws);
-                    Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "fix_image", "");
 
-                    using (CliProcess cli = new CliProcess(Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", ws.Path))
+                    using (CliProcess cli = new CliProcess(Program.CliExe(ws), "--no-banners", ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                     {
                         probe.Start();
@@ -118,7 +112,7 @@ namespace SimpleLLMChatCLI.Tests
                     server.ReplyGate = gate;
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
 
-                    using (CliProcess cli = new CliProcess(Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", ws.Path))
+                    using (CliProcess cli = new CliProcess(Program.CliExe(ws), "--no-banners", ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                     {
                         probe.Start();
@@ -156,7 +150,7 @@ namespace SimpleLLMChatCLI.Tests
                     server.ReplyGate = gate;
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
 
-                    using (CliProcess cli = new CliProcess(Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", ws.Path))
+                    using (CliProcess cli = new CliProcess(Program.CliExe(ws), "--no-banners", ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                     {
                         probe.Start();
@@ -200,7 +194,7 @@ namespace SimpleLLMChatCLI.Tests
                     server.ReplyGate = gate;
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
 
-                    using (CliProcess cli = new CliProcess(Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", ws.Path))
+                    using (CliProcess cli = new CliProcess(Program.CliExe(ws), "--no-banners", ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                     {
                         probe.Start();
@@ -232,15 +226,12 @@ namespace SimpleLLMChatCLI.Tests
             TestRunner.Run("steer.approval_takes_only_yes_no", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
-                using (TempWorkspace ws = Program.PackageCliWorkspace())
+                using (TempWorkspace ws = Program.FixtureCli(server, "fix_echo", "fix_echo"))
                 {
-                    server.StreamDelayMs = 0;
                     server.EnqueueToolCall("fix_echo", "call_1", "{\"text\":\"hi\"}");
                     server.EnqueueContent("yes-no-final");
-                    Program.WriteFixtureTools(ws);
-                    Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "fix_echo", "fix_echo");
 
-                    using (CliProcess cli = new CliProcess(Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", ws.Path))
+                    using (CliProcess cli = new CliProcess(Program.CliExe(ws), "--no-banners", ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                     {
                         probe.Start();

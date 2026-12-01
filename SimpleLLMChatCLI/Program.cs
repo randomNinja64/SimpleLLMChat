@@ -118,12 +118,10 @@ namespace SimpleLLMChatCLI
 
         static void Run(string[] args)
         {
-            // Initialize tool registry and load tools from tools/ directory
             ToolRegistry registry = new ToolRegistry(Config);
             string toolsDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tools");
             registry.LoadToolsFromDirectory(toolsDir);
 
-            // Initialize LLMClient
             LLMClient client = new LLMClient(Config, registry);
             // The mode's effort; --reasoning-effort and /reasoning override it.
             client.ReasoningEffort = ReasoningEfforts.FromConfig(Config);
@@ -138,18 +136,13 @@ namespace SimpleLLMChatCLI
 
             bool showBanners = true;
 
-            // Check if any command-line arguments were provided
             if (args.Length > 0)
             {
-                // List to hold parts of the text prompt
                 List<string> promptParts = new List<string>();
-                // Flag to indicate if only output should be shown
                 bool outputOnly = false;
-                // String to store image
                 string base64Image = null;
                 string imageMime = null;
 
-                // Loop over each command-line argument
                 for (int i = 0; i < args.Length; i++)
                 {
                     string arg = args[i];
@@ -160,7 +153,6 @@ namespace SimpleLLMChatCLI
                         continue;
                     }
 
-                    // Check for output-only flag
                     if (arg == "-o" || arg == "--output-only")
                     {
                         outputOnly = true;
@@ -186,10 +178,8 @@ namespace SimpleLLMChatCLI
                         continue;
                     }
 
-                    // Check for image flag
                     if (arg == "--image")
                     {
-                        // Ensure there is a next argument for the image path
                         if (i + 1 >= args.Length)
                         {
                             Console.Error.WriteLine("Error: --image flag requires a file path.");
@@ -210,11 +200,9 @@ namespace SimpleLLMChatCLI
                         continue;
                     }
 
-                    // If not a flag, treat argument as part of the text prompt
                     promptParts.Add(arg);
                 }
 
-                // Combine all prompt parts into a single string separated by spaces
                 string textPrompt = string.Join(" ", promptParts.ToArray());
 
                 bool runNonInteractive = promptParts.Count > 0 || base64Image != null || outputOnly;

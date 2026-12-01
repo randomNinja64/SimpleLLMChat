@@ -462,60 +462,59 @@ namespace SimpleLLMChatCLI
             }
         }
 
+        /// <summary>A tool call's result as the model gets it: the formatted output, exit code, and any image.</summary>
+        public sealed class ToolResult
+        {
+            public string Content;
+            public int ExitCode;
+            public string Image;
+            public string ImageMime;
+
+            public ToolResult(string name, string output, int exitCode)
+            {
+                Content = FormatCommandResult(name, output, exitCode);
+                ExitCode = exitCode;
+            }
+
+            /// <summary>A call that did not run, or could not finish: exit code -1.</summary>
+            public static ToolResult Failed(string name, string output)
+            {
+                return new ToolResult(name, output, -1);
+            }
+        }
+
+        /// <summary>A finished tool process's result: its stdout (text and any image), and stderr.</summary>
+        private static ToolResult FromProcess(string name, ToolProcessResult process)
+        {
+            string text, image, mime;
+            ToolResultParser.Parse(process.Stdout, process.Stderr, out text, out image, out mime);
+            return new ToolResult(name, text, process.ExitCode) { Image = image, ImageMime = mime };
+        }
+
         /// <summary>
         /// Executes a tool by spawning its executable with the tool name as argv[1]
         /// and passing argument JSON + config via stdin.
         /// </summary>
-        public void ExecuteToolCall(string toolName, string arguments, out string toolContent, out int exitCode)
+        public ToolResult ExecuteToolCall(string toolName, string arguments)
         {
-            string imageBase64;
-            string imageMime;
-            ExecuteToolCall(toolName, arguments, out toolContent, out exitCode, out imageBase64, out imageMime);
-        }
-
-        public void ExecuteToolCall(string toolName, string arguments, out string toolContent, out int exitCode,
-            out string imageBase64, out string imageMime)
-        {
-            toolContent = "";
-            exitCode = 0;
-            imageBase64 = null;
-            imageMime = null;
-
             ToolDefinition def;
             if (!Tools.TryGetValue(toolName, out def))
-            {
-                toolContent = FormatCommandResult(toolName, "error: unknown tool '" + toolName + "'.", 1);
-                exitCode = 1;
-                return;
-            }
+                return new ToolResult(toolName, "error: unknown tool '" + toolName + "'.", 1);
 
             try
             {
-                string timeoutVal = config.GetConfigValue("tooltimeout." + toolName.ToLowerInvariant());
-                int timeoutSecs = 0;
-                int.TryParse(timeoutVal, out timeoutSecs);
-                int timeoutMs = timeoutSecs > 0 ? timeoutSecs * 1000 : 0;
-
-                ToolProcessResult result = RunToolProcess(
-                    def.ExecutablePath, toolName, BuildStdinPayload(ToolArguments(def, arguments)), timeoutMs, ResolveWorkingDirectory(), null);
+                int timeoutSecs;
+                int.TryParse(config.GetConfigValue("tooltimeout." + toolName.ToLowerInvariant()), out timeoutSecs);
+                ToolProcessResult result = RunToolProcess(def.ExecutablePath, toolName, BuildStdinPayload(ToolArguments(def, arguments)),
+                    timeoutSecs > 0 ? timeoutSecs * 1000 : 0, ResolveWorkingDirectory(), null);
 
                 if (result.TimedOut)
-                {
-                    toolContent = FormatCommandResult(toolName,
-                        "error: tool call timed out after " + timeoutSecs + " second(s).", -1);
-                    exitCode = -1;
-                    return;
-                }
-
-                exitCode = result.ExitCode;
-                string text;
-                ToolResultParser.Parse(result.Stdout, result.Stderr, out text, out imageBase64, out imageMime);
-                toolContent = FormatCommandResult(toolName, text, exitCode);
+                    return ToolResult.Failed(toolName, "error: tool call timed out after " + timeoutSecs + " second(s).");
+                return FromProcess(toolName, result);
             }
             catch (Exception ex)
             {
-                exitCode = -1;
-                toolContent = FormatCommandResult(toolName, "error: " + ex.Message, exitCode);
+                return ToolResult.Failed(toolName, "error: " + ex.Message);
             }
         }
 
@@ -600,23 +599,15 @@ namespace SimpleLLMChatCLI
                 _workingDirectory = workingDirectory;
             }
 
-            public void Run(out string content, out int exitCode, out string imageBase64, out string imageMime)
+            public ToolResult Run()
             {
-                imageBase64 = null;
-                imageMime = null;
                 try
                 {
-                    ToolProcessResult result = RunToolProcess(
-                        _executablePath, _name, _stdin, 0, _workingDirectory, Started);
-                    exitCode = result.ExitCode;
-                    string text;
-                    ToolResultParser.Parse(result.Stdout, result.Stderr, out text, out imageBase64, out imageMime);
-                    content = FormatCommandResult(_name, text, exitCode);
+                    return FromProcess(_name, RunToolProcess(_executablePath, _name, _stdin, 0, _workingDirectory, Started));
                 }
                 catch (Exception ex)
                 {
-                    exitCode = -1;
-                    content = FormatCommandResult(_name, "error: " + ex.Message, exitCode);
+                    return ToolResult.Failed(_name, "error: " + ex.Message);
                 }
             }
 

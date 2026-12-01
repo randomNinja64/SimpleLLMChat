@@ -20,7 +20,7 @@ namespace SimpleLLMChatCLI.Tests
                 {
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -43,7 +43,7 @@ namespace SimpleLLMChatCLI.Tests
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", ws.Path))
+                        Program.CliExe(ws), "--no-banners", ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                     {
                         probe.Start();
@@ -83,7 +83,7 @@ namespace SimpleLLMChatCLI.Tests
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "run_shell_command", "");
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", ws.Path))
+                        Program.CliExe(ws), "--no-banners", ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                     {
                         probe.Start();
@@ -139,7 +139,7 @@ namespace SimpleLLMChatCLI.Tests
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", ws.Path))
+                        Program.CliExe(ws), "--no-banners", ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                     {
                         probe.Start();
@@ -167,7 +167,7 @@ namespace SimpleLLMChatCLI.Tests
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", ws.Path))
+                        Program.CliExe(ws), "--no-banners", ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                     {
                         probe.Start();

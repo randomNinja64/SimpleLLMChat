@@ -33,7 +33,7 @@ namespace SimpleLLMChatCLI.Tests
                     File.WriteAllText(Path.Combine(knowledge, "notes.txt"), notes.ToString(), Encoding.UTF8);
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -79,7 +79,7 @@ namespace SimpleLLMChatCLI.Tests
                         "EARLIER-QUESTION", null, "EARLIER-ANSWER", null, null);
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         project))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -117,7 +117,7 @@ namespace SimpleLLMChatCLI.Tests
                     Program.WriteExchangeChat(earlier, "Earlier chat", project, "EARLIER-QUESTION", null, "EARLIER-ANSWER", null, null);
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         project))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))

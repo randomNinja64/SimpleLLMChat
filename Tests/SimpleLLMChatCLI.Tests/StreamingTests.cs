@@ -84,14 +84,12 @@ namespace SimpleLLMChatCLI.Tests
         private sealed class Rig : IDisposable
         {
             public readonly FakeOpenAiServer Server = new FakeOpenAiServer();
-            public readonly TempWorkspace Ws = Program.PackageCliWorkspace();
+            public readonly TempWorkspace Ws;
 
             public Rig(string tools = "", string approval = "")
             {
-                Server.StreamDelayMs = 0;
                 Server.FixedReply = "follow-up";
-                Program.WriteFixtureTools(Ws);
-                Program.WriteCliIni(Ws.Path, Server.BaseUrl + "/v1", tools, approval);
+                Ws = Program.FixtureCli(Server, tools, approval);
             }
 
             public void Ini(string text)
@@ -107,7 +105,7 @@ namespace SimpleLLMChatCLI.Tests
             {
                 Server.EnqueueRawSse(sse);
                 ProcessResult r = CliProcess.Run(
-                    Path.Combine(Ws.Path, "SimpleLLMChatCLI.exe"), flags + " ping", Ws.Path, null, 20000);
+                    Program.CliExe(Ws), flags + " ping", Ws.Path, null, 20000);
                 TestAssert.Equal(0, r.ExitCode, "exit");
                 return r.Stdout.Replace("\r\n", "\n");
             }
@@ -122,7 +120,7 @@ namespace SimpleLLMChatCLI.Tests
                 int before = Server.ChatBodies.Count;
                 Server.EnqueueRawSse(sse);
                 ProcessResult r = CliProcess.Run(
-                    Path.Combine(Ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", Ws.Path, "ping\nagain\n", 20000);
+                    Program.CliExe(Ws), "--no-banners", Ws.Path, "ping\nagain\n", 20000);
                 TestAssert.Equal(0, r.ExitCode, "exit");
                 TestAssert.Equal(before + 2, Server.ChatBodies.Count, "two requests");
                 JArray messages = Program.MessagesOf(Server.ChatBodies[before + 1]);
@@ -354,7 +352,7 @@ namespace SimpleLLMChatCLI.Tests
                     rig.Ini("[Appearance]\r\ntoolcalldisplay=shown\r\n");
                     rig.Server.EnqueueRawSse(Tool(0, "call_1", "FIX_ECHO", "{\"text\":\"hi\"}") + Done);
                     ProcessResult r = CliProcess.Run(
-                        Path.Combine(rig.Ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", rig.Ws.Path, "go\nN\n", 20000);
+                        Program.CliExe(rig.Ws), "--no-banners", rig.Ws.Path, "go\nN\n", 20000);
                     TestAssert.Contains(r.Stdout, ToolApprovalPromptText, "approval asked");
                     TestAssert.True(r.Stdout.IndexOf("[tool call]", StringComparison.Ordinal) < 0, "call block not streamed");
                 }
@@ -384,7 +382,7 @@ namespace SimpleLLMChatCLI.Tests
 
                     rig.Server.EnqueueHttpError(500, "it broke");
                     ProcessResult r = CliProcess.Run(
-                        Path.Combine(rig.Ws.Path, "SimpleLLMChatCLI.exe"), "-o --no-banners ping", rig.Ws.Path, null, 20000);
+                        Program.CliExe(rig.Ws), "-o --no-banners ping", rig.Ws.Path, null, 20000);
                     TestAssert.Contains(r.Stdout + r.Stderr, "it broke", "errors are still shown");
                 }
             });

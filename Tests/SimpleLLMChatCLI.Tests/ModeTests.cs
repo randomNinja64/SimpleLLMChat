@@ -111,11 +111,8 @@ namespace SimpleLLMChatCLI.Tests
             TestRunner.Run("modes.data_folder_and_knowledge", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
-                using (TempWorkspace ws = Program.PackageCliWorkspace())
+                using (TempWorkspace ws = Program.FixtureCli(server, "fix_stdin"))
                 {
-                    server.StreamDelayMs = 0;
-                    Program.WriteFixtureTools(ws);
-                    Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "fix_stdin", "");
                     // The embeddings model is a global setting; RAG itself is turned on per mode.
                     File.AppendAllText(ws.Combine("globalsettings.ini"), "[RAG]\r\nembeddingsmodel=test-embed\r\n");
                     WriteResearchMode(ws.Path);
@@ -155,7 +152,7 @@ namespace SimpleLLMChatCLI.Tests
                     // The whole data folder moves (the CLI with it); the index is still good.
                     Program.CopyDirectory(ws.Path, moved.Path);
                     int inputs = server.EmbeddingsInputs.Count;
-                    TestAssert.Equal(0, CliProcess.Run(Path.Combine(moved.Path, "SimpleLLMChatCLI.exe"), "--no-banners second",
+                    TestAssert.Equal(0, CliProcess.Run(Program.CliExe(moved), "--no-banners second",
                         moved.Path, null, 30000).ExitCode, "after the move");
                     TestAssert.Contains(server.LastBody, Path.Combine(moved.Path, "modes", "Default", "knowledge", "sub", "notes.txt").Replace("\\", "\\\\"),
                         "retrieved under the new folder");
@@ -176,7 +173,7 @@ namespace SimpleLLMChatCLI.Tests
                     server.EnqueueContent("research-reply");
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
                     WriteResearchMode(ws.Path);
-                    string exe = Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
+                    string exe = Program.CliExe(ws);
 
                     ProcessResult r = CliProcess.Run(exe, "--no-banners --mode research hello", ws.Path, null, 30000);
                     TestAssert.Contains(r.Stdout, "research-reply", "reply");
@@ -201,7 +198,7 @@ namespace SimpleLLMChatCLI.Tests
                     server.EnqueueContent("two");
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
                     WriteResearchMode(ws.Path, "high");
-                    string exe = Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
+                    string exe = Program.CliExe(ws);
 
                     CliProcess.Run(exe, "--no-banners --mode Research hello", ws.Path, null, 30000);
                     TestAssert.Equal("high", SentEffort(server, 0), "mode's effort");
@@ -223,7 +220,7 @@ namespace SimpleLLMChatCLI.Tests
                     Program.AppendCliIni(ws.Path, "\r\nchattitlesbymodel=0\r\nreasoningeffort=medium\r\n");
                     WriteResearchMode(ws.Path, "high");
 
-                    using (CliProcess cli = new CliProcess(Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", ws.Path))
+                    using (CliProcess cli = new CliProcess(Program.CliExe(ws), "--no-banners", ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                     {
                         probe.Start();
@@ -276,7 +273,7 @@ namespace SimpleLLMChatCLI.Tests
                     Program.AppendCliIni(ws.Path, "\r\nchattitlesbymodel=0\r\n");
                     WriteResearchMode(ws.Path);
 
-                    using (CliProcess cli = new CliProcess(Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", ws.Path))
+                    using (CliProcess cli = new CliProcess(Program.CliExe(ws), "--no-banners", ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                     {
                         probe.Start();
@@ -326,7 +323,7 @@ namespace SimpleLLMChatCLI.Tests
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
                     Program.AppendCliIni(ws.Path, "\r\nchattitlesbymodel=0\r\n");
                     WriteResearchMode(ws.Path);
-                    string exe = Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
+                    string exe = Program.CliExe(ws);
 
                     string session;
                     using (CliProcess cli = new CliProcess(exe, "--no-banners --mode Research", ws.Path))

@@ -26,7 +26,7 @@ namespace SimpleLLMChatCLI.Tests
                     File.WriteAllBytes(imagePath, new byte[] { 1, 2, 3, 4 });
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -57,7 +57,7 @@ namespace SimpleLLMChatCLI.Tests
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
                     string mdPath = Path.Combine(ws.Path, "my chat.json");
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -136,7 +136,7 @@ namespace SimpleLLMChatCLI.Tests
                     }.ToString(), Encoding.UTF8);
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -191,7 +191,7 @@ namespace SimpleLLMChatCLI.Tests
                     }.ToString(), Encoding.UTF8);
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -237,7 +237,7 @@ namespace SimpleLLMChatCLI.Tests
                     string chats = Path.Combine(ws.Path, "chats", ChatWorkspace.FolderName(project));
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         project))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -308,7 +308,7 @@ namespace SimpleLLMChatCLI.Tests
                     File.SetLastWriteTimeUtc(newer, DateTime.UtcNow.AddDays(-1));
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         project))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -341,7 +341,7 @@ namespace SimpleLLMChatCLI.Tests
                     Program.SetSystemIniValue(ws.Path, "chathistorylimit=0");
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -383,7 +383,7 @@ namespace SimpleLLMChatCLI.Tests
                     }.ToString(), Encoding.UTF8);
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -423,7 +423,7 @@ namespace SimpleLLMChatCLI.Tests
                     string gonePath = Program.WriteChatFile(ws.Path, "gone chat.json", "gone chat", Path.Combine(ws.Path, "deleted"));
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         current))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -476,7 +476,7 @@ namespace SimpleLLMChatCLI.Tests
                     string originalText = File.ReadAllText(original);
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         current))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -521,7 +521,7 @@ namespace SimpleLLMChatCLI.Tests
                     string project = Program.UseProjectWorkspace(ws.Path, "project");
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         project))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -562,7 +562,7 @@ namespace SimpleLLMChatCLI.Tests
                     string project = Program.UseProjectWorkspace(ws.Path, "project");
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         project))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))

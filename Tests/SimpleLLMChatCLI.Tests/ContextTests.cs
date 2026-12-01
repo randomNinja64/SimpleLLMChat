@@ -31,7 +31,7 @@ namespace SimpleLLMChatCLI.Tests
                     string thirdPrompt = "please trim " + new string('C', 200);
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -89,7 +89,7 @@ namespace SimpleLLMChatCLI.Tests
                     string thirdPrompt = "third question " + new string('C', 65);
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -145,7 +145,7 @@ namespace SimpleLLMChatCLI.Tests
                     string bigPrompt = "BIG-" + new string('B', 1196);
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -214,7 +214,7 @@ namespace SimpleLLMChatCLI.Tests
                     const string prompt = "start the long task";
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -266,7 +266,7 @@ namespace SimpleLLMChatCLI.Tests
                     string oldMarker = "OLD-MARKER-" + new string('A', 50);
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -327,7 +327,7 @@ namespace SimpleLLMChatCLI.Tests
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "snap_noop", "");
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -377,7 +377,7 @@ namespace SimpleLLMChatCLI.Tests
                     Program.WriteToolChat(chatPath, ws.Path, oldOutput, turnOutput);
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -430,7 +430,7 @@ namespace SimpleLLMChatCLI.Tests
                     Program.WriteToolChat(chatPath, ws.Path, oldOutput, turnOutput);
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -476,7 +476,7 @@ namespace SimpleLLMChatCLI.Tests
                     int maxTokens = TokenEstimator.ImageTokenEstimate + 500;
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))

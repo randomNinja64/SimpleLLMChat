@@ -294,20 +294,13 @@ public partial class LLMClient
     /// Starts the call as a background job. Its result for now says so; the real one
     /// comes later (see InjectSteers). Over the mode's limit the call fails instead.
     /// </summary>
-    private void StartBackgroundJob(ToolRegistry.ToolCall call, out string toolContent, out int exitCode)
+    private ToolRegistry.ToolResult StartBackgroundJob(ToolRegistry.ToolCall call)
     {
         int limit = config.Get(AppSettings.MaxBackgroundJobs);
         int number = BackgroundJobs.Start(registry.PrepareBackgroundCall(call.Name, call.Arguments), call.Name, limit);
         if (number == 0)
-        {
-            exitCode = -1;
-            toolContent = ToolRegistry.FormatCommandResult(
-                call.Name, "error: background job limit (" + limit + ") reached.", exitCode);
-            return;
-        }
-
-        exitCode = 0;
-        toolContent = ToolRegistry.FormatCommandResult(call.Name, BackgroundJobs.StartedText(number), exitCode);
+            return ToolRegistry.ToolResult.Failed(call.Name, "error: background job limit (" + limit + ") reached.");
+        return new ToolRegistry.ToolResult(call.Name, BackgroundJobs.StartedText(number), 0);
     }
 
     /// <summary>Stop killed these jobs: their "started" results say so, in case the chat goes on.</summary>
@@ -345,10 +338,7 @@ public partial class LLMClient
 
         foreach (ToolRegistry.ToolCall call in response.ToolCalls)
         {
-            int exitCode = 0;
-            string toolContent = string.Empty;
-            string toolImage = null;
-            string toolImageMime = null;
+            ToolRegistry.ToolResult result = null; // set on every path below
             bool runTool = false;
             bool askUser = false;
             double? jevConfidence = null;
@@ -359,12 +349,7 @@ public partial class LLMClient
             }
             else if (!settings.EnabledSet.Contains(call.Name))
             {
-                exitCode = -1;
-                toolContent = ToolRegistry.FormatCommandResult(
-                    call.Name,
-                    "error: tool '" + call.Name + "' is disabled by configuration.",
-                    exitCode
-                );
+                result = ToolRegistry.ToolResult.Failed(call.Name, "error: tool '" + call.Name + "' is disabled by configuration.");
             }
             else if (settings.AutoApprovalSet.Contains(call.Name))
             {
@@ -405,11 +390,8 @@ public partial class LLMClient
             if (unapproved)
             {
                 askUser = false;
-                exitCode = -1;
-                toolContent = ToolRegistry.FormatCommandResult(
-                    call.Name,
-                    "error: tool '" + call.Name + "' requires approval, which is currently unavailable.",
-                    exitCode);
+                result = ToolRegistry.ToolResult.Failed(
+                    call.Name, "error: tool '" + call.Name + "' requires approval, which is currently unavailable.");
                 ChatOutput.WriteError("[" + call.Name + " requires approval; skipped]");
             }
 
@@ -421,47 +403,33 @@ public partial class LLMClient
                 if (requestToolApproval(call.Name, call.Arguments, jevConfidence))
                     runTool = true;
                 else
-                {
-                    exitCode = -1;
-                    toolContent = ToolRegistry.FormatCommandResult(
-                        call.Name,
-                        "Tool execution was cancelled by the user.",
-                        exitCode
-                    );
-                }
+                    result = ToolRegistry.ToolResult.Failed(call.Name, "Tool execution was cancelled by the user.");
             }
 
             if (runTool && !Cancel.Requested)
             {
-                if (registry.RunsInBackground(call.Name, call.Arguments))
-                    StartBackgroundJob(call, out toolContent, out exitCode);
-                else
-                    registry.ExecuteToolCall(call.Name, call.Arguments, out toolContent, out exitCode, out toolImage, out toolImageMime);
+                result = registry.RunsInBackground(call.Name, call.Arguments)
+                    ? StartBackgroundJob(call)
+                    : registry.ExecuteToolCall(call.Name, call.Arguments);
             }
 
             // Every recorded call needs a result, or the API rejects the next request.
             if (Cancel.Requested)
-            {
-                exitCode = -1;
-                toolContent = ToolRegistry.FormatCommandResult(
-                    call.Name, "Tool execution was cancelled by the user.", exitCode);
-                toolImage = null;
-                toolImageMime = null;
-            }
+                result = ToolRegistry.ToolResult.Failed(call.Name, "Tool execution was cancelled by the user.");
 
             ConsecutiveToolFailures.Record(
-                ref turn.ConsecutiveFailedToolCalls, settings.MaxConsecutiveFailures, runTool || unapproved, exitCode);
+                ref turn.ConsecutiveFailedToolCalls, settings.MaxConsecutiveFailures, runTool || unapproved, result.ExitCode);
 
             conversation.Add(new ChatMessage
             {
                 Role = "tool",
-                Content = toolContent,
+                Content = result.Content,
                 ToolCallId = call.Id,
-                Image = toolImage,
-                ImageMime = toolImageMime
+                Image = result.Image,
+                ImageMime = result.ImageMime
             });
 
-            sink.ToolOutput(toolContent, exitCode);
+            sink.ToolOutput(result.Content, result.ExitCode);
         }
     }
 

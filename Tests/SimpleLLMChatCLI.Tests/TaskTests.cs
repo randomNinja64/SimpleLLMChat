@@ -13,12 +13,9 @@ namespace SimpleLLMChatCLI.Tests
             TestRunner.Run("tasks.task_ini_values", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
-                using (TempWorkspace ws = Program.PackageCliWorkspace())
+                using (TempWorkspace ws = Program.FixtureCli(server, "fix_cwd"))
                 {
-                    server.StreamDelayMs = 0;
-                    Program.WriteFixtureTools(ws);
-                    Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "fix_cwd", "");
-                    string exe = Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
+                    string exe = Program.CliExe(ws);
 
                     // The stored prompt comes back exactly: newlines, backslashes, tabs, quotes.
                     string prompt = "Line one\nC:\\path\\to\tfile \"quoted\"";
@@ -44,7 +41,7 @@ namespace SimpleLLMChatCLI.Tests
             int before = server.ChatBodies.Count;
             server.EnqueueToolCall("fix_cwd", "call_cwd", "{}");
             server.EnqueueContent("done");
-            ProcessResult r = CliProcess.Run(Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--run-task Where", ws.Path, null, 30000);
+            ProcessResult r = CliProcess.Run(Program.CliExe(ws), "--run-task Where", ws.Path, null, 30000);
             TestAssert.Equal(0, r.ExitCode, "task run: " + r.Stderr);
             foreach (JToken m in Program.MessagesOf(server.ChatBodies[before + 1]))
             {
@@ -74,7 +71,7 @@ namespace SimpleLLMChatCLI.Tests
                     string workDir = ws.Combine("work");
                     Directory.CreateDirectory(workDir);
                     WriteTask(ws.Path, "Daily Summary", "mode=research\r\nworkingdirectory=" + workDir + "\r\n", "Summarize\nplease");
-                    string exe = Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
+                    string exe = Program.CliExe(ws);
                     string output = Path.Combine(ws.Path, "tasks", "Daily Summary", "responses.txt");
 
                     ProcessResult r = CliProcess.Run(exe, "--run-task \"daily summary\"", ws.Path, null, 30000);
@@ -111,7 +108,7 @@ namespace SimpleLLMChatCLI.Tests
                 {
                     server.StreamDelayMs = 0;
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
-                    string exe = Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
+                    string exe = Program.CliExe(ws);
 
                     ProcessResult r = CliProcess.Run(exe, "--run-task Nope", ws.Path, null, 30000);
                     TestAssert.Equal(1, r.ExitCode, "unknown task");

@@ -20,16 +20,14 @@ namespace SimpleLLMChatCLI.Tests
         private sealed class Rig : IDisposable
         {
             public readonly FakeOpenAiServer Server = new FakeOpenAiServer();
-            public readonly TempWorkspace Ws = Program.PackageCliWorkspace();
+            public readonly TempWorkspace Ws;
             public ConsoleSession Console;
 
             public Rig(string tools = "", string approval = "")
             {
-                Server.StreamDelayMs = 0;
                 Server.FixedReply = Reply;
-                Program.WriteFixtureTools(Ws);
-                Program.WriteCliIni(Ws.Path, Server.BaseUrl + "/v1", tools, approval);
-                Console = new ConsoleSession(Path.Combine(Ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", Ws.Path);
+                Ws = Program.FixtureCli(Server, tools, approval);
+                Console = new ConsoleSession(Program.CliExe(Ws), "--no-banners", Ws.Path);
                 Console.WaitFor(s => s.CaretRow == ">", "bar drawn");
             }
 

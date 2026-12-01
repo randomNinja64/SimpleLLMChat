@@ -18,7 +18,7 @@ namespace SimpleLLMChatCLI.Tests
                 using (TempWorkspace ws = Program.PackageCliWorkspace())
                 {
                     ProcessResult r = CliProcess.Run(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--reasoning-effort nope",
                         ws.Path, null, 15000);
                     TestAssert.ContainsIgnoreCase(r.Stderr + r.Stdout, "Invalid reasoning effort", "error");
@@ -30,7 +30,7 @@ namespace SimpleLLMChatCLI.Tests
                 using (TempWorkspace ws = Program.PackageCliWorkspace())
                 {
                     ProcessResult r = CliProcess.Run(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--image",
                         ws.Path, null, 15000);
                     TestAssert.ContainsIgnoreCase(r.Stderr + r.Stdout, "requires a file path", "error");
@@ -45,7 +45,7 @@ namespace SimpleLLMChatCLI.Tests
                     server.FixedReply = "canned-reply-ok";
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
                     ProcessResult r = CliProcess.Run(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "-o --no-banners ping",
                         ws.Path, null, 20000);
                     TestAssert.Equal(0, r.ExitCode, "exit");
@@ -61,7 +61,7 @@ namespace SimpleLLMChatCLI.Tests
                     server.FixedReply = "slash-reply-ok";
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1/", "", "");
                     ProcessResult r = CliProcess.Run(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "-o --no-banners ping",
                         ws.Path, null, 20000);
                     TestAssert.Equal(0, r.ExitCode, "exit");
@@ -77,7 +77,7 @@ namespace SimpleLLMChatCLI.Tests
                     server.StreamDelayMs = 0;
                     server.StreamChunkChars = 16;
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
-                    string exe = Path.Combine(ws.Path, "SimpleLLMChatCLI.exe");
+                    string exe = Program.CliExe(ws);
 
                     server.EnqueueContent("error");
                     ProcessResult word = CliProcess.Run(exe, "-o --no-banners ping", ws.Path, null, 20000);
@@ -117,7 +117,7 @@ namespace SimpleLLMChatCLI.Tests
                     server.EnqueueContent("disabled-path-final");
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
                     ProcessResult r = CliProcess.Run(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners call a tool",
                         ws.Path, null, 25000);
                     TestAssert.Equal(0, r.ExitCode, "exit");
@@ -142,7 +142,7 @@ namespace SimpleLLMChatCLI.Tests
                     server.EnqueueContent("tool-loop-final");
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "run_shell_command", "");
                     ProcessResult r = CliProcess.Run(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners run echo",
                         ws.Path, null, 30000);
                     TestAssert.Equal(0, r.ExitCode, "exit");

@@ -37,7 +37,7 @@ namespace SimpleLLMChatCLI.Tests
             WriteIni(false, "");
         }
 
-        public string Exe { get { return Path.Combine(Ws.Path, "SimpleLLMChatCLI.exe"); } }
+        public string Exe { get { return Program.CliExe(Ws); } }
 
         /// <summary>
         /// Settings for the next start or /reload: knowledge folder, embeddings on the fake

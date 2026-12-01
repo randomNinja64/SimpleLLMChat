@@ -53,7 +53,7 @@ namespace SimpleLLMChatCLI.Tests
             string srcJson = ToolClient.ProductExe("Newtonsoft.Json.dll");
             if (!File.Exists(srcExe))
                 throw new TestFailureException("SimpleLLMChatCLI.exe not packaged: " + srcExe);
-            File.Copy(srcExe, Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), true);
+            File.Copy(srcExe, Program.CliExe(ws), true);
             if (File.Exists(srcJson))
                 File.Copy(srcJson, Path.Combine(ws.Path, "Newtonsoft.Json.dll"), true);
 

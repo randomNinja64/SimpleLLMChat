@@ -26,7 +26,7 @@ namespace SimpleLLMChatCLI.Tests
                     server.EnqueueContent("WORKED_AROUND");
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "run_shell_command", "run_shell_command");
                     ProcessResult r = CliProcess.Run(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "-o --no-banners please run a command",
                         ws.Path, null, 20000);
                     TestAssert.Contains(r.Stderr, "run_shell_command requires approval; skipped", "noted on stderr");
@@ -48,7 +48,7 @@ namespace SimpleLLMChatCLI.Tests
                     server.EnqueueContent("NOT_REACHED");
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "run_shell_command", "run_shell_command");
                     ProcessResult r = CliProcess.Run(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "-o --no-banners keep trying",
                         ws.Path, null, 20000);
                     TestAssert.Contains(r.Stdout + r.Stderr, "Stopped: 10 consecutive tool calls failed", "stopped by the limit");
@@ -70,7 +70,7 @@ namespace SimpleLLMChatCLI.Tests
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "run_shell_command", "run_shell_command");
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -106,7 +106,7 @@ namespace SimpleLLMChatCLI.Tests
                     string mdPath = Path.Combine(ws.Path, "queued.json");
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -161,7 +161,7 @@ namespace SimpleLLMChatCLI.Tests
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "run_shell_command", "run_shell_command");
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -214,7 +214,7 @@ namespace SimpleLLMChatCLI.Tests
                         "");
 
                     ProcessResult r = CliProcess.Run(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners please run the command",
                         ws.Path, null, 30000);
                     TestAssert.Equal(0, r.ExitCode, "exit");
@@ -252,7 +252,7 @@ namespace SimpleLLMChatCLI.Tests
                         "");
 
                     ProcessResult r = CliProcess.Run(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners please run the command",
                         ws.Path, null, 30000);
                     TestAssert.Equal(0, r.ExitCode, "exit");
@@ -296,7 +296,7 @@ namespace SimpleLLMChatCLI.Tests
                         false);
 
                     ProcessResult r = CliProcess.Run(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners please run the command",
                         ws.Path, null, 30000);
                     TestAssert.Equal(0, r.ExitCode, "exit");
@@ -331,7 +331,7 @@ namespace SimpleLLMChatCLI.Tests
                         "jev-latest");
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -378,7 +378,7 @@ namespace SimpleLLMChatCLI.Tests
                         false);
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
@@ -425,7 +425,7 @@ namespace SimpleLLMChatCLI.Tests
                         "");
 
                     using (CliProcess cli = new CliProcess(
-                        Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"),
+                        Program.CliExe(ws),
                         "--no-banners",
                         ws.Path))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))

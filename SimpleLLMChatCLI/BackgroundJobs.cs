@@ -74,8 +74,9 @@ namespace SimpleLLMChatCLI
 
         private static void Run(Job job)
         {
-            Result result = new Result { Number = job.Number, Tool = job.Tool };
-            job.Call.Run(out result.Content, out result.ExitCode, out result.Image, out result.ImageMime);
+            ToolRegistry.ToolResult output = job.Call.Run();
+            Result result = new Result { Number = job.Number, Tool = job.Tool,
+                Content = output.Content, ExitCode = output.ExitCode, Image = output.Image, ImageMime = output.ImageMime };
             lock (Sync)
             {
                 // Gone from the list: it was killed, and its result is not wanted.

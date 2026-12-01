@@ -325,7 +325,7 @@ namespace SimpleLLMChatCLI.Tests
 
         private static CliProcess Start(TempWorkspace ws)
         {
-            return new CliProcess(Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", ws.Path);
+            return new CliProcess(Program.CliExe(ws), "--no-banners", ws.Path);
         }
 
         private static string FixtureDir(TempWorkspace ws)
