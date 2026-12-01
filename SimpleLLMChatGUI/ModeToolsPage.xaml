@@ -12,14 +12,14 @@
         <StackPanel Margin="8,0,8,0">
             <Label Content="{Binding ToolsHeading}" FontWeight="Bold" FontSize="14"/>
 
+            <Label Content="Max concurrent background jobs (0 = off):"/>
+            <TextBox x:Name="MaxBackgroundJobsTextBox"
+                     Text="{Binding MaxBackgroundJobs, UpdateSourceTrigger=PropertyChanged}"
+                     Height="23"/>
+
             <Label Content="Max consecutive tool failures (0 = off):"/>
             <TextBox x:Name="MaxConsecutiveFailedToolCallsTextBox"
                      Text="{Binding MaxConsecutiveFailedToolCalls, UpdateSourceTrigger=PropertyChanged}"
-                     Height="23"/>
-
-            <Label Content="Max background tool calls (0 = off):"/>
-            <TextBox x:Name="MaxBackgroundJobsTextBox"
-                     Text="{Binding MaxBackgroundJobs, UpdateSourceTrigger=PropertyChanged}"
                      Height="23"/>
 
             <Label Content="Tools:"/>
