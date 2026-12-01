@@ -37,6 +37,9 @@ namespace SimpleLLMChatGUI
         public string SourceText { get { return _completedSource ?? _source.ToString(); } }
         public int MarkdownProcessedBlockCount;
 
+        /// <summary>The height this turn last drew at (see ChatTurnView), NaN until it has drawn.</summary>
+        public double MeasuredHeight = double.NaN;
+
         public FlowDocument Document
         {
             get

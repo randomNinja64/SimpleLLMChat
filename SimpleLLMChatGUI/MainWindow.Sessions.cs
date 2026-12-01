@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 
 namespace SimpleLLMChatGUI
@@ -17,6 +18,9 @@ namespace SimpleLLMChatGUI
 
         // The chat the window shows. Never null once the window has loaded.
         private ChatSession _session;
+
+        // The chat list is invisible until the shown chat is rendered (ShowChatWhenRendered).
+        private bool _chatHidden;
 
         // Saved chats closed with a reply unseen: still bold in the sidebar until opened.
         private readonly HashSet<string> _unseenChats = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -148,11 +152,47 @@ namespace SimpleLLMChatGUI
 
             if (historyPanel.Visibility == Visibility.Visible)
                 RefreshHistory();
-            ScrollChatToEndAfterLayout();
+            ShowChatWhenRendered();
 
             // A tool call that waited while another chat was shown is asked about now.
             if (session.PendingApproval != null)
                 AskApprovalLater(session);
+        }
+
+        /// <summary>
+        /// Render, then show: the chat list stays invisible until the shown chat has loaded and
+        /// been laid out at its end, so it isn't seen scrolling there or building from the top.
+        /// A chat still loading is shown by OnSessionReady (or OnSessionStateChanged if it stops).
+        /// </summary>
+        private void ShowChatWhenRendered()
+        {
+            _chatHidden = true;
+            chatList.Opacity = 0;
+            Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+            {
+                if (!_chatHidden || _session.IsLoading)
+                    return;
+                ScrollViewer scroll = FindScrollViewer(chatList);
+                if (scroll != null)
+                {
+                    // Turns drawing at the end can differ from their placeholders (ChatTurnView).
+                    int passes = 0;
+                    do
+                    {
+                        scroll.ScrollToEnd();
+                        chatList.UpdateLayout();
+                    }
+                    while (++passes < 3 && scroll.VerticalOffset < scroll.ScrollableHeight - 1);
+                }
+                _chatHidden = false;
+                chatList.Opacity = 1;
+            }));
+        }
+
+        private void ShowLoadedChat(ChatSession session)
+        {
+            if (session == _session && _chatHidden && !session.IsLoading)
+                ShowChatWhenRendered();
         }
 
         /// <summary>
@@ -246,6 +286,7 @@ namespace SimpleLLMChatGUI
         {
             if (session == _session)
                 UpdateInputControls();   // Its CLI may have exited mid-reply.
+            ShowLoadedChat(session);     // Or mid-load.
             UpdateSidebarRow(session);
             EnforceSessionLimit();
         }
@@ -319,6 +360,7 @@ namespace SimpleLLMChatGUI
                     MessageBox.Show("Failed to load chat.");
             }
 
+            ShowLoadedChat(session);
             if (session != _session)
                 return;
             UpdateInputControls();

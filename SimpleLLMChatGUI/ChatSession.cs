@@ -51,6 +51,14 @@ namespace SimpleLLMChatGUI
         /// <summary>Sent when the CLI is next ready (a /load or /import for a fresh CLI).</summary>
         public string PendingCommand { get; set; }
 
+        private bool _loading;
+
+        /// <summary>A /load or /import is pending or replaying: until the ready line after it, or the CLI stops.</summary>
+        public bool IsLoading
+        {
+            get { return !IsStopped && (PendingCommand != null || _loading); }
+        }
+
         /// <summary>The saved session file, or null for an unsaved new chat.</summary>
         public string ChatPath { get; set; }
 
@@ -191,6 +199,7 @@ namespace SimpleLLMChatGUI
                 return false;
             _ready = false;
             _used = true;
+            _loading = true;
             return true;
         }
 
@@ -423,6 +432,7 @@ namespace SimpleLLMChatGUI
                 bool replied = Generating;
                 Generating = false;
                 _ready = true;
+                _loading = false;
                 EndStreamingTurn();
                 if (App.Config.Get(AppSettings.MarkdownParsing))
                     ApplyMarkdown();
