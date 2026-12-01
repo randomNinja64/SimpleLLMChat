@@ -43,7 +43,7 @@ namespace SimpleLLMChatCLI
             public bool Backgroundable;
         }
 
-        // Added to backgroundable tools' schemas.
+        // Added to backgroundable tools' schemas, and taken out of their arguments before they run.
         public const string RunInBackgroundArgument = "run_in_background";
 
         /// <summary>Set by interactive chats; -o and --run-task runs have nowhere for a result to go.</summary>
@@ -206,6 +206,10 @@ namespace SimpleLLMChatCLI
                         });
                     }
                 }
+
+                // A tool with its own parameter of that name keeps it, and runs in the foreground.
+                if (def.Parameters.Exists(p => p.Name == RunInBackgroundArgument))
+                    def.Backgroundable = false;
 
                 Tools[name] = def;
             }
@@ -493,7 +497,7 @@ namespace SimpleLLMChatCLI
                 int timeoutMs = timeoutSecs > 0 ? timeoutSecs * 1000 : 0;
 
                 ToolProcessResult result = RunToolProcess(
-                    def.ExecutablePath, toolName, BuildStdinPayload(arguments), timeoutMs, ResolveWorkingDirectory(), null);
+                    def.ExecutablePath, toolName, BuildStdinPayload(ToolArguments(def, arguments)), timeoutMs, ResolveWorkingDirectory(), null);
 
                 if (result.TimedOut)
                 {
@@ -550,8 +554,31 @@ namespace SimpleLLMChatCLI
         /// </summary>
         public BackgroundCall PrepareBackgroundCall(string toolName, string arguments)
         {
-            return new BackgroundCall(toolName, Tools[toolName].ExecutablePath,
-                BuildStdinPayload(arguments), ResolveWorkingDirectory());
+            ToolDefinition def = Tools[toolName];
+            return new BackgroundCall(toolName, def.ExecutablePath,
+                BuildStdinPayload(ToolArguments(def, arguments)), ResolveWorkingDirectory());
+        }
+
+        /// <summary>
+        /// The arguments a tool gets: the model's, less <see cref="RunInBackgroundArgument"/>
+        /// for a backgroundable tool. That one tells SimpleLLMChat how to run the call; the
+        /// tool gets only the parameters it declared.
+        /// </summary>
+        private static string ToolArguments(ToolDefinition def, string arguments)
+        {
+            if (!def.Backgroundable || string.IsNullOrWhiteSpace(arguments))
+                return arguments;
+            try
+            {
+                JObject parsed = JObject.Parse(arguments);
+                if (parsed.Remove(RunInBackgroundArgument))
+                    return parsed.ToString(Newtonsoft.Json.Formatting.None);
+            }
+            catch (Exception)
+            {
+                // Not an object: passed on as it is, and fails as it would have.
+            }
+            return arguments;
         }
 
         /// <summary>A tool call run on a job's thread: no timeout, and only <see cref="Kill"/> stops it.</summary>

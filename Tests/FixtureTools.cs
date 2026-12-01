@@ -10,7 +10,8 @@ using System.Text;
 /// fix_image_err returns text "captured" with a JPEG image and a curl error on stderr;
 /// fix_wait (backgroundable) and fix_hold wait for &lt;name&gt;.flag beside the script, then
 /// add their name as a line to waited.log there and print {"text":"released"};
-/// fix_wait_image (backgroundable) does the same but returns fix_image's result.
+/// fix_wait_image (backgroundable) does the same but returns fix_image's result;
+/// fix_own_bg is fix_stdin, marked backgroundable but declaring its own run_in_background.
 /// Its context injector returns "  injected-context  ".
 /// </summary>
 public static class FixtureTools
@@ -26,6 +27,7 @@ public static class FixtureTools
                 "if \"%~1\"==\"fix_echo\" goto do_echo",
                 "if \"%~1\"==\"fix_fail\" goto do_fail",
                 "if \"%~1\"==\"fix_stdin\" goto do_stdin",
+                "if \"%~1\"==\"fix_own_bg\" goto do_stdin",
                 "if \"%~1\"==\"fix_hang\" goto do_spin",
                 "if \"%~1\"==\"fix_spin\" goto do_spin",
                 "if \"%~1\"==\"inject\" goto do_inject",
@@ -101,6 +103,13 @@ public static class FixtureTools
             tools.Add(new JObject { ["name"] = "fix_wait", ["description"] = "fix_wait", ["backgroundable"] = true });
             tools.Add(new JObject { ["name"] = "fix_hold", ["description"] = "fix_hold" });
             tools.Add(new JObject { ["name"] = "fix_wait_image", ["description"] = "fix_wait_image", ["backgroundable"] = true });
+            tools.Add(new JObject
+            {
+                ["name"] = "fix_own_bg",
+                ["description"] = "fix_own_bg",
+                ["backgroundable"] = true,
+                ["parameters"] = new JArray(new JObject { ["name"] = "run_in_background", ["description"] = "its own" })
+            });
             tools.Add(new JObject { ["description"] = "no name, ignored" });
 
             JObject manifest = new JObject

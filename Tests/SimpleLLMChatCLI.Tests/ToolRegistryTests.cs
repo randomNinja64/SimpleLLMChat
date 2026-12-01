@@ -230,6 +230,46 @@ namespace SimpleLLMChatCLI.Tests
                 }
             });
 
+            // run_in_background is SimpleLLMChat's: a backgroundable tool never receives it.
+            TestRunner.Run("registry.background_argument_stripped", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Setup(server, "fix_stdin"))
+                {
+                    string content = CallTool(server, ws, "fix_stdin", "{\"text\":\"hi\",\"" + BackgroundArgument + "\":false}");
+                    JObject payload = JObject.Parse(content.Substring(content.IndexOf('{')));
+                    TestAssert.Equal("hi", (string)payload["arguments"]["text"], "its own argument kept");
+                    TestAssert.True(payload["arguments"][BackgroundArgument] == null, "ours removed:\n" + content);
+                }
+            });
+
+            // A tool declaring the name itself keeps it: not offered, not stripped, run in the foreground.
+            TestRunner.Run("registry.background_argument_owned_by_tool", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Setup(server, "fix_own_bg"))
+                {
+                    server.EnqueueToolCall("fix_own_bg", "call_own", "{\"" + BackgroundArgument + "\":\"true\"}");
+                    server.EnqueueContent("done");
+                    ProcessResult r = CliProcess.Run(Exe(ws), "--no-banners", ws.Path, "ping\n", 30000);
+                    TestAssert.Equal(0, r.ExitCode, "exit");
+
+                    JObject arg = (JObject)ToolSchema(server.ChatBodies[0], "fix_own_bg")["properties"][BackgroundArgument];
+                    TestAssert.Equal("its own", (string)arg["description"], "the tool's own parameter");
+
+                    string content = null;
+                    foreach (JToken m in Program.MessagesOf(server.ChatBodies[1]))
+                    {
+                        if ((string)m["role"] == "tool")
+                            content = (string)m["content"];
+                    }
+                    TestAssert.True(content != null && content.IndexOf("STDIN:", StringComparison.Ordinal) >= 0,
+                        "ran in the foreground:\n" + content);
+                    JObject payload = JObject.Parse(content.Substring(content.IndexOf('{')));
+                    TestAssert.Equal("true", (string)payload["arguments"][BackgroundArgument], "passed to the tool");
+                }
+            });
+
             TestRunner.Run("registry.timeout_kills_tool", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
