@@ -168,7 +168,8 @@ namespace SimpleLLMChatGUI
         {
             _chatHidden = true;
             chatList.Opacity = 0;
-            Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() =>
+            // Background: after layout and Loaded, but not held off by a chat streaming (as idle is).
+            Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
             {
                 if (!_chatHidden || _session.IsLoading)
                     return;
