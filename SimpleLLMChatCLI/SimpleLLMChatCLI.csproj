@@ -57,7 +57,9 @@
     <Compile Include="ImageEncoder.cs" />
     <Compile Include="JevDecisionClient.cs" />
     <Compile Include="CurlClient.cs" />
+    <Compile Include="CliApproval.cs" />
     <Compile Include="LLMClient.cs" />
+    <Compile Include="LLMClient.Compaction.cs" />
     <Compile Include="LLMClient.Request.cs" />
     <Compile Include="LLMClient.Http.cs" />
     <Compile Include="SseStreamParser.cs" />
