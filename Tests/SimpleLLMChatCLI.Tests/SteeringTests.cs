@@ -149,6 +149,47 @@ namespace SimpleLLMChatCLI.Tests
                 }
             });
 
+            TestRunner.Run("steer.waits_behind_command", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Program.PackageCliWorkspace())
+                using (ManualResetEventSlim gate = new ManualResetEventSlim(false))
+                {
+                    server.StreamDelayMs = 0;
+                    server.EnqueueContent("first-reply");
+                    server.EnqueueContent("second-reply");
+                    server.ReplyGate = gate;
+                    Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
+
+                    using (CliProcess cli = new CliProcess(Path.Combine(ws.Path, "SimpleLLMChatCLI.exe"), "--no-banners", ws.Path))
+                    using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
+                    {
+                        probe.Start();
+                        TestAssert.True(probe.WaitForReady(15000), "ready");
+                        cli.WriteLine("go");
+                        WaitForRequests(server, 1);
+
+                        // Sent during the turn: the message after the command must not jump it.
+                        cli.WriteLine("/reasoning high");
+                        cli.WriteLine("after command");
+                        Thread.Sleep(300);
+                        gate.Set();
+
+                        TestAssert.True(Program.WaitStdoutContains(cli, "second-reply", 20000), "second reply");
+                        cli.WriteLine("/exit");
+                        TestAssert.True(cli.WaitForExit(10000), "exit");
+
+                        List<string> bodies = server.ChatBodies;
+                        TestAssert.Equal(2, bodies.Count, "two requests");
+                        JObject second = JObject.Parse(bodies[1]);
+                        TestAssert.Equal("high", (string)second["reasoning_effort"], "the command ran first");
+                        JArray messages = (JArray)second["messages"];
+                        TestAssert.Equal("after command", (string)messages[messages.Count - 1]["content"], "then the message");
+                        TestAssert.Equal("go|after command", string.Join("|", probe.Users()), "two prompts, no steer");
+                    }
+                }
+            });
+
             TestRunner.Run("steer.approval_takes_only_yes_no", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())

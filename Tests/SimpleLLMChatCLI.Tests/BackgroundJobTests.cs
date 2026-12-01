@@ -173,6 +173,55 @@ namespace SimpleLLMChatCLI.Tests
                     TestAssert.Contains(LastToolContent(bodies[3]), "Started in the background as job 1.", "new chat's job");
                 }
             });
+
+            TestRunner.Run("bg.one_image_per_delivery", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Setup(server))
+                {
+                    server.EnqueueToolCall("fix_wait_image", "call_1", Background);
+                    server.EnqueueToolCall("fix_wait_image", "call_2", Background);
+                    server.EnqueueToolCall("fix_hold", "call_3", "{}");
+                    server.EnqueueContent("image-one");
+                    server.EnqueueContent("image-two");
+
+                    using (CliProcess cli = Start(ws))
+                    {
+                        cli.WriteLine("go");
+                        WaitForRequests(server, 3);
+                        Release(ws, "fix_wait_image");
+                        WaitForWaited(ws, "fix_wait_image", 2);
+                        Thread.Sleep(300);
+                        Release(ws, "fix_hold");
+
+                        TestAssert.True(Program.WaitStdoutContains(cli, "image-two", 20000), "final reply");
+                        cli.WriteLine("/exit");
+                        TestAssert.True(cli.WaitForExit(10000), "exit");
+                    }
+
+                    List<string> bodies = server.ChatBodies;
+                    TestAssert.Equal(5, bodies.Count, "the second image needed its own delivery");
+
+                    // After the tool batch: job 1 and its image only.
+                    JToken first = LastMessage(bodies[3]);
+                    TestAssert.Equal("user", (string)first["role"], "first delivery");
+                    TestAssert.Contains(first.ToString(), "[Background job 1 (fix_wait_image) finished]", "job 1");
+                    TestAssert.True(first.ToString().IndexOf("job 2", StringComparison.Ordinal) < 0, "job 2 waits");
+                    TestAssert.Contains(first.ToString(), "data:image/png;base64,QQ==", "job 1's image");
+
+                    // After the reply: job 2 and its image.
+                    JToken second = LastMessage(bodies[4]);
+                    TestAssert.Equal("user", (string)second["role"], "second delivery");
+                    TestAssert.Contains(second.ToString(), "[Background job 2 (fix_wait_image) finished]", "job 2");
+                    TestAssert.Contains(second.ToString(), "data:image/png;base64,QQ==", "job 2's image");
+                }
+            });
+        }
+
+        private static JToken LastMessage(string body)
+        {
+            JArray messages = Program.MessagesOf(body);
+            return messages[messages.Count - 1];
         }
 
         private static TempWorkspace Setup(FakeOpenAiServer server)
@@ -180,7 +229,7 @@ namespace SimpleLLMChatCLI.Tests
             server.StreamDelayMs = 0;
             TempWorkspace ws = Program.PackageCliWorkspace();
             Program.WriteFixtureTools(ws);
-            Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "fix_wait,fix_hold", "");
+            Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "fix_wait,fix_hold,fix_wait_image", "");
             return ws;
         }
 

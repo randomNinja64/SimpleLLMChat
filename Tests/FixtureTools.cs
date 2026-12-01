@@ -9,7 +9,8 @@ using System.Text;
 /// fix_cwd prints its working directory; fix_image returns text "hi" with a PNG image;
 /// fix_image_err returns text "captured" with a JPEG image and a curl error on stderr;
 /// fix_wait (backgroundable) and fix_hold wait for &lt;name&gt;.flag beside the script, then
-/// add their name as a line to waited.log there and print {"text":"released"}.
+/// add their name as a line to waited.log there and print {"text":"released"};
+/// fix_wait_image (backgroundable) does the same but returns fix_image's result.
 /// Its context injector returns "  injected-context  ".
 /// </summary>
 public static class FixtureTools
@@ -33,13 +34,15 @@ public static class FixtureTools
                 "if \"%~1\"==\"fix_image_err\" goto do_image_err",
                 "if \"%~1\"==\"fix_wait\" goto do_wait",
                 "if \"%~1\"==\"fix_hold\" goto do_wait",
+                "if \"%~1\"==\"fix_wait_image\" goto do_wait",
                 "exit 9",
                 ":do_wait",
+                // No child process to wait with: killing the script must end the wait.
                 "if exist \"%~dp0%~1.flag\" goto wait_done",
-                "ping -n 2 127.0.0.1 >nul",
                 "goto do_wait",
                 ":wait_done",
                 "echo %~1>>\"%~dp0waited.log\"",
+                "if \"%~1\"==\"fix_wait_image\" goto do_image",
                 "echo {\"text\":\"released\"}",
                 "exit 0",
                 ":do_image",
@@ -97,6 +100,7 @@ public static class FixtureTools
             tools.Add(new JObject { ["name"] = "fix_stdin", ["description"] = "fix_stdin", ["backgroundable"] = true });
             tools.Add(new JObject { ["name"] = "fix_wait", ["description"] = "fix_wait", ["backgroundable"] = true });
             tools.Add(new JObject { ["name"] = "fix_hold", ["description"] = "fix_hold" });
+            tools.Add(new JObject { ["name"] = "fix_wait_image", ["description"] = "fix_wait_image", ["backgroundable"] = true });
             tools.Add(new JObject { ["description"] = "no name, ignored" });
 
             JObject manifest = new JObject

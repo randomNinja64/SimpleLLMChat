@@ -70,7 +70,10 @@ namespace SimpleLLMChatCLI
             return line != null && line.TrimStart().StartsWith("/", StringComparison.Ordinal);
         }
 
-        /// <summary>True when a message (not a command) is waiting: it will steer the turn.</summary>
+        /// <summary>
+        /// True when a message waits ahead of any command: it will steer the turn. Messages
+        /// after a command wait for it, as later prompts.
+        /// </summary>
         public static bool HasSteer
         {
             get
@@ -79,6 +82,8 @@ namespace SimpleLLMChatCLI
                 {
                     foreach (string line in _lines)
                     {
+                        if (IsCommand(line))
+                            return false;
                         if (IsSteer(line))
                             return true;
                     }
@@ -166,7 +171,7 @@ namespace SimpleLLMChatCLI
         }
 
         /// <summary>
-        /// Takes every waiting message (commands stay) as one steering message, joined
+        /// Takes the messages waiting ahead of any command as one steering message, joined
         /// by blank lines, since some chat templates reject two user messages in a row.
         /// The GUI's line encoding is undone. Null when none is waiting.
         /// </summary>
@@ -178,8 +183,9 @@ namespace SimpleLLMChatCLI
                 for (int i = 0; i < _lines.Count; i++)
                 {
                     string text = _lines[i];
+                    // Lines after a command wait for it: they run after it, in the order sent.
                     if (IsCommand(text))
-                        continue;
+                        break;
 
                     _lines.RemoveAt(i--);
                     if (text.Trim().Length == 0)
@@ -192,12 +198,16 @@ namespace SimpleLLMChatCLI
             }
         }
 
-        /// <summary>Drops every waiting message (the turn was stopped); commands stay.</summary>
+        /// <summary>
+        /// The turn was stopped: drops the messages that would have steered it (those ahead
+        /// of any command). Commands, and the prompts queued after them, stay.
+        /// </summary>
         public static void DropSteers()
         {
             lock (Sync)
             {
-                _lines.RemoveAll(line => !IsCommand(line));
+                while (_lines.Count > 0 && !IsCommand(_lines[0]))
+                    _lines.RemoveAt(0);
             }
         }
 

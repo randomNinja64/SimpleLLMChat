@@ -83,13 +83,29 @@ namespace SimpleLLMChatCLI
             }
         }
 
-        /// <summary>Results not yet delivered, oldest first; empty when there are none.</summary>
+        /// <summary>
+        /// Results not yet delivered, oldest first; empty when there are none. They go in
+        /// one message, which holds one image, so results with a second image or more wait
+        /// for the next delivery.
+        /// </summary>
         public static List<Result> TakeFinished()
         {
             lock (Sync)
             {
-                List<Result> taken = new List<Result>(_finished);
-                _finished.Clear();
+                List<Result> taken = new List<Result>();
+                bool hasImage = false;
+                for (int i = 0; i < _finished.Count; i++)
+                {
+                    Result result = _finished[i];
+                    if (result.Image != null)
+                    {
+                        if (hasImage)
+                            continue;
+                        hasImage = true;
+                    }
+                    taken.Add(result);
+                    _finished.RemoveAt(i--);
+                }
                 return taken;
             }
         }

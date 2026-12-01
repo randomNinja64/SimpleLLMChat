@@ -242,7 +242,7 @@ public partial class LLMClient
             if (text.Length > 0)
                 text.Append("\n\n");
             text.Append(block);
-            if (message.Image == null && result.Image != null)
+            if (result.Image != null) // at most one (see TakeFinished)
             {
                 message.Image = result.Image;
                 message.ImageMime = result.ImageMime;
