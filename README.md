@@ -1,4 +1,4 @@
-<p align="center">
+﻿<p align="center">
 	<img src="SimpleLLMChatGUI/sllmc.ico" alt="SLLMC Icon" width="120" />
 </p>
 <h3 align="center">SimpleLLMChat</h3>
@@ -8,7 +8,7 @@
 <table>
   <tr>
     <td align="center"><img src="screenshots/gui.png" alt="SimpleLLMChat GUI"><br><sub>The GUI application</sub></td>
-    <td align="center"><img src="screenshots/toolapproval.png" alt="SimpleLLMChat tool call approval prompt"><br><sub>Tool approval prompt</sub></td>
+    <td align="center"><img src="screenshots/tasks.png" alt="Scheduled tasks window"><br><sub>Scheduled tasks</sub></td>
     <td align="center"><img src="screenshots/cli.png" alt="SimpleLLMChat CLI"><br><sub>The CLI application</sub></td>
   </tr>
 </table>
