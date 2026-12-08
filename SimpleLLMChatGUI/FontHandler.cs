@@ -9,11 +9,19 @@ namespace SimpleLLMChatGUI
     {
         public const string CodeBlockFontFamilyKey = "CodeBlockFontFamily";
 
+        // Floor for the UI font size; the system size wins when it is larger.
+        private const double MinUiFontSize = 12;
+
+        /// <summary>
+        /// Sets the window's UI font: the custom family (or the system one) at the larger
+        /// of 12 and the system size. The chat font size setting does not apply here.
+        /// </summary>
         public static void ApplyFontToWindow(Window window)
         {
             if (window == null) return;
             window.FontFamily = TryGetFontFamily(App.Config.Get(AppSettings.CustomFontFamily))
                                 ?? SystemFonts.MessageFontFamily;
+            window.FontSize = Math.Max(MinUiFontSize, SystemFonts.MessageFontSize);
         }
 
         /// <summary>
