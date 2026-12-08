@@ -59,6 +59,15 @@ namespace SimpleLLMChatGUI
             return null;
         }
 
+        /// <summary>
+        /// Icon size for image buttons: 16px at the default font size, growing with it
+        /// so icon buttons keep pace with text buttons. Never smaller than 16px.
+        /// </summary>
+        public static double GetButtonIconSize(int fontSize)
+        {
+            return Math.Max(16, Math.Round(fontSize * 16.0 / AppConstants.DefaultChatFontSize));
+        }
+
         public static void ApplyFontSizeToControl(Control control, int fontSize)
         {
             if (control != null)

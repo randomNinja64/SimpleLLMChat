@@ -174,6 +174,7 @@ namespace SimpleLLMChatGUI
         {
             int fontSize = FontHandler.GetFontSize();
             FontSize = fontSize;
+            Resources["ButtonIconSize"] = FontHandler.GetButtonIconSize(fontSize);
             ChatTurnItemMargin = new Thickness(0, 0, 0,
                 Math.Max(ChatTurnGapMin, Math.Min(ChatTurnGapMax, fontSize + 2)));
             FontHandler.ApplyFontSizeToControl(chatList, fontSize);

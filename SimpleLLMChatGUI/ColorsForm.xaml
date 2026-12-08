@@ -31,9 +31,9 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <Label Content="{Binding Label}" VerticalAlignment="Center"/>
-                            <Button Grid.Column="1" Content="Choose" Height="23"
+                            <Button Grid.Column="1" Content="Choose" MinHeight="23"
                                     Margin="0,0,8,0" Click="ChooseColorButton_Click"/>
-                            <Button Grid.Column="2" Content="Clear" Height="23"
+                            <Button Grid.Column="2" Content="Clear" MinHeight="23"
                                     Margin="0,0,8,0" Click="ClearColorButton_Click"/>
                             <Border Grid.Column="3" Background="{Binding PreviewBrush}"
                                     Width="50" Height="23" BorderBrush="Gray"
@@ -44,9 +44,9 @@
             </ItemsControl>
         </ScrollViewer>
         <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button x:Name="SaveButton" Content="OK" Width="75" Height="23"
+            <Button x:Name="SaveButton" Content="OK" MinWidth="75" MinHeight="23"
                     Margin="0,0,8,0" Click="SaveButton_Click" IsDefault="True"/>
-            <Button x:Name="CancelButton" Content="Cancel" Width="75" Height="23"
+            <Button x:Name="CancelButton" Content="Cancel" MinWidth="75" MinHeight="23"
                     Click="CancelButton_Click" IsCancel="True"/>
         </StackPanel>
     </Grid>

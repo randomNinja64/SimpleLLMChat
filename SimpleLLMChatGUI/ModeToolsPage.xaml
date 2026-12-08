@@ -24,10 +24,10 @@
 
             <Label Content="Tools:"/>
             <WrapPanel Orientation="Horizontal" Margin="0,0,0,5">
-                <Button x:Name="AllAlwaysRunButton" Content="All always run" Height="23" Padding="6,0" Margin="0,0,6,0"/>
-                <Button x:Name="AllAutoButton" Content="All auto" Height="23" Padding="6,0" Margin="0,0,6,0"/>
-                <Button x:Name="AllAskMeButton" Content="All ask me" Height="23" Padding="6,0" Margin="0,0,6,0"/>
-                <Button x:Name="AllOffButton" Content="All off" Height="23" Padding="6,0"/>
+                <Button x:Name="AllAlwaysRunButton" Content="All always run" MinHeight="23" Padding="6,0" Margin="0,0,6,0"/>
+                <Button x:Name="AllAutoButton" Content="All auto" MinHeight="23" Padding="6,0" Margin="0,0,6,0"/>
+                <Button x:Name="AllAskMeButton" Content="All ask me" MinHeight="23" Padding="6,0" Margin="0,0,6,0"/>
+                <Button x:Name="AllOffButton" Content="All off" MinHeight="23" Padding="6,0"/>
             </WrapPanel>
         </StackPanel>
 

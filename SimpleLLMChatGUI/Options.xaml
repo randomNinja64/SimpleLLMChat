@@ -82,9 +82,9 @@
                     <Label Content="Colors:"/>
                     <Button x:Name="ChooseColorsButton"
                             Content="Choose Colors..."
-                            Height="23"
+                            MinHeight="23"
                             HorizontalAlignment="Left"
-                            Width="120"
+                            MinWidth="120"
                             Click="ChooseColorsButton_Click"/>
 
                     <Label Content="Markdown:"/>
@@ -201,8 +201,8 @@
                                  Margin="0,0,6,0"/>
                         <Button Grid.Column="1"
                                 Content="Model List"
-                                Width="80"
-                                Height="23"
+                                MinWidth="80"
+                                MinHeight="23"
                                 Click="JevModelListButton_Click"/>
                     </Grid>
                 </StackPanel>
@@ -245,8 +245,8 @@
                                  Margin="0,0,6,0"/>
                         <Button Grid.Column="1"
                                 Content="Model List"
-                                Width="80"
-                                Height="23"
+                                MinWidth="80"
+                                MinHeight="23"
                                 Click="EmbeddingsModelListButton_Click"/>
                     </Grid>
 
@@ -274,9 +274,9 @@
                            Text=""/>
 
                 <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
-                    <Button x:Name="BuildIndexButton" Content="Index Now" Width="90" Height="23"
+                    <Button x:Name="BuildIndexButton" Content="Index Now" MinWidth="90" MinHeight="23"
                             Margin="0,0,8,0" Click="BuildIndexButton_Click"/>
-                    <Button x:Name="ClearIndexButton" Content="Clear Index" Width="90" Height="23"
+                    <Button x:Name="ClearIndexButton" Content="Clear Index" MinWidth="90" MinHeight="23"
                             Click="ClearIndexButton_Click"/>
                 </StackPanel>
             </StackPanel>
@@ -287,19 +287,19 @@
         <Button x:Name="AddModeButton"
                 AutomationProperties.AutomationId="AddModeButton"
                 Grid.Row="2" Grid.Column="0"
-                Content="Add Mode..." Height="23" Padding="8,0"
+                Content="Add Mode..." MinHeight="23" Padding="8,0"
                 HorizontalAlignment="Left"
                 Click="AddModeButton_Click"/>
         <StackPanel Grid.Row="2" Grid.Column="0" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right">
-            <Button x:Name="BackButton" Content="&lt; Back" Width="75" Height="23"
+            <Button x:Name="BackButton" Content="&lt; Back" MinWidth="75" MinHeight="23"
                         Margin="0,0,2,0" Click="BackButton_Click" Visibility="Collapsed"/>
-            <Button x:Name="NextButton" Content="Next &gt;" Width="75" Height="23"
+            <Button x:Name="NextButton" Content="Next &gt;" MinWidth="75" MinHeight="23"
                         Margin="0,0,8,0" Click="NextButton_Click" Visibility="Collapsed"/>
-            <Button x:Name="SaveButton" Content="OK" Width="75" Height="23"
+            <Button x:Name="SaveButton" Content="OK" MinWidth="75" MinHeight="23"
                         Margin="0,0,8,0" Click="SaveButton_Click" IsDefault="True"/>
-            <Button x:Name="CancelButton" Content="Cancel" Width="75" Height="23"
+            <Button x:Name="CancelButton" Content="Cancel" MinWidth="75" MinHeight="23"
                         Margin="0,0,8,0" Click="CancelButton_Click" IsCancel="True"/>
-            <Button x:Name="ApplyButton" Content="Apply" Width="75" Height="23"
+            <Button x:Name="ApplyButton" Content="Apply" MinWidth="75" MinHeight="23"
                         AutomationProperties.AutomationId="ApplyButton"
                         Click="ApplyButton_Click"/>
         </StackPanel>
