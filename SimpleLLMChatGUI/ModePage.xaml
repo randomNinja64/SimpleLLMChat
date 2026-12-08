@@ -24,13 +24,13 @@
                             AutomationProperties.AutomationId="modeRename"
                             Grid.Column="1"
                             Content="Rename..."
-                            MinWidth="80" MinHeight="23"
+                            Width="80" Height="23"
                             Margin="6,0,0,0"/>
                     <Button x:Name="DeleteButton"
                             AutomationProperties.AutomationId="modeDelete"
                             Grid.Column="2"
                             Content="Delete"
-                            MinWidth="80" MinHeight="23"
+                            Width="80" Height="23"
                             Margin="6,0,0,0"/>
                 </Grid>
             </StackPanel>
@@ -51,8 +51,8 @@
                 <Button x:Name="ModelListButton"
                         Grid.Column="1"
                         Content="Model List"
-                        MinWidth="80"
-                        MinHeight="23"/>
+                        Width="80"
+                        Height="23"/>
             </Grid>
 
             <!-- Items from ReasoningEfforts.Options (ModePage.xaml.cs); Default is the API default. -->

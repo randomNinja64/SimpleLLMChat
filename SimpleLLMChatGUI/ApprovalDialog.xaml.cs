@@ -20,9 +20,7 @@ namespace SimpleLLMChatGUI
         {
             InitializeComponent();
             FontHandler.ApplyFontToWindow(this);
-            int fontSize = FontHandler.GetFontSize();
-            FontSize = fontSize;
-            ArgumentsText.FontSize = fontSize;
+            ArgumentsText.FontSize = FontHandler.GetFontSize();
             ArgumentsText.SetResourceReference(FontFamilyProperty, FontHandler.CodeBlockFontFamilyKey);
 
             ToolNameText.Text = ToolApproval.RunToolPrefix + toolName;

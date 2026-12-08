@@ -56,7 +56,7 @@
         <Button x:Name="NewTaskButton"
                 AutomationProperties.AutomationId="NewTaskButton"
                 Grid.Row="1" Grid.Column="0"
-                Content="New Task..." MinHeight="23" Padding="8,0"
+                Content="New Task..." Height="23" Padding="8,0"
                 HorizontalAlignment="Left"
                 Click="NewTaskButton_Click"/>
 
@@ -83,12 +83,12 @@
                           Foreground="{DynamicResource LabelTextColorBrush}"/>
                 <Button x:Name="SaveButton"
                         AutomationProperties.AutomationId="taskSave"
-                        Grid.Column="2" Content="Save" MinWidth="75" MinHeight="23"
+                        Grid.Column="2" Content="Save" Width="75" Height="23"
                         Margin="6,0,0,0" IsEnabled="False"
                         Click="SaveButton_Click"/>
                 <Button x:Name="RunNowButton"
                         AutomationProperties.AutomationId="taskRunNow"
-                        Grid.Column="3" Content="Run Now" MinWidth="75" MinHeight="23"
+                        Grid.Column="3" Content="Run Now" Width="75" Height="23"
                         Margin="6,0,0,0"
                         Click="RunNowButton_Click"/>
             </Grid>
@@ -107,10 +107,10 @@
                                  AutomationProperties.AutomationId="taskName"/>
                         <Button x:Name="RenameButton" Grid.Column="1" Content="Rename..."
                                 AutomationProperties.AutomationId="taskRename"
-                                MinWidth="80" MinHeight="23" Margin="6,0,0,0" Click="RenameButton_Click"/>
+                                Width="80" Height="23" Margin="6,0,0,0" Click="RenameButton_Click"/>
                         <Button x:Name="DeleteButton" Grid.Column="2" Content="Delete"
                                 AutomationProperties.AutomationId="taskDelete"
-                                MinWidth="80" MinHeight="23" Margin="6,0,0,0" Click="DeleteButton_Click"/>
+                                Width="80" Height="23" Margin="6,0,0,0" Click="DeleteButton_Click"/>
                     </Grid>
 
                     <Label Content="Run:" Margin="0,4,0,0"/>
@@ -178,7 +178,7 @@
                         </Grid.ColumnDefinitions>
                         <TextBox x:Name="OutputFileBox" Height="23"
                                  AutomationProperties.AutomationId="taskOutputFile"/>
-                        <Button Grid.Column="1" Content="Browse..." MinWidth="80" MinHeight="23" Margin="6,0,0,0"
+                        <Button Grid.Column="1" Content="Browse..." Width="80" Height="23" Margin="6,0,0,0"
                                 Click="BrowseOutputFile_Click"/>
                     </Grid>
                     <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
@@ -197,7 +197,7 @@
                         </Grid.ColumnDefinitions>
                         <TextBox x:Name="WorkingDirectoryBox" Height="23"
                                  AutomationProperties.AutomationId="taskWorkingDirectory"/>
-                        <Button Grid.Column="1" Content="Browse..." MinWidth="80" MinHeight="23" Margin="6,0,0,0"
+                        <Button Grid.Column="1" Content="Browse..." Width="80" Height="23" Margin="6,0,0,0"
                                 Click="BrowseWorkingDirectory_Click"/>
                     </Grid>
 
@@ -208,7 +208,7 @@
                     <TextBlock x:Name="LastRunText" Margin="5,3,0,0" TextWrapping="Wrap"
                                AutomationProperties.AutomationId="taskLastRun"
                                Foreground="{DynamicResource LabelTextColorBrush}"/>
-                    <Button x:Name="OpenOutputButton" Content="Open Log" MinWidth="90" MinHeight="23"
+                    <Button x:Name="OpenOutputButton" Content="Open Log" Width="90" Height="23"
                             HorizontalAlignment="Left" Margin="5,6,0,0"
                             Click="OpenOutputButton_Click"/>
                 </StackPanel>

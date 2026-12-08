@@ -58,16 +58,16 @@
                 <Button x:Name="YesButton"
                         AutomationProperties.AutomationId="ApproveButton"
                         Content="_Yes"
-                        MinWidth="75"
-                        MinHeight="23"
+                        Width="75"
+                        Height="23"
                         Margin="8,0,8,0"
                         Click="YesButton_Click"/>
                 <!-- No is the default and the cancel button: Enter or Esc denies. -->
                 <Button x:Name="NoButton"
                         AutomationProperties.AutomationId="DenyButton"
                         Content="_No"
-                        MinWidth="75"
-                        MinHeight="23"
+                        Width="75"
+                        Height="23"
                         IsDefault="True"
                         IsCancel="True"/>
             </StackPanel>
