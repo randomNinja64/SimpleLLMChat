@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
@@ -282,14 +284,36 @@ namespace SimpleLLMChatCLI
             return true;
         }
 
+        [DllImport("kernel32.dll")]
+        private static extern bool SetStdHandle(int stdHandle, IntPtr handle);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr CreateFile(string name, uint access, uint share,
+            IntPtr security, uint disposition, uint flags, IntPtr template);
+
+        // Takes redirected stdin (the GUI's pipe) for this reader and points the process's
+        // stdin at NUL. On Windows XP a read waiting on a pipe blocks other calls on that
+        // handle, such as the GetFileType a DLL's C runtime makes on stdin as it loads (the
+        // first proxy lookup hung on it) and that child processes inheriting stdin make (curl).
+        private static TextReader TakeStdin()
+        {
+            Stream stdin = Console.OpenStandardInput();
+            IntPtr nul = CreateFile("NUL", 0x80000000 /* GENERIC_READ */, 3 /* share read, write */,
+                IntPtr.Zero, 3 /* OPEN_EXISTING */, 0, IntPtr.Zero);
+            if (nul != new IntPtr(-1))
+                SetStdHandle(-10 /* STD_INPUT_HANDLE */, nul);
+            return new StreamReader(stdin, new UTF8Encoding(false));
+        }
+
         private static void ReadStdin()
         {
+            TextReader input = TakeStdin();
             while (true)
             {
                 string line;
                 try
                 {
-                    line = Console.ReadLine();
+                    line = input.ReadLine();
                 }
                 catch (Exception)
                 {
