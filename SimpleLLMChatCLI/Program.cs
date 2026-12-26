@@ -16,7 +16,7 @@ namespace SimpleLLMChatCLI
 
         static void Main(string[] args)
         {
-            Console.InputEncoding = Encoding.UTF8;
+            Console.InputEncoding = new UTF8Encoding(false);
             Console.OutputEncoding = Encoding.UTF8;
             TlsConfig.EnsureModernProtocols();
 
@@ -70,7 +70,8 @@ namespace SimpleLLMChatCLI
 
             try
             {
-                Run(args);
+                using (var registry = new ToolRegistry(Config))
+                    Run(args, registry);
             }
             finally
             {
@@ -116,9 +117,8 @@ namespace SimpleLLMChatCLI
             Config.LoadMode(ModeRegistry.IniPathFor(mode));
         }
 
-        static void Run(string[] args)
+        private static void Run(string[] args, ToolRegistry registry)
         {
-            ToolRegistry registry = new ToolRegistry(Config);
             string toolsDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tools");
             registry.LoadToolsFromDirectory(toolsDir);
 
