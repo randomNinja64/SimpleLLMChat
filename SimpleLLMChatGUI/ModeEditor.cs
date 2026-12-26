@@ -93,7 +93,8 @@ namespace SimpleLLMChatGUI
             toolsPage.AllAutoButton.Click += (s, e) => SelectAll(ToolModeChoice.Auto);
             toolsPage.AllAskMeButton.Click += (s, e) => SelectAll(ToolModeChoice.Manual);
             toolsPage.AllOffButton.Click += (s, e) => SelectAll(ToolModeChoice.Off);
-            BuildToolRows(toolsPage.ToolRows, config);
+            _toolsPage = toolsPage;
+            RefreshTools(config);
 
             Node = new TreeViewItem { Header = name, Tag = _modePage };
             RagNode = new TreeViewItem { Header = "RAG", Tag = ragPage };
@@ -136,8 +137,18 @@ namespace SimpleLLMChatGUI
         /// A row per tool with Always Run / Auto / Ask Me / Off and a timeout box, loaded from
         /// the mode. A tool on both approval lists loads as Auto.
         /// </summary>
-        private void BuildToolRows(StackPanel rows, ConfigHandler config)
+        private readonly ModeToolsPage _toolsPage;
+
+        internal void RefreshTools(ConfigHandler config = null)
         {
+            var rows = _toolsPage.ToolRows;
+            var choices = new Dictionary<string,ToolModeRow>(StringComparer.OrdinalIgnoreCase);
+            foreach (var existing in _toolModeRows) choices[existing.ToolName] = existing;
+            var timeouts = _toolTimeoutControls.ToDictionary(p => p.Key, p => p.Value.Text, StringComparer.OrdinalIgnoreCase);
+            rows.Children.Clear();
+            _toolModeRows.Clear();
+            _toolTimeoutControls.Clear();
+            config = config ?? new ConfigHandler(AppPaths.GlobalSettingsPath, ModeRegistry.IniPathFor(Name));
             if (_availableTools.Count == 0)
             {
                 var empty = new TextBlock { Text = "No tools installed.", Margin = new Thickness(2, 4, 2, 4) };
@@ -152,7 +163,8 @@ namespace SimpleLLMChatGUI
 
             foreach (string displayName in _availableTools)
             {
-                string toolName = BareToolName(displayName);
+                string toolName;
+                if (!_options.McpIds.TryGetValue(displayName, out toolName)) toolName = BareToolName(displayName);
                 string group = _groupPrefix + _toolModeRows.Count;
 
                 var line = new Grid { Margin = new Thickness(0, 1, 0, 1) };
@@ -189,13 +201,20 @@ namespace SimpleLLMChatGUI
                     row.StoredApproval = ToolModeChoice.AlwaysRun;
 
                 bool enabled = enabledTools.Contains(toolName) || enabledTools.Contains(displayName);
-                row.Select(enabled ? row.StoredApproval : ToolModeChoice.Off);
+                ToolModeRow previous;
+                if (choices.TryGetValue(toolName, out previous))
+                {
+                    row.StoredApproval = previous.ApprovalToSave;
+                    row.Select(previous.Selected);
+                }
+                else row.Select(enabled ? row.StoredApproval : ToolModeChoice.Off);
 
                 // A package's page shows while one of its tools is on.
                 row.Off.Checked += (s, e) => UpdatePackageNodes();
                 row.Off.Unchecked += (s, e) => UpdatePackageNodes();
 
                 string timeout = config.GetConfigValue("tooltimeout." + toolName.ToLowerInvariant());
+                if (timeouts.ContainsKey(toolName)) timeout = timeouts[toolName];
                 var timeoutLabel = new TextBlock
                 {
                     Text = "Timeout (s):",
@@ -224,6 +243,7 @@ namespace SimpleLLMChatGUI
                 rows.Children.Add(line);
                 _toolModeRows.Add(row);
             }
+            UpdatePackageNodes();
         }
 
         private static RadioButton MakeToolModeChoice(string text, string group, Grid line, int column)

@@ -103,12 +103,12 @@ namespace SimpleLLMChatCLI
             TextWriter consoleError = Console.Error;
             Program.Pipe = new ChatPipeServer();
             Program.Pipe.Start();
+            var registry = new ToolRegistry(Program.Config);
             try
             {
                 Console.SetOut(output);
                 Console.SetError(output);
 
-                ToolRegistry registry = new ToolRegistry(Program.Config);
                 registry.WorkingDirectoryOverride = workDir;
                 registry.LoadToolsFromDirectory(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tools"));
 
@@ -121,6 +121,7 @@ namespace SimpleLLMChatCLI
             }
             finally
             {
+                registry.Dispose();
                 output.Flush();
                 Console.SetOut(consoleOut);
                 Console.SetError(consoleError);

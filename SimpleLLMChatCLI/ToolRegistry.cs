@@ -9,7 +9,7 @@ using System.Threading.Tasks;
 
 namespace SimpleLLMChatCLI
 {
-    public class ToolRegistry
+    public class ToolRegistry : IDisposable
     {
         public class ToolCall
         {
@@ -41,6 +41,9 @@ namespace SimpleLLMChatCLI
             public List<ToolParameterInfo> Parameters;
             public string ExecutablePath;
             public bool Backgroundable;
+            internal McpServer Server;
+            internal JObject Schema;
+            internal string RemoteName;
         }
 
         // Added to backgroundable tools' schemas, and taken out of their arguments before they run.
@@ -50,6 +53,16 @@ namespace SimpleLLMChatCLI
         public bool AllowBackground { get; set; }
 
         private readonly Dictionary<string, ToolDefinition> Tools = new Dictionary<string, ToolDefinition>(StringComparer.OrdinalIgnoreCase);
+
+        private readonly Dictionary<McpServer, McpClient> connections = new Dictionary<McpServer, McpClient>();
+
+        public void Dispose() => CloseConnections();
+
+        internal void CloseConnections()
+        {
+            foreach (var client in connections.Values) client.Dispose();
+            connections.Clear();
+        }
 
         // Context injectors declared by manifests via the "context_injector" field (executablePath -> commandName).
         private readonly Dictionary<string, string> contextInjectorsByExecutable = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -92,6 +105,7 @@ namespace SimpleLLMChatCLI
         /// </summary>
         public void Clear()
         {
+            CloseConnections();
             Tools.Clear();
             contextInjectorsByExecutable.Clear();
             optionDefaults.Clear();
@@ -114,6 +128,38 @@ namespace SimpleLLMChatCLI
                         "Skipping tool manifest '" + jsonFile + "': " + ex.Message);
                 }
             }
+            if (config == null) return;
+            try
+            {
+                var enabled = config.GetList(AppSettings.EnabledTools);
+                foreach (var server in new McpConfig(AppPaths.DataRoot).Servers)
+                {
+                    if (!enabled.Exists(n => n.StartsWith(server.Name + "__", StringComparison.OrdinalIgnoreCase))) continue;
+                    try
+                    {
+                        JArray tools = server.Cached();
+                        if (tools.Count == 0)
+                        {
+                            var discovery = new McpClient(server);
+                            tools = discovery.Run(30, discovery.Discover);
+                            connections[server] = discovery;
+                        }
+                        foreach (JObject tool in tools)
+                        {
+                            string remote = (string)tool["name"];
+                            string id = server.ToolId(remote);
+                            if (Tools.ContainsKey(id)) continue;
+                            Tools[id] = new ToolDefinition {
+                                Name = id, RemoteName = remote, Server = server,
+                                Schema = (JObject)tool["inputSchema"], Description = (string)tool["description"] ?? remote,
+                                Parameters = new List<ToolParameterInfo>()
+                            };
+                        }
+                    }
+                    catch (Exception ex) { Console.Error.WriteLine("MCP " + server.Name + ": " + ex.Message); }
+                }
+            }
+            catch (Exception) { Console.Error.WriteLine("Check the MCP server definitions in mcp.json."); }
         }
 
         /// <summary>
@@ -273,7 +319,7 @@ namespace SimpleLLMChatCLI
                 {
                     ["name"] = def.Name,
                     ["description"] = def.Description,
-                    ["parameters"] = parameters
+                    ["parameters"] = def.Schema ?? parameters
                 };
 
                 JObject tool = new JObject
@@ -483,6 +529,46 @@ namespace SimpleLLMChatCLI
             }
         }
 
+        private ToolResult ExecuteMcp(ToolDefinition def, string arguments, int seconds)
+        {
+            McpClient client;
+            bool connect = !connections.TryGetValue(def.Server, out client);
+            if (connect) connections[def.Server] = client = new McpClient(def.Server);
+            JObject reply;
+            try
+            {
+                Cancel.OnAbort(client.Dispose);
+                reply = client.Run(seconds, () => {
+                    if (connect) client.Discover();
+                    return client.Call(def.RemoteName, arguments);
+                });
+            }
+            catch
+            {
+                connections.Remove(def.Server);
+                throw;
+            }
+            finally { Cancel.OnAbort(() => { }); }
+            var text = new StringBuilder();
+            string image = null, mime = null;
+            foreach (JObject block in reply["content"] as JArray ?? new JArray())
+            {
+                if ((string)block["type"] == "text") text.AppendLine((string)block["text"]);
+                else if ((string)block["type"] == "image" && image == null)
+                {
+                    image = (string)block["data"];
+                    mime = (string)block["mimeType"];
+                }
+            }
+            if (reply["structuredContent"] != null)
+            {
+                string json = reply["structuredContent"].ToString(Newtonsoft.Json.Formatting.None);
+                if (text.ToString().Trim() != json) text.AppendLine(json);
+            }
+            return new ToolResult(def.Name, text.ToString(), (bool?)reply["isError"] == true ? 1 : 0)
+                { Image = image, ImageMime = mime };
+        }
+
         /// <summary>A finished tool process's result: its stdout (text and any image), and stderr.</summary>
         private static ToolResult FromProcess(string name, ToolProcessResult process)
         {
@@ -505,6 +591,7 @@ namespace SimpleLLMChatCLI
             {
                 int timeoutSecs;
                 int.TryParse(config.GetConfigValue("tooltimeout." + toolName.ToLowerInvariant()), out timeoutSecs);
+                if (def.Server != null) return ExecuteMcp(def, arguments, timeoutSecs);
                 ToolProcessResult result = RunToolProcess(def.ExecutablePath, toolName, BuildStdinPayload(ToolArguments(def, arguments)),
                     timeoutSecs > 0 ? timeoutSecs * 1000 : 0, ResolveWorkingDirectory(), null);
 

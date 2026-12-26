@@ -281,6 +281,7 @@ namespace SimpleLLMChatCLI
         private void Clear()
         {
             BackgroundJobs.Reset();
+            _registry.CloseConnections();
             _conversation.Clear();
             _client.ResetContextInjections();
             _client.ReasoningEffort = ReasoningEfforts.FromConfig(Program.Config);
@@ -492,6 +493,7 @@ namespace SimpleLLMChatCLI
         private void Restore(List<LLMClient.ChatMessage> loaded, string title, string sessionPath)
         {
             BackgroundJobs.Reset();
+            _registry.CloseConnections();
             _conversation.Clear();
             _conversation.AddRange(loaded);
             _client.ResetContextInjections();
