@@ -368,7 +368,7 @@
                         Margin="0,0,8,0" Click="SaveButton_Click" IsDefault="True"/>
             <Button x:Name="CancelButton" Content="Cancel" Width="75" Height="23"
                         Margin="0,0,8,0" Click="CancelButton_Click" IsCancel="True"/>
-            <Button x:Name="ApplyButton" Content="Apply" Width="75" Height="23"
+            <Button x:Name="ApplyButton" IsEnabled="False" Content="Apply" Width="75" Height="23"
                         AutomationProperties.AutomationId="ApplyButton"
                         Click="ApplyButton_Click"/>
         </StackPanel>

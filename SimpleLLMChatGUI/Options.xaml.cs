@@ -5,7 +5,9 @@ using System.IO;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace SimpleLLMChatGUI
 {
@@ -124,6 +126,26 @@ namespace SimpleLLMChatGUI
             IndexingStatusHub.Updated += OnIndexingStatusUpdated;
             RefreshIndexingStatusUi();
             Closed += Options_Closed;
+
+            // Wait for the initial bindings to populate the controls.
+            if (_setupMode) return;
+            Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(() =>
+            {
+                ContentGrid.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler(SettingsChanged), true);
+                ContentGrid.AddHandler(PasswordBox.PasswordChangedEvent, new RoutedEventHandler(SettingsChanged), true);
+                ContentGrid.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler(SettingsChanged), true);
+                ContentGrid.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler(SettingsChanged), true);
+                ContentGrid.AddHandler(ToggleButton.UncheckedEvent, new RoutedEventHandler(SettingsChanged), true);
+            }));
+        }
+
+        private void SettingsChanged(object sender, RoutedEventArgs e)
+        {
+            // Mode renames take effect immediately.
+            if (e.OriginalSource is TextBox box && box.IsReadOnly)
+                return;
+
+            ApplyButton.IsEnabled = true;
         }
 
         // --- Buttons ---
@@ -160,6 +182,7 @@ namespace SimpleLLMChatGUI
                 return false;
             }
 
+            ApplyButton.IsEnabled = false;
             if (Applied != null)
                 Applied();
             return true;

@@ -249,6 +249,7 @@ namespace SimpleLLMChatGUI
                 StoreServer();
                 servers.Add(new McpServer { Name = "Server" + (servers.Count + 1), Transport = "http" });
                 ShowServers(servers.Count - 1);
+                ApplyButton.IsEnabled = true;
             }
             catch (Exception ex) { McpStatus.Text = ex.Message; }
         }
@@ -257,6 +258,7 @@ namespace SimpleLLMChatGUI
         {
             if (selectedServer < 0) return;
             servers.RemoveAt(selectedServer);
+            ApplyButton.IsEnabled = true;
             ShowServers(servers.Count - 1);
             RefreshMcpRows();
         }
