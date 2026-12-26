@@ -16,6 +16,7 @@ namespace SimpleLLMChatGUI
         private string _toolOutputDisplayModeText;
         private bool _markdownParsing;
         private bool _showDocStatus;
+        private bool _alwaysOnTop;
         private bool _showChatStatus;
         private string _codeFontFamily;
         private string _customFontFamily;
@@ -48,6 +49,7 @@ namespace SimpleLLMChatGUI
         public string ToolOutputDisplayModeText { get => _toolOutputDisplayModeText; set => Set(ref _toolOutputDisplayModeText, value, nameof(ToolOutputDisplayModeText)); }
         public bool MarkdownParsing { get => _markdownParsing; set => Set(ref _markdownParsing, value, nameof(MarkdownParsing)); }
         public bool ShowDocStatus { get => _showDocStatus; set => Set(ref _showDocStatus, value, nameof(ShowDocStatus)); }
+        public bool AlwaysOnTop { get => _alwaysOnTop; set => Set(ref _alwaysOnTop, value, nameof(AlwaysOnTop)); }
         public bool ShowChatStatus { get => _showChatStatus; set => Set(ref _showChatStatus, value, nameof(ShowChatStatus)); }
         public string CodeFontFamily { get => _codeFontFamily; set => Set(ref _codeFontFamily, value, nameof(CodeFontFamily)); }
         public string CustomFontFamily { get => _customFontFamily; set => Set(ref _customFontFamily, value, nameof(CustomFontFamily)); }
@@ -82,6 +84,7 @@ namespace SimpleLLMChatGUI
             ToolOutputDisplayModeText = AppSettings.ToolOutputDisplay.Default.ToString();
             MarkdownParsing = AppSettings.MarkdownParsing.Default;
             ShowDocStatus = AppSettings.ShowDocStatus.Default;
+            AlwaysOnTop = AppSettings.AlwaysOnTop.Default;
             ShowChatStatus = AppSettings.ShowChatStatus.Default;
             CodeFontFamily = AppSettings.CodeBlockFontFamily.Default;
             CustomFontFamily = AppSettings.CustomFontFamily.Default;
@@ -110,6 +113,7 @@ namespace SimpleLLMChatGUI
             ToolOutputDisplayModeText = config.Get(AppSettings.ToolOutputDisplay).ToString();
             MarkdownParsing = config.Get(AppSettings.MarkdownParsing);
             ShowDocStatus = config.Get(AppSettings.ShowDocStatus);
+            AlwaysOnTop = config.Get(AppSettings.AlwaysOnTop);
             ShowChatStatus = config.Get(AppSettings.ShowChatStatus);
             CodeFontFamily = config.Get(AppSettings.CodeBlockFontFamily);
             CustomFontFamily = config.Get(AppSettings.CustomFontFamily);
@@ -144,6 +148,7 @@ namespace SimpleLLMChatGUI
             values[AppSettings.FontSize.Key] = Number(ChatFontSize);
             values[AppSettings.MarkdownParsing.Key] = Flag(MarkdownParsing);
             values[AppSettings.ShowDocStatus.Key] = Flag(ShowDocStatus);
+            values[AppSettings.AlwaysOnTop.Key] = Flag(AlwaysOnTop);
             values[AppSettings.ShowChatStatus.Key] = Flag(ShowChatStatus);
             values[AppSettings.ThinkingDisplay.Key] = (ThinkingDisplayModeText ?? AppSettings.ThinkingDisplay.DefaultText).ToLowerInvariant();
             values[AppSettings.ToolCallDisplay.Key] = (ToolCallDisplayModeText ?? AppSettings.ToolCallDisplay.DefaultText).ToLowerInvariant();

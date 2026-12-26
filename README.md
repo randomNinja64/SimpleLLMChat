@@ -84,6 +84,7 @@ Below is a reference of the available INI keys within the application's setting 
 The options available within the INI files are as follows:
 
 **Appearance**
+- `alwaysontop`: Enables/disables keeping the chat window over other windows (`1` or `0`, default off)
 - `assistantname` *(mode)*: Display name for assistant responses (default `LLM`)
 - `codeblockfontfamily`: Font used for rendering code blocks in the GUI
 - `customfontfamily`: Font used for all non-code block text in the GUI

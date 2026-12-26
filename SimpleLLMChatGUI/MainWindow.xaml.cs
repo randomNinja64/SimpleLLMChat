@@ -67,6 +67,7 @@ namespace SimpleLLMChatGUI
 
             FontHandler.ApplyFontToWindow(this);
             FontHandler.ApplyCodeBlockFontFamily();
+            Topmost = App.Config.Get(AppSettings.AlwaysOnTop);
             LoadAndApplyFontSize();
             LoadAndApplyColors();
             UpdateReasoningEffortLabel();
@@ -457,6 +458,7 @@ namespace SimpleLLMChatGUI
             App.LoadSettings();
             FontHandler.ApplyFontToWindow(this);
             FontHandler.ApplyCodeBlockFontFamily();
+            Topmost = App.Config.Get(AppSettings.AlwaysOnTop);
             LoadAndApplyFontSize();
             LoadAndApplyColors();
             if (tokenTracker != null)

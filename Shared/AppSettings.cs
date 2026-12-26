@@ -76,6 +76,7 @@ public static class AppSettings
     public static readonly Setting<bool> MarkdownParsing = Def(SectionAppearance, "markdownparsing", Global, true);
     public static readonly Setting<bool> ShowDocStatus = Def(SectionAppearance, "showdocstatus", Global, true);
     public static readonly Setting<bool> ShowJevConfidence = Def(SectionAppearance, "showjevconfidence", Global, true);
+    public static readonly Setting<bool> AlwaysOnTop = Def(SectionAppearance, "alwaysontop", Global, false);
     public static readonly Setting<bool> ShowChatStatus = Def(SectionAppearance, "showchatstatus", Global, true);
     public static readonly Setting<ChatBlockDisplayMode> ThinkingDisplay = Def(SectionAppearance, "thinkingdisplay", Global, ChatBlockDisplayMode.Collapsed);
     public static readonly Setting<ChatBlockDisplayMode> ToolCallDisplay = Def(SectionAppearance, "toolcalldisplay", Global, ChatBlockDisplayMode.Collapsed);

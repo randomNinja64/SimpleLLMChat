@@ -150,6 +150,12 @@
                             Width="120"
                             Click="ChooseColorsButton_Click"/>
 
+                    <Label Content="Window:"/>
+                    <CheckBox x:Name="AlwaysOnTopCheckBox"
+                              Content="Always on top"
+                              IsChecked="{Binding AlwaysOnTop, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,4,0,4"/>
+
                     <Label Content="Markdown:"/>
                     <CheckBox x:Name="MarkdownParsingCheckBox"
                               Content="Enable Markdown Parsing"
