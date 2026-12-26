@@ -123,6 +123,9 @@
     <Compile Include="..\Shared\JsonHttpClient.cs">
       <Link>Shared\JsonHttpClient.cs</Link>
     </Compile>
+    <Compile Include="..\Shared\Mcp*.cs">
+      <Link>Shared\%(Filename)%(Extension)</Link>
+    </Compile>
     <Compile Include="..\Shared\CurlHttpsClient.cs">
       <Link>Shared\CurlHttpsClient.cs</Link>
     </Compile>
@@ -228,6 +231,7 @@
     <Compile Include="ChatTurnView.cs" />
     <Compile Include="MarkdownHandler.cs" />
     <Compile Include="ModelsClient.cs" />
+    <Compile Include="Options.Mcp.cs" />
     <Compile Include="Options.xaml.cs">
       <DependentUpon>Options.xaml</DependentUpon>
     </Compile>

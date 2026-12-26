@@ -403,6 +403,11 @@ SimpleLLMChatGUI/Resources/Thumbs.db
 /SimpleLLMChat
 /Tests-Build
 
+# Local MCP settings and credentials
+mcp.json
+mcp-oauth-tokens.json
+mcp-oauth-tokens.json.*
+
 # Optional local tool binaries for build.bat / build-tests.bat (keep folder via .gitkeep)
 /deps/*
 !/deps/.gitkeep

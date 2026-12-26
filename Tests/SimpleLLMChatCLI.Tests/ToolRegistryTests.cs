@@ -35,7 +35,7 @@ namespace SimpleLLMChatCLI.Tests
         /// Has the model call <paramref name="tool"/> with <paramref name="arguments"/> and
         /// returns the result the CLI sent back: the tool message of the next request.
         /// </summary>
-        private static string CallTool(FakeOpenAiServer server, TempWorkspace ws, string tool, string arguments,
+        internal static string CallTool(FakeOpenAiServer server, TempWorkspace ws, string tool, string arguments,
             string workingDirectory = null)
         {
             int before = server.ChatBodies.Count;

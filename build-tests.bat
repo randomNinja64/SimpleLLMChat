@@ -109,6 +109,7 @@ call :CopyIfExists "%ROOT%deps\pcre3.dll" "%TESTBUILD%\FileTools.Tests\pcre3.dll
 call :CopyIfExists "%ROOT%deps\regex2.dll" "%TESTBUILD%\FileTools.Tests\regex2.dll"
 
 call :CopyIfExists "%ROOT%deps\curl.exe" "%TESTBUILD%\WebTools.Tests\curl.exe"
+call :CopyIfExists "%ROOT%deps\curl.exe" "%TESTBUILD%\SimpleLLMChatCLI.Tests\curl.exe"
 
 call :CopyIfExists "%ROOT%deps\curl-ca-bundle.crt" "%TESTBUILD%\WebTools.Tests\curl-ca-bundle.crt"
 

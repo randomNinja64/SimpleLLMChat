@@ -647,6 +647,143 @@ namespace SimpleLLMChatGUI.Tests
 
         private static void OtherTests()
         {
+            TestRunner.Run("gui.mcp_authentication", () =>
+            {
+                using (var model = new FakeOpenAiServer())
+                using (var ws = Program.PackageGuiWorkspace())
+                {
+                    Program.WriteGuiIni(ws.Path, model.BaseUrl + "/v1");
+                    using (var gui = new GuiDriver(ws.Path))
+                    {
+                        gui.WaitUntilReady(30000);
+                        var options = gui.OpenOptions(Wait);
+                        GuiDriver.SelectTreeItem(options, "MCP");
+                        GuiDriver.Click(options, "Add");
+                        TestAssert.Equal("Auto (HTTP/SSE)", GuiDriver.ComboSelection(options, "McpTransport"), "new server transport");
+                        GuiDriver.SelectComboItem(options, "McpTransport", "Streamable HTTP");
+                        GuiDriver.SetText(options, "McpUrl", "https://example.org/mcp");
+                        TestAssert.Equal("None", GuiDriver.ComboSelection(options, "McpAuth"), "default authentication");
+                        TestAssert.True(!GuiDriver.IsShown(options, "McpStatus"), "empty status row collapsed");
+                        var refresh = options.FindFirst(TreeScope.Descendants,
+                            new PropertyCondition(AutomationElement.NameProperty, "Test/Refresh Tools"));
+                        var list = options.FindFirst(TreeScope.Descendants,
+                            new PropertyCondition(AutomationElement.AutomationIdProperty, "McpList"));
+                        TestAssert.True(!refresh.Current.IsOffscreen &&
+                            refresh.Current.BoundingRectangle.Bottom <= list.Current.BoundingRectangle.Bottom + 1,
+                            "refresh button visible in server row without scrolling");
+                        GuiDriver.SelectComboItem(options, "McpAuth", "Bearer token");
+                        TestAssert.True(GuiDriver.IsShown(options, "McpBearer"), "bearer field");
+                        GuiDriver.SelectComboItem(options, "McpAuth", "OAuth");
+                        TestAssert.True(!GuiDriver.IsShown(options, "McpBearer"), "bearer hidden");
+                        TestAssert.True(!GuiDriver.IsEnabled(options, "McpSignOut"), "no credentials to clear");
+                        // Leave discovery pending so the button can cancel without launching a browser.
+                        string url;
+                        using (var pending = TestHttpListener.StartLoopback(out url))
+                        {
+                            GuiDriver.SetText(options, "McpUrl", url + "/mcp");
+                            var button = options.FindFirst(TreeScope.Descendants,
+                                new PropertyCondition(AutomationElement.AutomationIdProperty, "McpAuthenticate"));
+                            GuiDriver.Click(options, "McpAuthenticate");
+                            TestAssert.True(SpinWait.SpinUntil(() => button.Current.Name == "Cancel", 5000), "cancel available");
+                            GuiDriver.Click(options, "McpAuthenticate");
+                            TestAssert.True(SpinWait.SpinUntil(() => button.Current.Name == "Authenticate", 5000), "canceled");
+                        }
+                        GuiDriver.SetText(options, "McpUrl", "https://example.org/mcp");
+                        // Advanced fields are editable without expanding a section.
+                        GuiDriver.SetText(options, "McpId", "demo-client");
+                        GuiDriver.Click(options, "OK");
+                        TestAssert.True(GuiDriver.WaitForClosed(options, Wait), "saved");
+                        options = gui.OpenOptions(Wait);
+                        GuiDriver.SelectTreeItem(options, "MCP");
+                        TestAssert.Equal("OAuth", GuiDriver.ComboSelection(options, "McpAuth"), "OAuth restored");
+                        var config = new ConfigHandler(Path.Combine(ws.Path, "globalsettings.ini"), Program.DefaultModeIni(ws.Path));
+                        TestAssert.Equal("demo-client", new McpConfig(config).Servers[0].ClientId, "client ID saved");
+                        GuiDriver.Click(options, "Cancel");
+                        TestAssert.True(GuiDriver.WaitForClosed(options, Wait), "closed before loading tokens");
+                        var file = new McpConfig(config);
+                        var server = file.Servers[0];
+                        server.ClientId = null;
+                        file.Save();
+                        var tokens = new JObject {
+                            [server.Name] = new JObject {
+                                ["identity"] = server.Identity, ["client_id"] = "registered-client",
+                                ["endpoint"] = "https://example.org/token", ["resource"] = server.Url,
+                                ["expires_at"] = DateTime.UtcNow.AddHours(1).ToString("o"),
+                                ["access_token"] = "sample-access", ["refresh_token"] = "sample-refresh"
+                            }
+                        };
+                        File.WriteAllText(ws.Combine("mcp-oauth-tokens.json"), tokens.ToString());
+                        options = gui.OpenOptions(Wait);
+                        GuiDriver.SelectTreeItem(options, "MCP");
+                        TestAssert.Equal("", GuiDriver.GetValue(options, "McpId"), "manual override stays blank");
+                        TestAssert.Equal("registered-client", GuiDriver.GetValue(options, "McpIdHint"), "automatic ID hint");
+                        GuiDriver.SetText(options, "McpId", "manual-id");
+                        TestAssert.Equal("", GuiDriver.GetValue(options, "McpIdHint"), "override clears hint");
+                        TestAssert.True(!GuiDriver.IsEnabled(options, "McpSignOut"), "override has no saved login");
+                        GuiDriver.Click(options, "Cancel");
+                    }
+                }
+            });
+
+            TestRunner.Run("gui.mcp_settings", () =>
+            {
+                using (var model = new FakeOpenAiServer())
+                using (var ws = Program.PackageGuiWorkspace())
+                {
+                    Program.WriteGuiIni(ws.Path, model.BaseUrl + "/v1");
+                    using (var gui = new GuiDriver(ws.Path))
+                    {
+                        gui.WaitUntilReady(30000);
+                        var options = gui.OpenOptions(Wait);
+                        GuiDriver.SelectTreeItem(options, "MCP");
+                        TestAssert.Equal("(none)", GuiDriver.ComboSelection(options, "McpList"), "empty server list");
+                        GuiDriver.Click(options, "Add");
+                        GuiDriver.SelectComboItem(options, "McpTransport", "stdio");
+                        GuiDriver.SetText(options, "McpName", "Demo");
+                        GuiDriver.SetText(options, "McpCommand", "example.exe");
+                        GuiDriver.SetText(options, "McpArgs", "--folder\r\nC:\\My Files");
+                        GuiDriver.SetText(options, "McpEnv", "LEVEL=debug\r\nTOKEN=x=y");
+                        GuiDriver.Click(options, "OK");
+                        TestAssert.True(GuiDriver.WaitForClosed(options, Wait), "MCP settings saved");
+                        var config = new ConfigHandler(Path.Combine(ws.Path, "globalsettings.ini"), Program.DefaultModeIni(ws.Path));
+                        TestAssert.True(File.Exists(Path.Combine(ws.Path, "mcp.json")), "separate MCP file");
+                        TestAssert.True(!File.ReadAllText(Path.Combine(ws.Path, "globalsettings.ini")).Contains("mcpservers="), "no embedded servers");
+                        var server = new McpConfig(config).Servers[0];
+                        TestAssert.Equal("Demo", server.Name, "server");
+                        TestAssert.Equal("example.exe", server.Command, "command");
+                        TestAssert.Equal(@"C:\My Files", server.Arguments[1], "one argument with spaces");
+                        TestAssert.Equal("x=y", server.Environment["TOKEN"], "split at first equals");
+                        TestAssert.True(!config.GetAllValues().ContainsKey("mcpservers"), "private to MCP");
+                        server.Save(".json", Encoding.UTF8.GetBytes("{\"name\":\"Demo\",\"tools\":[{\"name\":\"search\",\"inputSchema\":{\"type\":\"object\"}}]}"));
+                        options = gui.OpenOptions(Wait);
+                        GuiDriver.SelectTreeItem(options, "Tools");
+                        var name = options.FindFirst(TreeScope.Descendants,
+                            new PropertyCondition(AutomationElement.NameProperty, "Demo/search"));
+                        TestAssert.True(name != null, "server/tool row");
+                        var row = TreeWalker.RawViewWalker.GetParent(name);
+                        var off = row.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, "Off"));
+                        TestAssert.True(((SelectionItemPattern)off.GetCurrentPattern(SelectionItemPattern.Pattern)).Current.IsSelected, "off by default");
+                        var ask = row.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, "Ask Me"));
+                        ((SelectionItemPattern)ask.GetCurrentPattern(SelectionItemPattern.Pattern)).Select();
+                        GuiDriver.Click(options, "OK");
+                        TestAssert.True(GuiDriver.WaitForClosed(options, Wait), "mode saved");
+                        config.LoadMode(Program.DefaultModeIni(ws.Path));
+                        TestAssert.True(config.GetList(AppSettings.EnabledTools).Contains("Demo__search"), "prefixed identifier");
+                        TestAssert.True(config.GetList(AppSettings.ToolsRequiringApproval).Contains("Demo__search"), "approval");
+                        options = gui.OpenOptions(Wait);
+                        GuiDriver.SelectTreeItem(options, "MCP");
+                        TestAssert.Equal("Demo", GuiDriver.GetValue(options, "McpName"), "reload");
+                        TestAssert.Equal("stdio", GuiDriver.ComboSelection(options, "McpTransport"), "saved transport");
+                        GuiDriver.Click(options, "Remove");
+                        TestAssert.Equal("(none)", GuiDriver.ComboSelection(options, "McpList"), "empty server list");
+                        GuiDriver.Click(options, "OK");
+                        TestAssert.True(GuiDriver.WaitForClosed(options, Wait), "removal saved");
+                        config.LoadConfig(Path.Combine(ws.Path, "globalsettings.ini"));
+                        TestAssert.Equal(0, new McpConfig(config).Servers.Count, "removed");
+                    }
+                }
+            });
+
             TestRunner.Run("gui.settings_written_by_scope", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())

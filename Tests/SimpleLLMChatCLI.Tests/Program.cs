@@ -12,6 +12,7 @@ namespace SimpleLLMChatCLI.Tests
     {
         static int Main(string[] args)
         {
+            if (args.Length == 1 && args[0] == "--mock-mcp") return McpTests.Serve();
             // Started by a ConsoleSession to type into and read another program's console.
             if (args.Length == 2 && args[0] == ConsoleDriver.Flag)
                 return ConsoleDriver.Run(int.Parse(args[1]));
@@ -26,6 +27,7 @@ namespace SimpleLLMChatCLI.Tests
             // Black-box tests: the packaged CLI, driven through its arguments, stdin, the
             // chat pipe and the GUI's stop event, against the fake OpenAI server.
             StreamingTests.Run();
+            McpTests.Run();
             ToolRegistryTests.Run();
             RagTests.Run();
             ModeTests.Run();

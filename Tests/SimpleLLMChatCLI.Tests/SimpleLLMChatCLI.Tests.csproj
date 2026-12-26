@@ -43,6 +43,7 @@
   <ItemGroup>
     <Compile Include="Program.cs" />
     <Compile Include="StreamingTests.cs" />
+    <Compile Include="McpTests.cs" />
     <Compile Include="ToolRegistryTests.cs" />
     <Compile Include="RagTests.cs" />
     <Compile Include="CliHttpTests.cs" />
@@ -100,6 +101,9 @@
     </Compile>
     <Compile Include="..\..\Shared\TlsCurlFallback.cs">
       <Link>Shared\TlsCurlFallback.cs</Link>
+    </Compile>
+    <Compile Include="..\..\Shared\Mcp*.cs">
+      <Link>Shared\%(Filename)%(Extension)</Link>
     </Compile>
     <Compile Include="..\..\Shared\CurlHttpsClient.cs">
       <Link>Shared\CurlHttpsClient.cs</Link>
