@@ -57,6 +57,7 @@ namespace SimpleLLMChatCLI
     internal class ContentOnlySink : StreamSink
     {
         private bool _inThink;
+        protected MarkdownColors Colors;
 
         // Some models inline <think>...</think> in their content. The terminal
         // shows the tags as sent; pipe clients get a thinking block instead.
@@ -68,11 +69,11 @@ namespace SimpleLLMChatCLI
                 int at = text.IndexOf(tag, StringComparison.OrdinalIgnoreCase);
                 if (at < 0)
                 {
-                    ChatOutput.Write(text);
+                    ChatOutput.Write(text, true, _inThink ? null : Colors);
                     return;
                 }
 
-                ChatOutput.Write(text.Substring(0, at));
+                ChatOutput.Write(text.Substring(0, at), true, _inThink ? null : Colors);
                 if (_inThink)
                     ChatOutput.EndBlock(text.Substring(at, tag.Length));
                 else
@@ -114,6 +115,7 @@ namespace SimpleLLMChatCLI
         public ConsoleSink(TurnSettings settings)
         {
             _settings = settings;
+            Colors = MarkdownColors.ForConsole();
         }
 
         public override bool ShowsReasoning
@@ -258,7 +260,9 @@ namespace SimpleLLMChatCLI
 
         public override void EndResponse()
         {
+            if (Colors != null) Colors.FlushPending();
             base.EndResponse();
+            Colors = MarkdownColors.ForConsole();
             CloseToolCall();
             _toolCallSuppressed = false;
         }

@@ -75,7 +75,7 @@ namespace SimpleLLMChatCLI
         /// (input prompts, block tags): pipe clients draw their own prompts and
         /// receive block events.
         /// </summary>
-        public static void Write(string text, bool toPipe = true)
+        public static void Write(string text, bool toPipe = true, MarkdownColors colors = null)
         {
             if (string.IsNullOrEmpty(text))
                 return;
@@ -128,9 +128,10 @@ namespace SimpleLLMChatCLI
                 // Flushes: when stdout is a pipe (GUI ProcessHandler), the default buffer
                 // can hold several KB — short tool-call markers then arrive as one clump.
                 // Flushing makes streaming match NyoCoder's direct UI callback.
-                ConsoleInput.Write(Console.Out, sb.ToString());
+                string output = sb.ToString();
+                MarkdownColors.WriteConsole(output, colors);
                 if (toPipe)
-                    Publish(ChatPipe.TextPrefix + ChatPipe.EncodePipeArg(sb.ToString()));
+                    Publish(ChatPipe.TextPrefix + ChatPipe.EncodePipeArg(output));
             }
         }
 

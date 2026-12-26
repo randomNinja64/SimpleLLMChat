@@ -46,6 +46,7 @@
     <Compile Include="BackgroundJobs.cs" />
     <Compile Include="Cancel.cs" />
     <Compile Include="ChatOutput.cs" />
+    <Compile Include="MarkdownColors.cs" />
     <Compile Include="ChatHistory.cs" />
     <Compile Include="ChatSession.cs" />
     <Compile Include="TaskRunner.cs" />
