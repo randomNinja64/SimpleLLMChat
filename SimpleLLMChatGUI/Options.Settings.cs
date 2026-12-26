@@ -166,6 +166,7 @@ namespace SimpleLLMChatGUI
             values[AppSettings.JevModel.Key] = JevModel;
             values[AppSettings.ShowJevConfidence.Key] = Flag(ShowJevConfidence);
 
+            SaveMcp();
             SettingsIniWriter.Write(App.ConfigFilePath, SettingScope.Global, values);
         }
 
