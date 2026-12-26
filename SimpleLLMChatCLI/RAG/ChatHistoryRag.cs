@@ -146,7 +146,7 @@ namespace SimpleLLMChatCLI.RAG
                 }
             }
             if (text != null)
-                yield return Exchange(start, Math.Max(start, lastLine), text, maxSnippet);
+                yield return Exchange(start, lastLine, text, maxSnippet);
         }
 
         private static IndexChunk Exchange(int start, int end, StringBuilder text, int maxSnippet)

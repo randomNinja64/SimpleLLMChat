@@ -55,20 +55,14 @@ namespace SimpleLLMChatCLI.RAG
             Func<string, int, int, int, string> readSnippet)
         {
             List<ChunkHit> hits = index.Vectors.Search(queryVector, maxResults);
-            if (hits == null || hits.Count == 0)
+            if (maxResults <= 0 || hits.Count == 0)
                 return null;
 
             var sb = new StringBuilder();
             var files = new List<string>();
-            int shown = 0;
 
             foreach (ChunkHit hit in hits)
             {
-                if (shown >= maxResults)
-                    break;
-                if (hit == null || hit.Chunk == null)
-                    continue;
-
                 string file = hit.Chunk.File;
                 if (string.IsNullOrEmpty(file) || !File.Exists(file))
                     continue;
@@ -84,10 +78,9 @@ namespace SimpleLLMChatCLI.RAG
                 string name = Path.GetFileName(file);
                 if (!string.IsNullOrEmpty(name) && !files.Contains(name))
                     files.Add(name);
-                shown++;
             }
 
-            if (shown == 0)
+            if (sb.Length == 0)
                 return null;
 
             return new IndexedHitSet
