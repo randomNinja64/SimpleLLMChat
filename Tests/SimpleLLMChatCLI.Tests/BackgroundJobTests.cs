@@ -114,8 +114,14 @@ namespace SimpleLLMChatCLI.Tests
 
                         using (EventWaitHandle stop = EventWaitHandle.OpenExisting(ChatPipe.GetCancelEventName(cli.Id)))
                             stop.Set();
-                        TestAssert.True(Program.WaitStdoutContains(cli, "[Stopped]", 10000), "stopped");
+                        bool stopped = Program.WaitStdoutContains(cli, "[Stopped]", 10000);
                         gate.Set();
+                        if (!stopped)
+                        {
+                            bool afterReply = Program.WaitStdoutContains(cli, "[Stopped]", 2000);
+                            throw new TestFailureException("Stop timed out with the reply held. Stopped after release: "
+                                + afterReply + "\nstdout: " + cli.Stdout + "\nstderr: " + cli.Stderr);
+                        }
 
                         cli.WriteLine("again");
                         TestAssert.True(Program.WaitStdoutContains(cli, "after-stop", 20000), "next turn");

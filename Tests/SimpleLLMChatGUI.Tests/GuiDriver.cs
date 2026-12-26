@@ -321,6 +321,16 @@ namespace SimpleLLMChatGUI.Tests
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern bool SetProcessDPIAware();
 
+        private static void UseDevicePixels()
+        {
+            // XP has no DPI virtualization or SetProcessDPIAware entry point.
+            if (Environment.OSVersion.Version.Major >= 6)
+                SetProcessDPIAware();
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool IsWindow(IntPtr handle);
+
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern bool SystemParametersInfo(int action, int param, ref NativeRect rect, int winIni);
 
@@ -333,7 +343,7 @@ namespace SimpleLLMChatGUI.Tests
         public static System.Windows.Rect PrimaryWorkArea()
         {
             // Unaware processes get scaled values at high DPI; UIA reports real pixels.
-            SetProcessDPIAware();
+            UseDevicePixels();
             const int SPI_GETWORKAREA = 0x0030;
             NativeRect r = new NativeRect();
             SystemParametersInfo(SPI_GETWORKAREA, 0, ref r, 0);
@@ -505,7 +515,13 @@ namespace SimpleLLMChatGUI.Tests
                     AutomationElement.RootElement.FindFirst(TreeScope.Children, isDialog)
                     ?? _window.FindFirst(TreeScope.Descendants, isDialog);
                 if (dialog != null)
-                    return dialog;
+                {
+                    // XP can keep returning stale UI Automation properties after close.
+                    // Capture the handle while the dialog is still open.
+                    CacheRequest cache = new CacheRequest();
+                    cache.Add(AutomationElement.NativeWindowHandleProperty);
+                    return dialog.GetUpdatedCache(cache);
+                }
                 Thread.Sleep(100);
             }
             throw new TestFailureException("\"" + title + "\" window did not appear within " + timeoutMs + " ms");
@@ -514,12 +530,14 @@ namespace SimpleLLMChatGUI.Tests
         /// <summary>Waits for a window found by <see cref="WaitForDialog"/> to close.</summary>
         public static bool WaitForClosed(AutomationElement dialog, int timeoutMs)
         {
+            IntPtr handle = new IntPtr(dialog.Cached.NativeWindowHandle);
             Stopwatch sw = Stopwatch.StartNew();
             while (sw.ElapsedMilliseconds < timeoutMs)
             {
                 try
                 {
-                    if (dialog.Current.IsOffscreen && dialog.Current.BoundingRectangle.IsEmpty)
+                    if (handle != IntPtr.Zero ? !IsWindow(handle) :
+                        dialog.Current.IsOffscreen && dialog.Current.BoundingRectangle.IsEmpty)
                         return true;
                 }
                 catch (ElementNotAvailableException)
@@ -767,7 +785,7 @@ namespace SimpleLLMChatGUI.Tests
                 throw new TestFailureException("Chat not in the sidebar: " + title);
 
             System.Windows.Rect r = item.Current.BoundingRectangle;
-            SetProcessDPIAware();   // Bounding rectangles are in device pixels.
+            UseDevicePixels();   // Bounding rectangles are in device pixels.
             SetCursorPos((int)(r.Left + r.Width / 2), (int)(r.Top + r.Height / 2));
             const int MOUSEEVENTF_LEFTDOWN = 0x0002, MOUSEEVENTF_LEFTUP = 0x0004;
             mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, IntPtr.Zero);

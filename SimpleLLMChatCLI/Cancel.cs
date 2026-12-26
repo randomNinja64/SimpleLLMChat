@@ -78,6 +78,7 @@ namespace SimpleLLMChatCLI
             Action abort = _abort;
             if (abort == null)
                 return;
+            BackgroundJobs.InterruptRunning();
             try { abort(); }
             catch { }
         }

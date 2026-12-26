@@ -82,8 +82,9 @@ namespace SimpleLLMChatCLI.Tests
                     TestAssert.Equal(idle.WindowBottom, idle.CursorY, "bar pinned to the bottom row\n" + idle);
 
                     rig.Console.Type("hello");
-                    ConsoleScreen typed = rig.Console.WaitFor(s => s.CaretRow == "> hello", "typed into the bar");
-                    TestAssert.Equal(7, typed.CursorX, "caret after the text");
+                    // The console driver reads the cursor before reading the row text.
+                    rig.Console.WaitFor(s => s.CaretRow == "> hello" && s.CursorX == 7,
+                        "typed into the bar with the caret at column 7");
 
                     rig.Console.Key("Enter");
                     ConsoleScreen sent = rig.WaitForReplies(1);

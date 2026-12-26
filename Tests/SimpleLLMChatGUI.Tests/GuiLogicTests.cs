@@ -432,6 +432,9 @@ namespace SimpleLLMChatGUI.Tests
         {
             TestRunner.Run("gui.task_scheduler_definitions", () =>
             {
+                if (Environment.OSVersion.Version.Major < 6)
+                    TestRunner.Skip("XP uses schtasks arguments covered by scheduler.legacy_args, without /XML");
+
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
                 using (TempWorkspace ws = Program.PackageGuiWorkspace())
                 {
@@ -545,22 +548,24 @@ namespace SimpleLLMChatGUI.Tests
                 {
                     Program.WriteGuiIni(ws.Path, server.BaseUrl + "/v1");
                     FakeSchtasks.Install(ws.Path);
+                    // Query an existing task without registering it (XP may prompt for a password).
+                    WriteTaskIni(ws, "Daily", "enabled=1\r\nprompt=hi\r\n");
+                    string name;
+                    string previous = AppPaths.DataDirectoryOverride;
+                    try
+                    {
+                        AppPaths.DataDirectoryOverride = ws.Path;
+                        name = ScheduledTasks.SchedulerNameFor("Daily");
+                    }
+                    finally { AppPaths.DataDirectoryOverride = previous; }
 
                     using (GuiDriver gui = new GuiDriver(ws.Path))
                     {
                         gui.WaitUntilReady(30000);
-                        AutomationElement window = NewTask(gui, gui.OpenTasks(Wait), "Daily");
-                        GuiDriver.SetChecked(window, "taskEnabled", true);
-                        GuiDriver.SetText(window, "taskPrompt", "hi");
-                        XmlDocument unused = Register(gui, window, ws, Every(1, "days", new DateTime(2026, 12, 8, 9, 0, 0)));
-                        FakeSchtasks.Call create = FakeSchtasks.Calls(ws.Path).Last(c => c.Xml != null);
-                        string name = create.Args[Array.IndexOf(create.Args, "/TN") + 1];
-                        GuiDriver.CloseWindow(window);
-                        GuiDriver.WaitForClosed(window, Wait);
 
                         // As schtasks /Query /FO CSV prints it: quoted fields, quotes doubled inside.
-                        FakeSchtasks.SetQueryOutput(ws.Path, "\"\\" + name + "\",\"12/8/2026 9:00:00 AM, \"\"soon\"\"\",\"Ready\"\r\n");
-                        window = gui.OpenTasks(Wait);
+                        FakeSchtasks.SetQueryOutput(ws.Path, "\"Other\",\"N/A\",\"Ready\"\r\n\"\\" + name + "\",\"12/8/2026 9:00:00 AM, \"\"soon\"\"\",\"Ready\"\r\n");
+                        AutomationElement window = gui.OpenTasks(Wait);
                         GuiDriver.SelectListItem(window, "taskList", "Daily");
                         DateTime deadline = DateTime.UtcNow.AddMilliseconds(Wait);
                         string next;
@@ -659,11 +664,10 @@ namespace SimpleLLMChatGUI.Tests
                         var options = gui.OpenOptions(Wait);
                         GuiDriver.SelectTreeItem(options, "MCP");
                         GuiDriver.Click(options, "Add");
-                        TestAssert.Equal("Auto (HTTP/SSE)", GuiDriver.ComboSelection(options, "McpTransport"), "new server transport");
-                        GuiDriver.SelectComboItem(options, "McpTransport", "Streamable HTTP");
+                        TestAssert.Equal("Streamable HTTP", GuiDriver.ComboSelection(options, "McpTransport"), "new server transport");
                         GuiDriver.SetText(options, "McpUrl", "https://example.org/mcp");
                         TestAssert.Equal("None", GuiDriver.ComboSelection(options, "McpAuth"), "default authentication");
-                        TestAssert.True(!GuiDriver.IsShown(options, "McpStatus"), "empty status row collapsed");
+                        TestAssert.Equal("Idle", GuiDriver.GetValue(options, "McpStatus"), "persistent idle status");
                         var refresh = options.FindFirst(TreeScope.Descendants,
                             new PropertyCondition(AutomationElement.NameProperty, "Test/Refresh Tools"));
                         var list = options.FindFirst(TreeScope.Descendants,
@@ -689,20 +693,20 @@ namespace SimpleLLMChatGUI.Tests
                             TestAssert.True(SpinWait.SpinUntil(() => button.Current.Name == "Authenticate", 5000), "canceled");
                         }
                         GuiDriver.SetText(options, "McpUrl", "https://example.org/mcp");
-                        // Advanced fields are editable without expanding a section.
-                        GuiDriver.SetText(options, "McpId", "demo-client");
                         GuiDriver.Click(options, "OK");
                         TestAssert.True(GuiDriver.WaitForClosed(options, Wait), "saved");
                         options = gui.OpenOptions(Wait);
                         GuiDriver.SelectTreeItem(options, "MCP");
                         TestAssert.Equal("OAuth", GuiDriver.ComboSelection(options, "McpAuth"), "OAuth restored");
                         var config = new ConfigHandler(Path.Combine(ws.Path, "globalsettings.ini"), Program.DefaultModeIni(ws.Path));
-                        TestAssert.Equal("demo-client", new McpConfig(config).Servers[0].ClientId, "client ID saved");
                         GuiDriver.Click(options, "Cancel");
                         TestAssert.True(GuiDriver.WaitForClosed(options, Wait), "closed before loading tokens");
                         var file = new McpConfig(config);
                         var server = file.Servers[0];
-                        server.ClientId = null;
+                        server.ClientId = "registered-client";
+                        server.ClientSecret = "test-secret";
+                        server.Scope = "read";
+                        server.CallbackPort = 8765;
                         file.Save();
                         var tokens = new JObject {
                             [server.Name] = new JObject {
@@ -715,12 +719,15 @@ namespace SimpleLLMChatGUI.Tests
                         File.WriteAllText(ws.Combine("mcp-oauth-tokens.json"), tokens.ToString());
                         options = gui.OpenOptions(Wait);
                         GuiDriver.SelectTreeItem(options, "MCP");
-                        TestAssert.Equal("", GuiDriver.GetValue(options, "McpId"), "manual override stays blank");
-                        TestAssert.Equal("registered-client", GuiDriver.GetValue(options, "McpIdHint"), "automatic ID hint");
-                        GuiDriver.SetText(options, "McpId", "manual-id");
-                        TestAssert.Equal("", GuiDriver.GetValue(options, "McpIdHint"), "override clears hint");
-                        TestAssert.True(!GuiDriver.IsEnabled(options, "McpSignOut"), "override has no saved login");
-                        GuiDriver.Click(options, "Cancel");
+                        TestAssert.True(GuiDriver.IsEnabled(options, "McpSignOut"), "saved credentials recognized");
+                        GuiDriver.SetText(options, "McpName", "Renamed");
+                        GuiDriver.Click(options, "OK");
+                        TestAssert.True(GuiDriver.WaitForClosed(options, Wait), "saved after rename");
+                        var saved = new McpConfig(config).Servers[0];
+                        TestAssert.Equal("registered-client", saved.ClientId, "preserved client ID");
+                        TestAssert.Equal("test-secret", saved.ClientSecret, "preserved client secret");
+                        TestAssert.Equal("read", saved.Scope, "preserved scope");
+                        TestAssert.Equal(8765, saved.CallbackPort, "preserved callback port");
                     }
                 }
             });
@@ -737,6 +744,7 @@ namespace SimpleLLMChatGUI.Tests
                         var options = gui.OpenOptions(Wait);
                         GuiDriver.SelectTreeItem(options, "MCP");
                         TestAssert.Equal("(none)", GuiDriver.ComboSelection(options, "McpList"), "empty server list");
+                        TestAssert.True(!GuiDriver.IsShown(options, "McpStatus"), "status hidden without servers");
                         GuiDriver.Click(options, "Add");
                         GuiDriver.SelectComboItem(options, "McpTransport", "stdio");
                         GuiDriver.SetText(options, "McpName", "Demo");
@@ -776,6 +784,7 @@ namespace SimpleLLMChatGUI.Tests
                         TestAssert.Equal("stdio", GuiDriver.ComboSelection(options, "McpTransport"), "saved transport");
                         GuiDriver.Click(options, "Remove");
                         TestAssert.Equal("(none)", GuiDriver.ComboSelection(options, "McpList"), "empty server list");
+                        TestAssert.True(!GuiDriver.IsShown(options, "McpStatus"), "status hidden after removal");
                         GuiDriver.Click(options, "OK");
                         TestAssert.True(GuiDriver.WaitForClosed(options, Wait), "removal saved");
                         config.LoadConfig(Path.Combine(ws.Path, "globalsettings.ini"));

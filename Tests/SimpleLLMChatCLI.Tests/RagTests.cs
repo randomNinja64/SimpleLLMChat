@@ -470,7 +470,7 @@ namespace SimpleLLMChatCLI.Tests
                     rag.WriteFile(Path.Combine("sub", "deeper", "c.TXT"), "D-TEXT");
                     rag.WriteFile("tool.exe", "E-TEXT");
                     // A NUL within the first 8000 bytes marks a binary file; one past it does not.
-                    File.WriteAllBytes(Path.Combine(rag.Knowledge, "nul.txt"), new byte[] { 65, 0, 66 });
+                    File.WriteAllBytes(Path.Combine(rag.Knowledge, "earlynul.txt"), new byte[] { 65, 0, 66 });
                     // 8000 bytes of short lines, then the NUL.
                     byte[] late = new byte[8001];
                     for (int i = 0; i < late.Length; i++)

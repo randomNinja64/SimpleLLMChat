@@ -117,11 +117,12 @@ namespace SimpleLLMChatGUI.Tests
             // A reply keeps going while another chat is shown; each chat keeps its own draft.
             TestRunner.Run("gui.switch_while_replying", () =>
             {
+                using (var gate = new System.Threading.ManualResetEventSlim(false))
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
                 using (TempWorkspace ws = PackageGuiWorkspace())
                 {
                     string reply = new string('x', 480);
-                    server.StreamDelayMs = 100;   // 30 chunks: about 3 seconds of generating.
+                    server.ReplyGate = gate;
                     server.EnqueueContent(reply);
                     WriteGuiIni(ws.Path, server.BaseUrl + "/v1");
 
@@ -143,8 +144,11 @@ namespace SimpleLLMChatGUI.Tests
                         TestAssert.True(!gui.IsGenerating(), "the new chat isn't replying");
                         gui.TypeInput("draft in new chat");
 
-                        // The reply finishes while not shown, and is saved whole.
+                        // The file can be saved before the sidebar has processed the reply.
+                        gate.Set();
                         TestAssert.True(WaitForChatFile(ws.Path, reply, 30000), "reply saved in the background");
+                        TestAssert.True(gui.WaitForHistoryStatus("long one", "New reply", 10000),
+                            "background reply ready: " + gui.ReadHistoryStatus("long one"));
 
                         gui.OpenHistory("long one");
                         TestAssert.True(gui.WaitForHistory("long one*", 10000), "long one current: " + gui.ReadHistory());

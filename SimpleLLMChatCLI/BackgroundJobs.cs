@@ -123,6 +123,19 @@ namespace SimpleLLMChatCLI
         }
 
         /// <summary>
+        /// Interrupt tools before aborting a pending request. Leave the jobs tracked so
+        /// Stop can still report their numbers even if they finish during cancellation.
+        /// </summary>
+        public static void InterruptRunning()
+        {
+            Job[] jobs;
+            lock (Sync)
+                jobs = _running.ToArray();
+            foreach (Job job in jobs)
+                job.Call.Kill();
+        }
+
+        /// <summary>
         /// The turn was stopped: kills the running jobs and drops results not yet delivered,
         /// so nothing starts a turn after Stop. Returns the numbers of both.
         /// </summary>

@@ -77,11 +77,11 @@ namespace SimpleLLMChatCLI.Tests
                     string path = ws.Combine("mcp.json");
                     File.WriteAllText(path, @"{ 'meta': 1, 'mcpServers': {
                         'Demo': {'url':'https://example.org/mcp','headers':{'X-Key':'a=b'},'custom':true},
-                        'Other': {'type':'sse','url':'https://example.org/events'}
+                        'Other': {'type':'http','url':'https://example.org/other'}
                     }}".Replace('\'','"'));
                     var file = new McpConfig(config);
-                    TestAssert.Equal("auto", file.Servers[0].Transport, "URL implies auto");
-                    TestAssert.Equal("sse", file.Servers[1].Transport, "explicit type");
+                    TestAssert.Equal("http", file.Servers[0].Transport, "URL implies Streamable HTTP");
+                    TestAssert.Equal("http", file.Servers[1].Transport, "explicit type");
                     file.Servers.RemoveAt(1);
                     file.Save();
                     var saved = JObject.Parse(File.ReadAllText(path));
@@ -135,71 +135,58 @@ namespace SimpleLLMChatCLI.Tests
                     });
                 }
             });
-            TestRunner.Run("mcp.http", () => Remote(false));
-            TestRunner.Run("mcp.legacy_sse", () => Remote(true));
+            TestRunner.Run("mcp.http", Remote);
             TestRunner.Run("mcp.oauth", () => OAuth(true));
             TestRunner.Run("mcp.oauth_cancel", () => OAuth(true, true));
             TestRunner.Run("mcp.oauth_manual_registration", () => OAuth(false));
         }
 
-        private static void Write(HttpListenerResponse response, string data, bool keep = false)
+        private static void Write(HttpListenerResponse response, string data)
         {
             byte[] bytes = Encoding.UTF8.GetBytes(data);
-            if (!keep) response.ContentLength64 = bytes.Length;
+            response.ContentLength64 = bytes.Length;
             response.OutputStream.Write(bytes, 0, bytes.Length);
             response.OutputStream.Flush();
-            if (!keep) response.Close();
+            response.Close();
         }
 
-        private static void Remote(bool legacy)
+        private static void Remote()
         {
             string url;
             using (var ws = new TempWorkspace("mcp-http"))
             using (var listener = TestHttpListener.StartLoopback(out url))
             {
-                var server = new McpServer { Name = "Mock", Transport = "auto", Url = url + "/mcp", Bearer = "test" };
+                var server = new McpServer { Name = "Mock", Transport = "http", Url = url + "/mcp", Bearer = "test" };
                 server.Validate(ws.Path);
                 Exception failure = null;
                 var worker = new Thread(() => {
                     try
                     {
-                        HttpListenerResponse events = null;
-                        if (legacy)
-                        {
-                            var reject = listener.GetContext();
-                            reject.Response.StatusCode = 405;
-                            reject.Response.Close();
-                            events = listener.GetContext().Response;
-                            events.ContentType = "text/event-stream";
-                            events.SendChunked = true;
-                            Write(events, "event: endpoint\ndata: /send\n\n", true);
-                        }
                         for (int i = 0; i < 4; i++)
                         {
                             var ctx = listener.GetContext();
-                            TestAssert.Equal(legacy ? "/send" : "/mcp", ctx.Request.Url.AbsolutePath, "endpoint");
+                            TestAssert.Equal("/mcp", ctx.Request.Url.AbsolutePath, "endpoint");
                             TestAssert.Equal("Bearer test", ctx.Request.Headers["Authorization"], "token");
-                            if (!legacy && i > 0) TestAssert.Equal("abc", ctx.Request.Headers["Mcp-Session-Id"], "session");
+                            if (i > 0) TestAssert.Equal("abc", ctx.Request.Headers["Mcp-Session-Id"], "session");
                             var reply = Reply(JObject.Parse(new StreamReader(ctx.Request.InputStream).ReadToEnd()));
-                            if (legacy || reply == null)
+                            if (reply == null)
                             {
                                 ctx.Response.StatusCode = 202;
                                 ctx.Response.Close();
+                                continue;
                             }
-                            if (reply == null) continue;
                             string json = reply.ToString(Formatting.None);
-                            if (!legacy && i == 0)
+                            if (i == 0)
                             {
                                 ctx.Response.Headers["Mcp-Session-Id"] = "abc";
                                 Write(ctx.Response, json);
                             }
                             else
                             {
-                                if (!legacy) ctx.Response.ContentType = "text/event-stream";
-                                Write(events ?? ctx.Response, "data: " + json + "\n\n", legacy);
+                                ctx.Response.ContentType = "text/event-stream";
+                                Write(ctx.Response, "event: message\ndata: " + json + "\n\n");
                             }
                         }
-                        if (events != null) events.Close();
                     }
                     catch (Exception ex) { failure = ex; }
                 }) { IsBackground = true };

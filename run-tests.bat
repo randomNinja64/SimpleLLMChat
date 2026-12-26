@@ -49,7 +49,7 @@ call :RunSuite SimpleLLMChatGUI SimpleLLMChatGUI.Tests
 call :SummarizePerf
 
 if !ISSUESFOUND! equ 0 (
-  >> "%ISSUES%" echo (none)
+  >> "%ISSUES%" echo ^(none^)
   >> "%SUMMARY%" echo.
   >> "%SUMMARY%" echo Failed or slow: none
 ) else (
@@ -122,7 +122,7 @@ exit /b 0
 set _HOT=%LOGDIR%\hotspots.tmp
 set _SORTED=%LOGDIR%\hotspots.sorted
 if not exist "%ALLPERF%" (
-  >> "%SUMMARY%" echo (no perf data)
+  >> "%SUMMARY%" echo ^(no perf data^)
   exit /b 0
 )
 
@@ -138,7 +138,7 @@ for /f "usebackq skip=1 tokens=1-5 delims=	" %%A in ("%ALLPERF%") do (
 )
 
 if !_COUNT! equ 0 (
-  >> "%SUMMARY%" echo (no cases)
+  >> "%SUMMARY%" echo ^(no cases^)
   exit /b 0
 )
 
