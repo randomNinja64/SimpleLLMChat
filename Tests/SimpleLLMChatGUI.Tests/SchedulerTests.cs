@@ -44,7 +44,7 @@ namespace SimpleLLMChatGUI.Tests
 
                 foreach (string password in new[] { "", "secret", "pa\"ss", "back\\slash", "ends\\", "q\\\"x", "two words" })
                 {
-                    string[] parsed = ParseCommandLine("x.exe " + WindowsTaskScheduler.QuoteArg(password));
+                    string[] parsed = ParseCommandLine("x.exe " + WindowsCommandLine.QuoteArg(password));
                     TestAssert.True(parsed.Length == 2 && parsed[1] == password, "password round trip: " + password);
                 }
 

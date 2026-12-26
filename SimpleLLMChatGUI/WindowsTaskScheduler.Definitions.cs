@@ -111,8 +111,8 @@ namespace SimpleLLMChatGUI
             var args = new List<string>
             {
                 "/Create",
-                "/TN", QuoteArg(ScheduledTasks.SchedulerNameFor(task.Name)),
-                "/TR", QuoteArg(command)
+                "/TN", WindowsCommandLine.QuoteArg(ScheduledTasks.SchedulerNameFor(task.Name)),
+                "/TR", WindowsCommandLine.QuoteArg(command)
             };
 
             string interval = task.Interval.ToString(CultureInfo.InvariantCulture);
@@ -154,31 +154,8 @@ namespace SimpleLLMChatGUI
                 args.AddRange(new[] { "/SD", LegacyDate(task.Start) });
             }
 
-            args.AddRange(new[] { "/RU", QuoteArg(user), "/RP", QuoteArg(password) });
+            args.AddRange(new[] { "/RU", WindowsCommandLine.QuoteArg(user), "/RP", WindowsCommandLine.QuoteArg(password) });
             return args;
-        }
-
-        /// <summary>
-        /// Quotes <paramref name="value"/> as one command-line argument, whatever it holds: a quote
-        /// becomes \", and backslashes before a quote (or the closing one) are doubled.
-        /// </summary>
-        internal static string QuoteArg(string value)
-        {
-            StringBuilder quoted = new StringBuilder("\"");
-            int backslashes = 0;
-            foreach (char c in value ?? string.Empty)
-            {
-                if (c == '\\')
-                {
-                    backslashes++;
-                    continue;
-                }
-                quoted.Append('\\', c == '"' ? backslashes * 2 + 1 : backslashes);
-                quoted.Append(c);
-                backslashes = 0;
-            }
-            quoted.Append('\\', backslashes * 2).Append('"');
-            return quoted.ToString();
         }
 
         private static string LegacyDay(DayOfWeek day)

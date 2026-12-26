@@ -93,6 +93,9 @@
     <Compile Include="..\Shared\DataDirArgs.cs">
       <Link>Shared\DataDirArgs.cs</Link>
     </Compile>
+    <Compile Include="..\Shared\WindowsCommandLine.cs">
+      <Link>Shared\WindowsCommandLine.cs</Link>
+    </Compile>
     <Compile Include="..\Shared\ChatWorkspace.cs">
       <Link>Shared\ChatWorkspace.cs</Link>
     </Compile>

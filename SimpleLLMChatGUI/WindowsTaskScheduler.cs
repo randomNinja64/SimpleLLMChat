@@ -67,8 +67,8 @@ namespace SimpleLLMChatGUI
             try
             {
                 SaveXml(BuildXml(task, CliPath, CliArguments(task.Name), CurrentUser), xmlPath);
-                SchtasksResult result = RunSchtasks("/Create /TN " + QuoteArg(ScheduledTasks.SchedulerNameFor(task.Name))
-                    + " /XML " + QuoteArg(xmlPath) + " /F");
+                SchtasksResult result = RunSchtasks("/Create /TN " + WindowsCommandLine.QuoteArg(ScheduledTasks.SchedulerNameFor(task.Name))
+                    + " /XML " + WindowsCommandLine.QuoteArg(xmlPath) + " /F");
                 return result.ExitCode == 0 ? null : result.Message;
             }
             catch (Exception ex)
@@ -90,7 +90,7 @@ namespace SimpleLLMChatGUI
             {
                 if (!Query(name).Registered)
                     return null;
-                SchtasksResult result = RunSchtasks("/Delete /TN " + QuoteArg(ScheduledTasks.SchedulerNameFor(name)) + " /F");
+                SchtasksResult result = RunSchtasks("/Delete /TN " + WindowsCommandLine.QuoteArg(ScheduledTasks.SchedulerNameFor(name)) + " /F");
                 return result.ExitCode == 0 ? null : result.Message;
             }
             catch (Exception ex)
@@ -105,7 +105,7 @@ namespace SimpleLLMChatGUI
             string schedulerName = ScheduledTasks.SchedulerNameFor(name);
             SchtasksResult result = IsLegacy
                 ? RunSchtasks("/Query /FO CSV /NH")
-                : RunSchtasks("/Query /TN " + QuoteArg(schedulerName) + " /FO CSV /NH");
+                : RunSchtasks("/Query /TN " + WindowsCommandLine.QuoteArg(schedulerName) + " /FO CSV /NH");
             if (result.ExitCode == 0)
             {
                 foreach (string line in result.Output.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))

@@ -135,7 +135,9 @@ namespace SimpleLLMChatCLI.Tests
                     });
                 }
             });
-            TestRunner.Run("mcp.http", Remote);
+            TestRunner.Run("mcp.http", () => Remote("2099-01-01"));
+            TestRunner.Run("mcp.missing_version", () => Remote(null));
+            TestRunner.Run("mcp.blank_version", () => Remote("  "));
             TestRunner.Run("mcp.oauth", () => OAuth(true));
             TestRunner.Run("mcp.oauth_cancel", () => OAuth(true, true));
             TestRunner.Run("mcp.oauth_manual_registration", () => OAuth(false));
@@ -150,8 +152,9 @@ namespace SimpleLLMChatCLI.Tests
             response.Close();
         }
 
-        private static void Remote()
+        private static void Remote(string version)
         {
+            bool invalid = string.IsNullOrWhiteSpace(version);
             string url;
             using (var ws = new TempWorkspace("mcp-http"))
             using (var listener = TestHttpListener.StartLoopback(out url))
@@ -167,7 +170,11 @@ namespace SimpleLLMChatCLI.Tests
                             var ctx = listener.GetContext();
                             TestAssert.Equal("/mcp", ctx.Request.Url.AbsolutePath, "endpoint");
                             TestAssert.Equal("Bearer test", ctx.Request.Headers["Authorization"], "token");
-                            if (i > 0) TestAssert.Equal("abc", ctx.Request.Headers["Mcp-Session-Id"], "session");
+                            if (i > 0)
+                            {
+                                TestAssert.Equal("abc", ctx.Request.Headers["Mcp-Session-Id"], "session");
+                                TestAssert.Equal(version, ctx.Request.Headers["MCP-Protocol-Version"], "negotiated version");
+                            }
                             var reply = Reply(JObject.Parse(new StreamReader(ctx.Request.InputStream).ReadToEnd()));
                             if (reply == null)
                             {
@@ -175,16 +182,18 @@ namespace SimpleLLMChatCLI.Tests
                                 ctx.Response.Close();
                                 continue;
                             }
-                            string json = reply.ToString(Formatting.None);
                             if (i == 0)
                             {
+                                if (version == null) ((JObject)reply["result"]).Remove("protocolVersion");
+                                else reply["result"]["protocolVersion"] = version;
                                 ctx.Response.Headers["Mcp-Session-Id"] = "abc";
-                                Write(ctx.Response, json);
+                                Write(ctx.Response, reply.ToString(Formatting.None));
+                                if (invalid) return;
                             }
                             else
                             {
                                 ctx.Response.ContentType = "text/event-stream";
-                                Write(ctx.Response, "event: message\ndata: " + json + "\n\n");
+                                Write(ctx.Response, "event: message\ndata: " + reply.ToString(Formatting.None) + "\n\n");
                             }
                         }
                     }
@@ -195,6 +204,16 @@ namespace SimpleLLMChatCLI.Tests
                 {
                     try
                     {
+                        if (invalid)
+                        {
+                            try { client.Run(5, client.Discover); }
+                            catch (IOException ex)
+                            {
+                                TestAssert.True(ex.Message.Contains("protocol version"), ex.Message);
+                                return;
+                            }
+                            throw new TestFailureException("Accepted an empty protocol version");
+                        }
                         TestAssert.Equal(2, client.Run(5, client.Discover).Count, "discovery");
                         JObject result = client.Run(5, () => client.Call("search", "{\"q\":\"two\"}"));
                         TestAssert.Equal("called search two", (string)result["content"][0]["text"], "reply");
