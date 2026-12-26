@@ -78,11 +78,11 @@ internal sealed class McpServer
 
     public string CachePath => Path.Combine(DirectoryPath, Name + "-" + Identity + ".json");
 
-    public string Id(string tool)
+    public string ToolId(string tool)
     {
-        string id = Name + "__" + tool;
-        if (id.Length <= 64 && Regex.IsMatch(tool, @"\A[A-Za-z0-9_-]+\z")) return id;
-        return Name + "__" + Hash(tool).Substring(0, 30);
+        string prefix = Name + "__";
+        return prefix + (prefix.Length + tool.Length <= 64 && Regex.IsMatch(tool, @"\A[A-Za-z0-9_-]+\z")
+            ? tool : Hash(tool).Substring(0, 30));
     }
 
     public JArray Cached()

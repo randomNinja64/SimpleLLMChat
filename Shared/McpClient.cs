@@ -86,7 +86,7 @@ internal sealed class McpClient : IDisposable
             {
                 string name = (string)tool["name"];
                 if (string.IsNullOrWhiteSpace(name) || name.IndexOfAny(new[]{'\r','\n','/'}) >= 0 ||
-                    !(tool["inputSchema"] is JObject) || !ids.Add(server.Id(name)))
+                    !(tool["inputSchema"] is JObject) || !ids.Add(server.ToolId(name)))
                     throw new IOException("Invalid or duplicate MCP tool definition.");
                 tools.Add(tool);
             }
