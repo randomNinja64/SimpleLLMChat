@@ -762,7 +762,7 @@ namespace SimpleLLMChatGUI.Tests
                         TestAssert.Equal(@"C:\My Files", server.Arguments[1], "one argument with spaces");
                         TestAssert.Equal("x=y", server.Environment["TOKEN"], "split at first equals");
                         TestAssert.True(!config.GetAllValues().ContainsKey("mcpservers"), "private to MCP");
-                        server.Save(".json", Encoding.UTF8.GetBytes("{\"name\":\"Demo\",\"tools\":[{\"name\":\"search\",\"inputSchema\":{\"type\":\"object\"}}]}"));
+                        AtomicFile.WriteAllBytes(server.CachePath, Encoding.UTF8.GetBytes("{\"name\":\"Demo\",\"tools\":[{\"name\":\"search\",\"inputSchema\":{\"type\":\"object\"}}]}"));
                         options = gui.OpenOptions(Wait);
                         GuiDriver.SelectTreeItem(options, "Tools");
                         var name = options.FindFirst(TreeScope.Descendants,

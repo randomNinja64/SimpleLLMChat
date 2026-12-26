@@ -94,7 +94,7 @@ internal sealed class McpClient : IDisposable
             if (!cursors.Add(cursor)) throw new IOException("Repeated MCP cursor.");
         } while (!string.IsNullOrEmpty(cursor));
         var manifest = new JObject { ["name"] = server.Name, ["tools"] = tools };
-        server.Save(".json", Encoding.UTF8.GetBytes(manifest.ToString(Formatting.None)));
+        AtomicFile.WriteAllBytes(server.CachePath, Encoding.UTF8.GetBytes(manifest.ToString(Formatting.None)));
         return tools;
     }
 

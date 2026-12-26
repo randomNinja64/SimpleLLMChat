@@ -65,16 +65,18 @@ internal sealed class McpServer
             return BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(value))).Replace("-", "");
     }
 
-    // Bind cached capabilities and credentials to this connection, including its identity.
+    // Bind cached tools and OAuth credentials to the server configuration.
     public string Identity
     {
-        get { return Hash(JsonConvert.SerializeObject(this, new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore })).Substring(0, 24); }
+        get
+        {
+            var settings = new JsonSerializerSettings { NullValueHandling = NullValueHandling.Ignore };
+            string config = JsonConvert.SerializeObject(this, settings);
+            return Hash(config).Substring(0, 24);
+        }
     }
 
-    public string PathFor(string suffix)
-    {
-        return Path.Combine(DirectoryPath, Name + "-" + Identity + suffix);
-    }
+    public string CachePath => Path.Combine(DirectoryPath, Name + "-" + Identity + ".json");
 
     public string Id(string tool)
     {
@@ -85,13 +87,8 @@ internal sealed class McpServer
 
     public JArray Cached()
     {
-        string path = PathFor(".json");
+        string path = CachePath;
         if (!File.Exists(path)) return new JArray();
         return (JArray)JObject.Parse(File.ReadAllText(path))["tools"];
-    }
-
-    public void Save(string suffix, byte[] bytes)
-    {
-        AtomicFile.WriteAllBytes(PathFor(suffix), bytes);
     }
 }
