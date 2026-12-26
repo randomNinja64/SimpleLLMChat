@@ -24,7 +24,6 @@ internal sealed class McpServer
     [JsonProperty("scope")] public string Scope;
     [JsonProperty("callbackPort")] public int CallbackPort;
     public string DirectoryPath;
-    public override string ToString() { return Name + " (" + Transport + ")"; }
 
     [JsonExtensionData] public IDictionary<string,JToken> Extra;
 

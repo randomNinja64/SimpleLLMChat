@@ -700,7 +700,7 @@ namespace SimpleLLMChatGUI.Tests
                         TestAssert.Equal("OAuth", GuiDriver.ComboSelection(options, "McpAuth"), "OAuth restored");
                         GuiDriver.Click(options, "Cancel");
                         TestAssert.True(GuiDriver.WaitForClosed(options, Wait), "closed before loading tokens");
-                        var file = new McpConfig(ws.Path);
+                        var file = new McpSettings(ws.Path);
                         var server = file.Servers[0];
                         server.ClientId = "registered-client";
                         server.ClientSecret = "test-secret";

@@ -238,6 +238,7 @@
     <Compile Include="MarkdownHandler.cs" />
     <Compile Include="ModelsClient.cs" />
     <Compile Include="Options.Mcp.cs" />
+    <Compile Include="Options.Mcp.Services.cs" />
     <Compile Include="Options.xaml.cs">
       <DependentUpon>Options.xaml</DependentUpon>
     </Compile>

@@ -135,6 +135,9 @@
     <Compile Include="..\..\Shared\TlsCurlFallback.cs">
       <Link>Shared\TlsCurlFallback.cs</Link>
     </Compile>
+    <Compile Include="..\..\SimpleLLMChatGUI\Options.Mcp.Services.cs">
+      <Link>Options.Mcp.Services.cs</Link>
+    </Compile>
     <Compile Include="..\..\Shared\Mcp*.cs">
       <Link>Shared\%(Filename)%(Extension)</Link>
     </Compile>
