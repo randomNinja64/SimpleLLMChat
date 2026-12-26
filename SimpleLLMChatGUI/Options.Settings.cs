@@ -128,6 +128,7 @@ namespace SimpleLLMChatGUI
             ApiKeyPasswordBox.Password = ApiKey;
             EmbeddingsApiKeyPasswordBox.Password = EmbeddingsApiKey;
             JevApiKeyPasswordBox.Password = JevApiKey;
+            LoadMcp();
         }
 
         /// <summary>Writes globalsettings.ini from the Application pages.</summary>

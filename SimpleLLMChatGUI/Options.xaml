@@ -42,6 +42,7 @@
                   SelectedItemChanged="CategoryTree_SelectedItemChanged">
             <TreeViewItem x:Name="ApplicationItem" Header="Application" IsExpanded="True">
                 <TreeViewItem x:Name="AppearanceItem" Header="Appearance"/>
+                <TreeViewItem x:Name="McpItem" Header="MCP"/>
                 <TreeViewItem x:Name="RagItem" Header="RAG"/>
                 <TreeViewItem x:Name="SystemItem" Header="System"/>
                 <TreeViewItem x:Name="ToolsItem" Header="Tool Approvals"/>
@@ -51,6 +52,68 @@
 
         <!-- Right side: page panels stacked in same cell, shown by category selection -->
         <Grid x:Name="ContentGrid" Grid.Row="1" Grid.Column="1">
+
+            <ScrollViewer x:Name="McpPage" Margin="0,0,0,10" VerticalScrollBarVisibility="Auto" Visibility="Collapsed">
+                <StackPanel Margin="8,0,8,0">
+                    <Label Content="MCP" FontWeight="Bold" FontSize="14"/>
+                    <Label Content="Server:"/>
+                    <DockPanel x:Name="McpServerRow" Height="23">
+                        <Button DockPanel.Dock="Right" Content="Test/Refresh Tools" Click="TestMcp"
+                                Visibility="{Binding Visibility, ElementName=McpForm}" Width="132" Margin="6,0,0,0"/>
+                        <Button x:Name="McpRemove" DockPanel.Dock="Right" Content="Remove" Click="RemoveMcp" Width="80"/>
+                        <Button DockPanel.Dock="Right" Content="Add" Click="AddMcp" Width="80" Margin="6,0"/>
+                        <ComboBox x:Name="McpList" SelectionChanged="SelectMcp"/>
+                    </DockPanel>
+                    <DockPanel x:Name="McpStatusRow" Margin="5,8,5,3" TextElement.Foreground="{DynamicResource LabelTextColorBrush}">
+                        <TextBlock Text="Status:" FontWeight="Bold" Margin="0,0,6,0"/>
+                        <TextBlock x:Name="McpStatus" TextWrapping="Wrap"/>
+                    </DockPanel>
+                    <StackPanel x:Name="McpForm" Visibility="Collapsed">
+                        <Label Content="Server name:"/>
+                        <TextBox x:Name="McpName" Height="23"/>
+                        <Label Content="Transport:"/>
+                        <ComboBox x:Name="McpTransport" Height="23" SelectedValuePath="Tag" SelectionChanged="McpVisibility">
+                            <ComboBoxItem Tag="http" Content="Streamable HTTP"/>
+                            <ComboBoxItem Tag="stdio" Content="stdio"/>
+                        </ComboBox>
+                        <StackPanel x:Name="McpLocal">
+                            <Label Content="Executable:"/>
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" Content="Browse..." Width="80" Height="23"
+                                        Margin="6,0,0,0" Click="BrowseMcpCommand"/>
+                                <TextBox x:Name="McpCommand" Height="23"/>
+                            </DockPanel>
+                            <Label Content="Arguments (one per line):"/>
+                            <TextBox x:Name="McpArgs" AcceptsReturn="True" Height="72"
+                                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
+                            <Label Content="Environment (NAME=value per line):"/>
+                            <TextBox x:Name="McpEnv" AcceptsReturn="True" Height="72"
+                                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
+                        </StackPanel>
+                        <StackPanel x:Name="McpRemote">
+                            <Label Content="Server URL:"/>
+                            <TextBox x:Name="McpUrl" Height="23"/>
+                            <Label Content="Headers (Name: value per line):"/>
+                            <TextBox x:Name="McpHeaders" AcceptsReturn="True" Height="72"
+                                     VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Auto"/>
+                            <Label Content="Authentication:"/>
+                            <ComboBox x:Name="McpAuth" Height="23" SelectionChanged="McpVisibility"/>
+                            <StackPanel x:Name="McpBearerPanel" Visibility="Collapsed">
+                                <Label Content="Bearer token:"/>
+                                <PasswordBox x:Name="McpBearer" Height="23"/>
+                            </StackPanel>
+                            <StackPanel x:Name="McpOAuthPanel" Visibility="Collapsed">
+                                <WrapPanel Margin="0,8">
+                                    <Button x:Name="McpAuthenticate" Content="Authenticate" Click="AuthenticateMcp" Width="100" Height="23"/>
+                                    <Button x:Name="McpSignOut" Content="Sign out" Click="SignOutMcp"
+                                            IsEnabled="False" Width="80" Height="23" Margin="6,0"/>
+                                    <TextBlock x:Name="McpAuthStatus" VerticalAlignment="Center"/>
+                                </WrapPanel>
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+                </StackPanel>
+            </ScrollViewer>
 
             <!-- Appearance page -->
             <ScrollViewer x:Name="AppearancePage" Margin="0,0,0,10" VerticalScrollBarVisibility="Auto">

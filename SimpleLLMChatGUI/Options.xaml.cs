@@ -576,6 +576,7 @@ namespace SimpleLLMChatGUI
 
         private void Options_Closed(object sender, EventArgs e)
         {
+            signIn?.Cancel();
             IndexingStatusHub.Updated -= OnIndexingStatusUpdated;
         }
 
