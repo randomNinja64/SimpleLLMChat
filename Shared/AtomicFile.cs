@@ -22,14 +22,29 @@ public static class AtomicFile
     public static void Write(string path, Action<Stream> write)
     {
         string target = Path.GetFullPath(path);
-        string temp = target + ".tmp";
-
-        using (FileStream stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+        string directory = Path.GetDirectoryName(target);
+        Directory.CreateDirectory(directory);
+        // Concurrent writers must never swap another writer's temporary file.
+        string temp = Path.Combine(directory, Path.GetRandomFileName() + ".tmp");
+        var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        try
         {
-            write(stream);
-            stream.Flush(true);
+            using (stream)
+            {
+                write(stream);
+                stream.Flush(true);
+            }
+            Replace(temp, target);
         }
+        catch
+        {
+            try { File.Delete(temp); } catch (Exception) { }
+            throw;
+        }
+    }
 
+    private static void Replace(string temp, string target)
+    {
         // A reader (the GUI's sidebar, antivirus) can hold the target open for
         // a moment and block the swap; retry briefly before giving up.
         for (int attempt = 1; ; attempt++)
@@ -45,10 +60,7 @@ public static class AtomicFile
             catch (Exception ex)
             {
                 if (!(ex is IOException || ex is UnauthorizedAccessException) || attempt >= 5)
-                {
-                    try { File.Delete(temp); } catch (Exception) { }
                     throw;
-                }
                 Thread.Sleep(50 * attempt);
             }
         }
