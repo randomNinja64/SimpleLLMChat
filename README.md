@@ -24,6 +24,7 @@ SimpleLLMChat is a lightweight C# CLI and GUI application that makes LLMs access
 - **GUI/CLI Modes** - The software can be used either via its REPL CLI or a GUI wrapper.
 - **Image Support** - Images can be passed to supported models via both the CLI and GUI.
 - **Markdown Rendering** - The GUI can render Markdown formatting for easier reading.
+- **MCP** - Tools provided by MCP servers can be used within the application.
 - **Multiple Agents/Profiles** - Multiple agents/profiles can be created, each with their own system prompt, tool settings, and data folders. For more information, see [Modes](#modes).
 - **OpenAI-Compatible Endpoint Support** - In addition to OpenAI, any service/server offering the OpenAI v1 chat endpoint can be used, including [llama.cpp](https://github.com/ggerganov/llama.cpp) and [LM Studio](https://lmstudio.ai/).
 - **Retrieval Augmented Generation (RAG)** - Retrieve information from documents via a local knowledge folder (see [Configuration](#configuration)).
@@ -217,6 +218,12 @@ Third-party tools can run in the background if allowed to by their manifests. Fo
 ### Context Injectors
 
 Context injectors are a feature of tool packages that allows them to append context to the system prompt. They run once when a chat starts (and again after it is cleared, loaded, compacted, or its enabled tools change), so the system prompt stays the same between turns and the server's prompt cache is reused.
+
+### MCP Tools
+
+Tools made available by MCP servers (over HTTP(S) or stdio) can be added in the **Options > Application > MCP** pane. Click **Test/Refresh Tools** to cache/update the list of available tools so that they can be enabled/disabled (disabled by default) via per-mode tool settings in the same way as non-MCP tools. For servers requiring OAuth, click **Authenticate** to set up OAuth.
+
+MCP servers can be manually managed via `mcp.json` and `mcp-oauth-tokens.json` stored in the user data folder.
 
 ### Tool Packages
 
