@@ -698,10 +698,9 @@ namespace SimpleLLMChatGUI.Tests
                         options = gui.OpenOptions(Wait);
                         GuiDriver.SelectTreeItem(options, "MCP");
                         TestAssert.Equal("OAuth", GuiDriver.ComboSelection(options, "McpAuth"), "OAuth restored");
-                        var config = new ConfigHandler(Path.Combine(ws.Path, "globalsettings.ini"), Program.DefaultModeIni(ws.Path));
                         GuiDriver.Click(options, "Cancel");
                         TestAssert.True(GuiDriver.WaitForClosed(options, Wait), "closed before loading tokens");
-                        var file = new McpConfig(config);
+                        var file = new McpConfig(ws.Path);
                         var server = file.Servers[0];
                         server.ClientId = "registered-client";
                         server.ClientSecret = "test-secret";
@@ -723,7 +722,7 @@ namespace SimpleLLMChatGUI.Tests
                         GuiDriver.SetText(options, "McpName", "Renamed");
                         GuiDriver.Click(options, "OK");
                         TestAssert.True(GuiDriver.WaitForClosed(options, Wait), "saved after rename");
-                        var saved = new McpConfig(config).Servers[0];
+                        var saved = new McpConfig(ws.Path).Servers[0];
                         TestAssert.Equal("registered-client", saved.ClientId, "preserved client ID");
                         TestAssert.Equal("test-secret", saved.ClientSecret, "preserved client secret");
                         TestAssert.Equal("read", saved.Scope, "preserved scope");
@@ -756,7 +755,7 @@ namespace SimpleLLMChatGUI.Tests
                         var config = new ConfigHandler(Path.Combine(ws.Path, "globalsettings.ini"), Program.DefaultModeIni(ws.Path));
                         TestAssert.True(File.Exists(Path.Combine(ws.Path, "mcp.json")), "separate MCP file");
                         TestAssert.True(!File.ReadAllText(Path.Combine(ws.Path, "globalsettings.ini")).Contains("mcpservers="), "no embedded servers");
-                        var server = new McpConfig(config).Servers[0];
+                        var server = new McpConfig(ws.Path).Servers[0];
                         TestAssert.Equal("Demo", server.Name, "server");
                         TestAssert.Equal("example.exe", server.Command, "command");
                         TestAssert.Equal(@"C:\My Files", server.Arguments[1], "one argument with spaces");
@@ -787,8 +786,7 @@ namespace SimpleLLMChatGUI.Tests
                         TestAssert.True(!GuiDriver.IsShown(options, "McpStatus"), "status hidden after removal");
                         GuiDriver.Click(options, "OK");
                         TestAssert.True(GuiDriver.WaitForClosed(options, Wait), "removal saved");
-                        config.LoadConfig(Path.Combine(ws.Path, "globalsettings.ini"));
-                        TestAssert.Equal(0, new McpConfig(config).Servers.Count, "removed");
+                        TestAssert.Equal(0, new McpConfig(ws.Path).Servers.Count, "removed");
                     }
                 }
             });

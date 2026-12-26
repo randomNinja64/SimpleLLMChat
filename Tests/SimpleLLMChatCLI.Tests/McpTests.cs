@@ -54,8 +54,7 @@ namespace SimpleLLMChatCLI.Tests
                 {
                     var server = new McpServer { Name = "Demo", Command = Process.GetCurrentProcess().MainModule.FileName,
                         Arguments = new[] { "--mock-mcp" } };
-                    var config = new ConfigHandler(ws.Combine("globalsettings.ini"), ws.Combine("mode.ini"));
-                    var file = new McpConfig(config);
+                    var file = new McpConfig(ws.Path);
                     file.Servers.Add(server);
                     file.Save();
                     var entry = JObject.Parse(File.ReadAllText(ws.Combine("mcp.json")))["mcpServers"]["Demo"];
@@ -91,14 +90,13 @@ namespace SimpleLLMChatCLI.Tests
             TestRunner.Run("mcp.json_config", () => {
                 using (var ws = new TempWorkspace("mcp-json"))
                 {
-                    var config = new ConfigHandler(ws.Combine("globalsettings.ini"), ws.Combine("mode.ini"));
                     string path = ws.Combine("mcp.json");
                     File.WriteAllText(path, @"{ 'meta': 1, 'mcpServers': {
                         'Demo': {'url':'https://example.org/mcp','headers':{'X-Key':'a=b'},'custom':true,
                                  'oauth':true,'bearer':'ignored','clientSecret':'unused'},
                         'Other': {'type':'http','url':'https://example.org/other'}
                     }}".Replace('\'','"'));
-                    var file = new McpConfig(config);
+                    var file = new McpConfig(ws.Path);
                     TestAssert.Equal("http", file.Servers[0].Transport, "URL implies Streamable HTTP");
                     TestAssert.True(file.Servers[0].OAuth && file.Servers[0].Bearer == null, "OAuth takes precedence");
                     TestAssert.True(file.Servers[0].ClientSecret == null, "ignore secret without client ID");
@@ -110,7 +108,7 @@ namespace SimpleLLMChatCLI.Tests
                     TestAssert.True((bool)saved["mcpServers"]["Demo"]["custom"], "extra server property");
                     TestAssert.True(saved["mcpServers"]["Demo"]["bearer"] == null, "omit unused bearer token");
                     TestAssert.True(saved["mcpServers"]["Demo"]["clientSecret"] == null, "omit unused secret");
-                    TestAssert.Equal("a=b", new McpConfig(config).Servers[0].Headers["X-Key"], "headers");
+                    TestAssert.Equal("a=b", new McpConfig(ws.Path).Servers[0].Headers["X-Key"], "headers");
                     File.WriteAllText(path, "{}");
                     file.Servers.Clear();
                     try { file.Save(); throw new TestFailureException("overwrote external edit"); }
