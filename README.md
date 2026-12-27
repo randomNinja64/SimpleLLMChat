@@ -168,6 +168,7 @@ Tasks themselves run the same as if you ran the prompt via `SimpleLLMChatCLI.exe
 - To select a mode/profile, use the dropdown at the lower left. A mode change will apply as soon as possible (i.e. after generation is complete).
 - To add a custom mode, press `Add Mode...` in Options. Modes can be renamed or deleted via their page or via the context menu.
 - To attach an image, press the image attachment button (camera icon) and choose a file using the file picker.
+- To save/view an image in the chat, click the image preview to open the image viewer.
 - To start a new chat, press `New Chat`.
 - To open a previous chat, press the history button icon in the upper left and select a chat in the sidebar.
 - To manage history, open the sidebar with the history button. Chats can be exported or deleted via the context menu. In the same context menu, chats can be imported.
@@ -298,6 +299,7 @@ SimpleLLMChat includes the following 7 tool packages:
     - `download_file`: Downloads a file using cURL
     - `download_video`: Downloads an online video using YT-DLP and saves it to an optional `directory` (defaults to the user's desktop)
     - `read_website`: Reads a webpage as Title/Description, body text (image alt+src kept), and a Links section with a configurable cap
+    - `get_image`: Fetches a PNG, JPG, or GIF image file (up to 10 MiB) by URL to display in chat or send to model for analysis
     - `run_web_search`: Searches the web using SearXNG, with Firecrawl, DDG, and Wiby as fallbacks
   - Configuration Options
     - `maxSearchResults`: Maximum number of search results to retrieve (default: `20`)
