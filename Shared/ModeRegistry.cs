@@ -245,7 +245,7 @@ public static class ModeRegistry
         {
             try
             {
-                string text = File.ReadAllText(path, Encoding.UTF8);
+                string text = ChatWorkspace.ReadTranscript(path);
                 if (text.IndexOf(oldName, StringComparison.OrdinalIgnoreCase) < 0)
                     continue;   // Skips parsing nearly every chat.
 

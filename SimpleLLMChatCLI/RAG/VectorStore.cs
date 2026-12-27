@@ -160,26 +160,22 @@ namespace SimpleLLMChatCLI.RAG
         }
 
         /// <summary>
-        /// Writes the store; <paramref name="storedFile"/>, when given, maps each chunk's
-        /// file to what is written (DocumentIndex stores paths relative to its folder).
+        /// Writes matching chunks using paths relative to the indexed folder.
         /// </summary>
-        public void Save(string path, Func<string, string> storedFile = null)
+        public void Save(string path, Func<string, string> storedFile, Predicate<ChunkVector> include)
         {
-            string dir = Path.GetDirectoryName(path);
-            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-                Directory.CreateDirectory(dir);
+            List<ChunkVector> selected = _vectors.FindAll(include);
 
             AtomicFile.Write(path, stream =>
             {
                 // Not disposed: that would close the stream before AtomicFile flushes it.
                 BinaryWriter writer = new BinaryWriter(stream, Encoding.UTF8);
                 writer.Write(_dimension);
-                writer.Write(_vectors.Count);
+                writer.Write(selected.Count);
 
-                foreach (ChunkVector v in _vectors)
+                foreach (ChunkVector v in selected)
                 {
-                    string file = v.File ?? string.Empty;
-                    writer.Write(storedFile != null ? storedFile(file) : file);
+                    writer.Write(storedFile(v.File ?? string.Empty));
                     writer.Write(v.StartLine);
                     writer.Write(v.EndLine);
                     writer.Write(v.Hash ?? string.Empty);
@@ -192,51 +188,48 @@ namespace SimpleLLMChatCLI.RAG
             });
         }
 
-        /// <summary>
-        /// Reads a store; <paramref name="loadedFile"/>, when given, maps each stored file
-        /// back to the path the chunks carry in memory. A missing file, or one that can't be
-        /// read (cut short, garbage), is an empty store, never a partial one.
-        /// </summary>
-        public static VectorStore Load(string path, Func<string, string> loadedFile = null)
+        // On failure the caller discards the entire index, including earlier batches.
+        internal bool ReadSegment(string path, Func<string, string> loadedFile, Predicate<string> include)
         {
-            VectorStore store = new VectorStore();
-            if (string.IsNullOrEmpty(path) || !File.Exists(path))
-                return store;
-
             try
             {
                 using (FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read))
                 using (BinaryReader reader = new BinaryReader(fs, Encoding.UTF8))
                 {
+                    long size = fs.Length;
                     int dimension = reader.ReadInt32();
                     int count = reader.ReadInt32();
-                    store._dimension = dimension;
+                    if (count < 0 || dimension < 0 || (count > 0 && dimension == 0))
+                        return false;
 
                     for (int c = 0; c < count; c++)
                     {
                         ChunkVector v = new ChunkVector();
-                        v.File = reader.ReadString();
-                        if (loadedFile != null)
-                            v.File = loadedFile(v.File);
+                        v.File = loadedFile(reader.ReadString());
                         v.StartLine = reader.ReadInt32();
                         v.EndLine = reader.ReadInt32();
                         v.Hash = reader.ReadString();
                         int len = reader.ReadInt32();
-                        float[] embedding = new float[len];
+                        if (len <= 0 || len > (size - fs.Position) / sizeof(float))
+                            return false;
+                        if (!include(v.File))
+                        {
+                            fs.Position += (long)len * sizeof(float);
+                            continue;
+                        }
+                        v.Embedding = new float[len];
                         for (int i = 0; i < len; i++)
-                            embedding[i] = reader.ReadSingle();
-                        v.Embedding = embedding;
-                        v.ComputeNorm();
-                        store._vectors.Add(v);
+                            v.Embedding[i] = reader.ReadSingle();
+                        Add(v);
                     }
                 }
             }
             catch
             {
-                return new VectorStore();
+                return false;
             }
 
-            return store;
+            return true;
         }
     }
 }

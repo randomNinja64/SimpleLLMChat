@@ -93,7 +93,8 @@ namespace SimpleLLMChatCLI.RAG
             index.Manifest.IndexChunkLines = chunkLines;
             index.Manifest.IndexChunkOverlap = overlap;
             index.Manifest.RagMaxSnippetLength = maxSnippet;
-            index.Save();
+            if (changed)
+                index.Save();
             DocumentIndex.SetCurrent(index);
 
             Report(new IndexProgress
@@ -216,6 +217,7 @@ namespace SimpleLLMChatCLI.RAG
                 index.Manifest.Files[file] = new IndexFileEntry
                 {
                     Hash = hash,
+                    Pending = true,
                     Mtime = mtime
                 };
                 changed = true;

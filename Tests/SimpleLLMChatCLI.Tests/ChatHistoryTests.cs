@@ -291,15 +291,21 @@ namespace SimpleLLMChatCLI.Tests
                         TestAssert.Equal(2, ((JArray)saved["messages"]).Count, "first turn");
 
                         // A reader holding the file open (as the sidebar does) must not block the save.
-                        using (new FileStream(session, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                        using (var reader = new FileStream(session, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
                         {
+                            long firstLength = reader.Length;
                             cli.WriteLine("second question");
                             TestAssert.True(probe.WaitForSessions(2, 20000), "saved after second turn");
+                            TestAssert.True(reader.Length > firstLength, "same open file grew in place");
                         }
                         TestAssert.Equal(session, probe.Sessions()[1], "same file");
                         TestAssert.Equal(4, ((JArray)Program.WaitForSavedChat(session)["messages"]).Count, "both turns");
                         TestAssert.Equal(0, Directory.GetFiles(chats, "*.tmp").Length, "no temp file left");
 
+                        // Simulate a killed writer after staging bytes but before replacing the footer.
+                        File.AppendAllText(session, "partial staged message");
+                        TestAssert.Equal(4, ((JArray)JObject.Parse(ChatWorkspace.ReadTranscript(session))["messages"]).Count,
+                            "interrupted append keeps both complete turns");
                         cli.WriteLine("/clear");
                         cli.WriteLine("third question");
                         TestAssert.True(probe.WaitForSessions(3, 20000), "saved after third turn");

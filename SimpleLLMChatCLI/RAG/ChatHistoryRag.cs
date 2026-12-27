@@ -75,16 +75,16 @@ namespace SimpleLLMChatCLI.RAG
 
                 // Save only when this pass changed the index: most recalls find every chat
                 // unchanged.
+                _cached = index;
                 if (changed)
                 {
                     index.Manifest.EmbeddingsModel = config.Get(AppSettings.EmbeddingsModel);
                     index.Manifest.IndexChunkLines = config.Get(AppSettings.IndexChunkLines);
                     index.Manifest.IndexChunkOverlap = config.Get(AppSettings.IndexChunkOverlap);
                     index.Manifest.RagMaxSnippetLength = maxSnippet;
-                    try { index.Save(); }
-                    catch (IOException) { }   // Searchable now; saved with the next change.
+                    try { if (!index.TrySaveCurrent()) _cached = null; }
+                    catch (IOException) { _cached = null; } // Use these results, reload next time.
                 }
-                _cached = index;
             }
 
             if (!index.HasIndex)

@@ -4,9 +4,7 @@ using System.Threading;
 
 /// <summary>
 /// Writes beside the target, flushes to disk, then swaps it into place, so the
-/// file is always the old or the new version, never a partial one. Saved chats
-/// are rewritten whole, and the GUI kills the CLI on New Chat, which can land
-/// mid-save: a plain overwrite could lose the whole chat.
+/// file is always the old or the new version, never a partial one.
 /// </summary>
 public static class AtomicFile
 {

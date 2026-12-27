@@ -267,7 +267,17 @@ namespace SimpleLLMChatCLI.Tests
                     TestAssert.Equal("done", rag.Reconcile().Phase, "first pass");
                     TestAssert.Equal(1, rag.Server.EmbeddingsRequestCount, "first pass embeds");
 
+                    string vectors = VectorsFile(rag);
+                    string directory = Path.GetDirectoryName(vectors);
+                    string manifest = Path.Combine(directory, "manifest.json");
+                    DateTime old = DateTime.UtcNow.AddDays(-1);
+                    File.SetLastWriteTimeUtc(vectors, old);
+                    File.SetLastWriteTimeUtc(manifest, old);
+                    DateTime vectorTime = File.GetLastWriteTimeUtc(vectors);
+                    DateTime manifestTime = File.GetLastWriteTimeUtc(manifest);
                     TestAssert.Equal("done", rag.Command("/buildindex").Phase, "unchanged pass");
+                    TestAssert.True(manifestTime == File.GetLastWriteTimeUtc(manifest), "unchanged manifest not rewritten");
+                    TestAssert.True(vectorTime == File.GetLastWriteTimeUtc(vectors), "unchanged vectors not rewritten");
                     TestAssert.Equal(1, rag.Server.EmbeddingsRequestCount, "unchanged files are not embedded again");
                     TestAssert.Equal(4, RagRig.Hits(rag.Ask("all")).Count, "unchanged pass keeps the vectors");
 
@@ -276,11 +286,15 @@ namespace SimpleLLMChatCLI.Tests
                     File.SetLastWriteTimeUtc(notes, DateTime.UtcNow.AddMinutes(5));
                     TestAssert.Equal("done", rag.Command("/buildindex").Phase, "touched pass");
                     TestAssert.Equal(requests, rag.Server.EmbeddingsRequestCount, "touched file is not embedded again");
+                    TestAssert.True(vectorTime == File.GetLastWriteTimeUtc(vectors), "touch writes only manifest");
+                    TestAssert.Equal(1, Directory.GetFiles(directory, "vectors*.bin").Length, "no new batch for touch");
 
                     File.WriteAllText(more, RagRig.Lines("CHANGED-", 70));
                     File.SetLastWriteTimeUtc(more, DateTime.UtcNow.AddMinutes(10));
                     TestAssert.Equal("done", rag.Command("/buildindex").Phase, "changed pass");
                     TestAssert.Equal(requests + 1, rag.Server.EmbeddingsRequestCount, "changed file embedded");
+                    TestAssert.True(vectorTime == File.GetLastWriteTimeUtc(vectors), "original batch unchanged");
+                    TestAssert.Equal(2, Directory.GetFiles(directory, "vectors*.bin").Length, "one incremental batch");
                     TestAssert.Equal("1,51", rag.ChunkStarts("more.md"), "changed file rechunked");
                     TestAssert.Equal("1,51,101", rag.ChunkStarts("notes.txt"), "other file untouched");
 
@@ -289,6 +303,8 @@ namespace SimpleLLMChatCLI.Tests
                     IndexingStatusEvent deleted = rag.Command("/buildindex");
                     TestAssert.Equal("done", deleted.Phase, "deleted pass");
                     TestAssert.Equal(1, deleted.FileCount, "file count after delete");
+                    TestAssert.Equal(1, Directory.GetFiles(directory, "vectors*.bin").Length, "unused batch collected");
+                    TestAssert.True(vectorTime == File.GetLastWriteTimeUtc(vectors), "deletion leaves base alone");
                     TestAssert.Equal(requests, rag.Server.EmbeddingsRequestCount, "delete needs no embedding");
                     List<Tuple<string, int, int>> hits = RagRig.Hits(rag.Ask("all"));
                     TestAssert.Equal(3, hits.Count, "deleted file's chunks removed");
@@ -580,13 +596,35 @@ namespace SimpleLLMChatCLI.Tests
         /// <summary>The vectors file of the only document index in the data folder.</summary>
         private static string VectorsFile(RagRig rag)
         {
-            string[] found = Directory.GetFiles(rag.Ws.Combine("rag-index"), "vectors.bin", SearchOption.AllDirectories);
+            string[] found = Directory.GetFiles(rag.Ws.Combine("rag-index"), "vectors*.bin", SearchOption.AllDirectories);
             TestAssert.Equal(1, found.Length, "one index");
             return found[0];
         }
 
         private static void CorruptionTests()
         {
+            TestRunner.Run("rag.incremental_restart", () =>
+            {
+                using (RagRig rag = new RagRig())
+                {
+                    rag.WriteFile("keep.txt", "unchanged");
+                    string path = rag.WriteFile("edit.txt", RagRig.Lines("BEFORE-", 120));
+                    rag.WriteFile("remove.txt", "deleted");
+                    TestAssert.Equal("done", rag.Reconcile().Phase, "initial pass");
+                    rag.WriteFile("edit.txt", "changed");
+                    File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(2));
+                    File.Delete(Path.Combine(rag.Knowledge, "remove.txt"));
+                    TestAssert.Equal("done", rag.Command("/buildindex").Phase, "incremental pass");
+                    rag.Stop();
+                    int mark = rag.Server.EmbeddingsInputs.Count;
+                    rag.Start();
+                    TestAssert.Equal("1", rag.ChunkStarts("edit.txt"), "only replacement survives");
+                    TestAssert.Equal("1", rag.ChunkStarts("keep.txt"), "base survives");
+                    TestAssert.Equal("", rag.ChunkStarts("remove.txt"), "deleted file stays deleted");
+                    TestAssert.Equal(3, rag.EmbeddedSince(mark).Count, "only queries embedded");
+                }
+            });
+
             TestRunner.Run("rag.damaged_index_file", () =>
             {
                 using (RagRig rag = new RagRig())
@@ -601,6 +639,7 @@ namespace SimpleLLMChatCLI.Tests
                     // launch pass runs before the first turn's retrieval).
                     foreach (byte[] damaged in new[] { new byte[] { 1, 2, 3 }, whole.Take(whole.Length / 2).ToArray(), null })
                     {
+                        vectors = VectorsFile(rag);
                         if (damaged == null)
                             File.Delete(vectors);
                         else

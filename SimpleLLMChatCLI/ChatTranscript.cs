@@ -34,13 +34,56 @@ namespace SimpleLLMChatCLI
                 root["mode"] = mode;
             root["messages"] = messages;
 
-            AtomicFile.WriteAllBytes(path, new UTF8Encoding(false).GetBytes(root.ToString(Formatting.Indented) + "\n"));
+            byte[] json = Encoding.UTF8.GetBytes(root.ToString(Formatting.Indented) + "\n");
+            if (File.Exists(path))
+            {
+                try { if (TryAppend(path, json)) return; }
+                catch (IOException) { } // A reader may deny writes. Atomic replacement retries.
+            }
+            AtomicFile.WriteAllBytes(path, json);
+        }
+
+        // Only append when the entire old transcript, except its closing brackets,
+        // matches. Compaction, title edits and foreign formats use atomic replacement.
+        private static readonly byte[] Footer = Encoding.ASCII.GetBytes(ChatWorkspace.ChatFooter);
+
+        private static bool TryAppend(string path, byte[] json)
+        {
+            using (var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read))
+            {
+                if (file.Length < Footer.Length || file.Length > json.Length)
+                    return false;
+                int end = (int)file.Length;
+                int split = end - Footer.Length;
+                byte[] buffer = new byte[8192];
+                for (int pos = 0; pos < end;)
+                {
+                    int n = file.Read(buffer, 0, Math.Min(buffer.Length, end - pos));
+                    if (n == 0) return false;
+                    for (int i = 0; i < n; i++, pos++)
+                        if (buffer[i] != (pos < split ? json[pos] : Footer[pos - split]))
+                            return false;
+                }
+                if (end == json.Length)
+                    return true;
+                if (json[split] != ',')
+                    return false;
+
+                // Stage the tail beyond the old, complete JSON object. Flush before
+                // connecting it so a killed CLI leaves the previous object readable.
+                file.Write(json, end, json.Length - end);
+                file.Flush(true);
+                file.Position = split;
+                file.Write(json, split, Footer.Length);
+                file.Flush(true);
+                return true;
+            }
         }
 
         /// <summary>Reads a saved chat. <paramref name="mode"/> is null when the file names none.</summary>
         public static List<LLMClient.ChatMessage> Load(string path, out string title, out string workingDirectory, out string mode)
         {
-            JObject root = JObject.Parse(File.ReadAllText(path, Encoding.UTF8));
+            JObject root = JObject.Parse(ChatWorkspace.ReadTranscript(path));
             title = (string)root["title"];
             workingDirectory = (string)root["workingDirectory"];
             mode = (string)root["mode"];

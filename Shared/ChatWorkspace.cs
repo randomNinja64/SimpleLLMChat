@@ -11,6 +11,16 @@ using System.Text;
 /// </summary>
 public static class ChatWorkspace
 {
+    public static readonly string ChatFooter = Environment.NewLine + "  ]" + Environment.NewLine + "}\n";
+
+    // An interrupted append may have staged bytes after the last complete chat.
+    public static string ReadTranscript(string path)
+    {
+        string text = File.ReadAllText(path, Encoding.UTF8);
+        int end = text.IndexOf(ChatFooter, StringComparison.Ordinal);
+        return end < 0 ? text : text.Substring(0, end + ChatFooter.Length);
+    }
+
     public static string ChatsRoot
     {
         get { return AppPaths.Combine("chats"); }

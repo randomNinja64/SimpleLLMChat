@@ -3,6 +3,7 @@ using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text;
 
 namespace SimpleLLMChatCLI.RAG
@@ -15,10 +16,15 @@ namespace SimpleLLMChatCLI.RAG
     {
         public string Hash;
         public long Mtime;
+        // Older indexes and the first batch use vectors.bin.
+        [JsonProperty(DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Guid Segment;
+        [JsonIgnore] public bool Pending;
     }
 
     public class IndexManifest
     {
+        public Guid Revision;
         public string KnowledgePath;
         public string EmbeddingsModel;
         public int IndexChunkLines;
@@ -29,7 +35,7 @@ namespace SimpleLLMChatCLI.RAG
     }
 
     /// <summary>
-    /// On-disk document index: manifest.json + vectors.bin under rag-index/{md5(path)}/
+    /// On-disk document index: manifest.json + immutable vector batches under rag-index/{md5(path)}/
     /// (see RagIndexPaths). In memory, files are full paths; on disk they are stored
     /// relative to the indexed folder, so moving the folder (a renamed mode, a moved data
     /// folder) keeps the index. Full paths written by older versions still load.
@@ -115,32 +121,91 @@ namespace SimpleLLMChatCLI.RAG
             index.IndexDir = RagIndexPaths.DirectoryFor(knowledgePath);
             index.Manifest = LoadManifest(index.ManifestPath) ?? new IndexManifest();
             index.Manifest.Files = MapFiles(index.Manifest.Files, index.FromStored);
-            index.Vectors = VectorStore.Load(index.VectorsPath, index.FromStored);
-
-            // Files listed but no vectors: the vectors file is damaged or gone (a damaged one
-            // loads empty). Forget the manifest too, so the next pass sees every file as new
-            // and rebuilds the index; otherwise the files would count as indexed and
-            // unchanged, with nothing to retrieve, until each one changed. (An index of only
-            // blank files also lands here; re-reading them embeds nothing.)
-            if (index.Vectors.Count == 0 && index.Manifest.Files.Count > 0)
-                index.Manifest = new IndexManifest();
+            index.Vectors = new VectorStore();
+            foreach (Guid id in index.Segments())
+            {
+                // A batch can contain stale records for files since replaced or deleted.
+                bool loaded = index.Vectors.ReadSegment(index.SegmentPath(id), index.FromStored,
+                    file => index.Manifest.Files.TryGetValue(file, out IndexFileEntry entry) && entry.Segment == id);
+                if (!loaded)
+                {
+                    // Never treat a partial index as up to date.
+                    index.Manifest = new IndexManifest { Revision = index.Manifest.Revision };
+                    index.Vectors.Clear();
+                    break;
+                }
+            }
             return index;
+        }
+
+        private string SegmentPath(Guid id)
+        {
+            return id == Guid.Empty ? VectorsPath : Path.Combine(IndexDir, "vectors-" + id.ToString("N") + ".bin");
+        }
+
+        private HashSet<Guid> Segments()
+        {
+            return new HashSet<Guid>(Manifest.Files.Values.Where(e => !e.Pending).Select(e => e.Segment));
+        }
+
+        // Chat recall can spend time embedding while a different CLI commits an update.
+        // Check the revision under the same cross-process lock as the commit.
+        internal bool TrySaveCurrent()
+        {
+            bool saved = false;
+            IndexLock.Run(IndexDir, null, () =>
+            {
+                IndexManifest current = LoadManifest(ManifestPath);
+                if ((current == null ? Guid.Empty : current.Revision) != Manifest.Revision)
+                    return;
+                Save();
+                saved = true;
+            });
+            return saved;
         }
 
         public void Save()
         {
-            if (!Directory.Exists(IndexDir))
-                Directory.CreateDirectory(IndexDir);
-
             Manifest.KnowledgePath = KnowledgePath;
 
-            // Each file is swapped in whole, vectors first: if the manifest write then fails,
-            // the old manifest only makes the next reconcile re-embed what changed, whereas
-            // a new manifest over old vectors would mark files indexed that have no vectors.
-            Vectors.Save(VectorsPath, ToDisplayPath);
+            // Publish the manifest last. Until that atomic swap, the old batches are
+            // untouched. A timestamp-only change or deletion needs no vector write.
+            if (Manifest.Files.Values.Any(e => e.Pending))
+            {
+                bool compact = Segments().Count >= 32; // Bound the batches opened at startup.
+                Guid id = File.Exists(VectorsPath) ? Guid.NewGuid() : Guid.Empty;
+                Vectors.Save(SegmentPath(id), ToDisplayPath, v => compact || Manifest.Files[v.File].Pending);
+                foreach (var entry in Manifest.Files.Values.Where(e => compact || e.Pending))
+                {
+                    entry.Segment = id;
+                    entry.Pending = false;
+                }
+            }
+            Manifest.Revision = Guid.NewGuid();
             JObject json = JObject.FromObject(Manifest);
             json["Files"] = JObject.FromObject(MapFiles(Manifest.Files, ToDisplayPath));
-            AtomicFile.WriteAllBytes(ManifestPath, new UTF8Encoding(false).GetBytes(json.ToString(Formatting.Indented)));
+            AtomicFile.WriteAllBytes(ManifestPath, new UTF8Encoding(false).GetBytes(json.ToString(Formatting.None)));
+            CollectUnusedSegments();
+        }
+
+        private void CollectUnusedSegments()
+        {
+            if (!Directory.Exists(IndexDir))
+                return;
+            var live = Segments();
+            foreach (string path in Directory.GetFiles(IndexDir, "vectors*.bin"))
+            {
+                string name = Path.GetFileNameWithoutExtension(path);
+                Guid id = Guid.Empty;
+                if (name != "vectors" && !(name.StartsWith("vectors-", StringComparison.Ordinal)
+                    && Guid.TryParseExact(name.Substring(8), "N", out id)))
+                    continue;
+                if (live.Contains(id))
+                    continue;
+                try { File.Delete(path); }
+                catch (IOException) { } // A reader may still have it open. Retry next save.
+                catch (UnauthorizedAccessException) { }
+            }
         }
 
         /// <summary>A stored file as a full path: relative ones are under the indexed folder.</summary>
@@ -158,7 +223,8 @@ namespace SimpleLLMChatCLI.RAG
             if (files != null)
             {
                 foreach (var kvp in files)
-                    mapped[map(kvp.Key)] = kvp.Value;
+                    if (kvp.Value != null)
+                        mapped[map(kvp.Key)] = kvp.Value;
             }
             return mapped;
         }
@@ -167,14 +233,8 @@ namespace SimpleLLMChatCLI.RAG
         {
             Vectors.Clear();
             Manifest.Files.Clear();
-            try
-            {
-                if (File.Exists(VectorsPath))
-                    File.Delete(VectorsPath);
-                if (File.Exists(ManifestPath))
-                    File.Delete(ManifestPath);
-            }
-            catch { }
+            if (File.Exists(ManifestPath)) File.Delete(ManifestPath);
+            CollectUnusedSegments();
         }
 
         public List<ChunkVector> GetFileVectors(string filePath)
