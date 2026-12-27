@@ -302,18 +302,21 @@ namespace SimpleLLMChatCLI.Tests
                     List<string> bodies = server.ChatBodies;
                     TestAssert.Equal(5, bodies.Count, "the second image needed its own delivery");
 
-                    // After the tool batch: job 1 and its image only.
-                    JToken first = LastMessage(bodies[3]);
-                    TestAssert.Equal("user", (string)first["role"], "first delivery");
-                    TestAssert.Contains(first.ToString(), "[Background job 1 (fix_wait_image) finished]", "job 1");
-                    TestAssert.True(first.ToString().IndexOf("job 2", StringComparison.Ordinal) < 0, "job 2 waits");
-                    TestAssert.Contains(first.ToString(), "data:image/png;base64,QQ==", "job 1's image");
-
-                    // After the reply: job 2 and its image.
-                    JToken second = LastMessage(bodies[4]);
-                    TestAssert.Equal("user", (string)second["role"], "second delivery");
-                    TestAssert.Contains(second.ToString(), "[Background job 2 (fix_wait_image) finished]", "job 2");
-                    TestAssert.Contains(second.ToString(), "data:image/png;base64,QQ==", "job 2's image");
+                    // Both jobs share a release signal. Either can finish first.
+                    var pending = new List<int> { 1, 2 };
+                    for (int i = 3; i <= 4; i++)
+                    {
+                        JToken delivery = LastMessage(bodies[i]);
+                        TestAssert.Equal("user", (string)delivery["role"], "delivery " + i);
+                        var parts = (JArray)delivery["content"];
+                        TestAssert.Equal(2, parts.Count, "one result and one image");
+                        string message = (string)parts[0]["text"];
+                        int job = message.Contains("[Background job 1 ") ? 1 : 2;
+                        TestAssert.Contains(message, "[Background job " + job + " (fix_wait_image) finished]", "completion");
+                        TestAssert.True(!message.Contains("[Background job " + (3 - job) + " "), message);
+                        TestAssert.True(pending.Remove(job), "duplicate delivery " + job);
+                        TestAssert.Equal("data:image/png;base64,QQ==", (string)parts[1]["image_url"]["url"], "image");
+                    }
                 }
             });
         }

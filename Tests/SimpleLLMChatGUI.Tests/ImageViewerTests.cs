@@ -16,6 +16,26 @@ namespace SimpleLLMChatGUI.Tests
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern int GetWindowLong(IntPtr hwnd, int index);
 
+        private static ValuePattern WaitForFilename(AutomationElement dialog)
+        {
+            var timer = Stopwatch.StartNew();
+            var edits = new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Edit);
+            while (timer.ElapsedMilliseconds < Wait)
+            {
+                foreach (AutomationElement edit in dialog.FindAll(TreeScope.Descendants, edits))
+                {
+                    object pattern;
+                    if (!edit.TryGetCurrentPattern(ValuePattern.Pattern, out pattern)) continue;
+                    var value = (ValuePattern)pattern;
+                    if (!value.Current.IsReadOnly && (edit.Current.AutomationId == "1001" ||
+                        value.Current.Value == "image.png" || value.Current.Value == "image"))
+                        return value;
+                }
+                Thread.Sleep(50);
+            }
+            throw new TestFailureException("Save As filename field not found");
+        }
+
         public static void Run()
         {
             TestRunner.Run("gui.image_preview", () =>
@@ -58,9 +78,12 @@ namespace SimpleLLMChatGUI.Tests
                         GuiDriver.Click(viewer, "Save As...");
                         var dialog = gui.WaitForDialog("Save As", Wait);
                         string saved = ws.Combine("saved.png");
+                        // XP's common dialog can expose a different edit ID. Identify
+                        // the filename by the default supplied by ImageViewer.
+                        var filename = WaitForFilename(dialog);
+                        filename.SetValue(saved);
+                        TestAssert.Equal(saved, filename.Current.Value, "save destination");
                         // The shell also assigns ID 1 to items in the folder view.
-                        GuiDriver.SetText(dialog, "1001", saved);
-                        TestAssert.Equal(saved, GuiDriver.GetValue(dialog, "1001"), "save destination");
                         GuiDriver.Click(dialog, "Save");
                         TestAssert.True(GuiDriver.WaitForClosed(dialog, Wait), "save dialog closed");
                         var timer = Stopwatch.StartNew();

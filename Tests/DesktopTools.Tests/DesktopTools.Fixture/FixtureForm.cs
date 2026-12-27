@@ -26,6 +26,8 @@ namespace DesktopTools.Fixture
             Text = "DesktopTools.XpFixture";
             Name = "frmFixture";
             AccessibleName = "DesktopTools.XpFixture";
+            // Allow the 3840px scaling tests even on small XP desktops.
+            MaximumSize = new Size(4096, 4096);
             Width = 520;
             Height = 480;
             StartPosition = FormStartPosition.CenterScreen;
