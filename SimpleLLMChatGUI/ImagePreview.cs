@@ -34,6 +34,13 @@ namespace SimpleLLMChatGUI
             }
         }
 
+        internal static void Open(Image image, Func<byte[]> getBytes)
+        {
+            Window owner = Window.GetWindow(image);
+            try { new ImageViewer(owner, getBytes()).ShowDialog(); }
+            catch (Exception ex) { MessageBox.Show(owner, ex.Message, "Image Preview"); }
+        }
+
         internal static FrameworkElement Create(string base64)
         {
             try
@@ -51,9 +58,7 @@ namespace SimpleLLMChatGUI
                 image.PreviewMouseLeftButtonDown += (sender, e) =>
                 {
                     e.Handled = true;
-                    Window owner = Window.GetWindow(image);
-                    try { new ImageViewer(owner, Convert.FromBase64String(base64)).ShowDialog(); }
-                    catch (Exception ex) { MessageBox.Show(owner, ex.Message, "Image Preview"); }
+                    Open(image, () => Convert.FromBase64String(base64));
                 };
                 return image;
             }

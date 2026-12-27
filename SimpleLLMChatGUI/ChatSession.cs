@@ -342,8 +342,7 @@ namespace SimpleLLMChatGUI
                 EndStreamingTurn();
                 ChatTurn turn = AddTurn();
                 turn.AppendText("You: " + text);
-                if (App.Config.Get(AppSettings.MarkdownParsing))
-                    turn.ProcessMarkdown();
+                turn.ProcessMarkdown();
                 turn.Complete();
                 BeginReply();
                 if (!Generating)
@@ -449,8 +448,7 @@ namespace SimpleLLMChatGUI
                 _ready = true;
                 _loading = false;
                 EndStreamingTurn();
-                if (App.Config.Get(AppSettings.MarkdownParsing))
-                    ApplyMarkdown();
+                ApplyMarkdown();
                 if (_reloadPending)
                 {
                     _reloadPending = false;

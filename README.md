@@ -21,9 +21,9 @@ SimpleLLMChat is a lightweight C# CLI and GUI application that makes LLMs access
 ## Features
 - **Concurrent Sessions** - Multiple agent/chat sessions can be run simultaneously via the GUI.
 - **Customizable GUI** - The GUI's colors and fonts can be customized.
-- **GUI/CLI Modes** - The software can be used either via its REPL CLI or a GUI wrapper.
 - **Image Support** - Images can be passed to supported models via both the CLI and GUI.
 - **Markdown Rendering** - The GUI can render Markdown formatting for easier reading.
+- **Mermaid Diagrams** - The GUI can render the following types of Mermaid diagrams: flowcharts, sequence diagrams, state diagrams, class diagrams, entity relationship diagrams, pie charts, and XY charts (bar and line).
 - **MCP** - Tools provided by MCP servers can be used within the application.
 - **Multiple Agents/Profiles** - Multiple agents/profiles can be created, each with their own system prompt, tool settings, and data folders. For more information, see [Modes](#modes).
 - **OpenAI-Compatible Endpoint Support** - In addition to OpenAI, any service/server offering the OpenAI v1 chat endpoint can be used, including [llama.cpp](https://github.com/ggerganov/llama.cpp) and [LM Studio](https://lmstudio.ai/).
@@ -90,6 +90,7 @@ The options available within the INI files are as follows:
 - `customfontfamily`: Font used for all non-code block text in the GUI
 - `fontsize`: Font size for chat and input text
 - `markdownparsing`: Enables/disables Markdown rendering in the GUI (`1` or `0`)
+- `mermaiddiagrams` Enables/disabled Mermaid diagram rendering in the GUI (`1` or `0`)
 - `showchatstatus`: Shows a status message when context is retrieved from previous chats (`1` or `0`, default on)
 - `showdocstatus`: Shows a status message when context is retrieved from RAG documents (`1` or `0`, default on)
 - `showjevconfidence`: Show/Hide automatic tool approval confidence level (`1` or `0`, default `1`)

@@ -161,6 +161,10 @@
                               Content="Enable Markdown Parsing"
                               IsChecked="{Binding MarkdownParsing, UpdateSourceTrigger=PropertyChanged}"
                               Margin="0,4,0,4"/>
+                    <CheckBox x:Name="MermaidDiagramsCheckBox"
+                              Content="Enable Mermaid Diagrams"
+                              IsChecked="{Binding MermaidDiagrams, UpdateSourceTrigger=PropertyChanged}"
+                              Margin="0,4,0,4"/>
 
                     <Label Content="RAG Notifications:"/>
                     <CheckBox x:Name="ShowChatStatusCheckBox"

@@ -7,6 +7,21 @@ using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace SimpleLLMChatGUI
+{
+    // Capture the viewer request without opening a modal dialog in the renderer tests.
+    internal static class ImagePreview
+    {
+        internal static byte[] LastImage;
+        internal static void Open(System.Windows.Controls.Image image, Func<byte[]> getBytes)
+        {
+            LastImage = getBytes();
+        }
+    }
+}
 
 namespace SimpleLLMChatGUI.Tests
 {
@@ -65,6 +80,100 @@ namespace SimpleLLMChatGUI.Tests
             Case("markdown.table_cells",
                 "| A | B |\n|---|---|\n| **x** | [l](https://x.com) |",
                 "table\n|A|B|\n|{b:x}|{a=https://x.com:l}|");
+
+            TestRunner.Run("markdown.mermaid_render", () => OnSta(() =>
+            {
+                foreach (string source in new[] {
+                    "flowchart TD\nA[Start] --> B{OK?}\nB -->|No| A\nB -->|Yes| C[End]",
+                    "graph LR; A-->B-->C",
+                    "stateDiagram-v2\n[*] --> Idle\nIdle --> Active : start\nActive --> [*]",
+                    "sequenceDiagram\nparticipant A as Alice\nA->>B: Hello\nB-->>A: Hi",
+                    "classDiagram\nclass A {\n+Run()\n}\nA \"1\" --> \"*\" B",
+                    "erDiagram\nUSER ||--o{ SESSION : owns",
+                    "pie showData\ntitle Usage\n\"Free\" : 10\n\"Used\" : 12",
+                    "xychart-beta\nx-axis [Jan,Feb]\ny-axis \"Usage\" 0 --> 10\nbar [3,4]\nline [4,5]"
+                })
+                {
+                    var image = Diagram.Render(source,System.Windows.Media.Brushes.White,
+                        System.Windows.Media.Brushes.Black,new System.Windows.Media.FontFamily("Arial"),14);
+                    TestAssert.True(image.Width > 0 && image.Height > 0,source);
+                    TestAssert.True(((DrawingGroup)image.Drawing).Children.Count > 1, source);
+                }
+                return true;
+            }));
+
+            TestRunner.Run("markdown.mermaid_fences", () => OnSta(() =>
+            {
+                foreach (bool markdown in new[] {true,false})
+                foreach (bool enabled in new[] {true,false})
+                {
+                    var doc = new FlowDocument();
+                    foreach (string line in "**before**\n~~~mermaid\ngraph LR\nA-->B\n~~~\n```mermaid\npie\n\"x\" : 1\n```\n```mermaid\ninvalid\n```\n~~~mermaid\ngraph TD\nA-->B".Split('\n'))
+                        doc.Blocks.Add(new Paragraph(new Run(line)));
+                    int processed = 0;
+                    MarkdownHandler.FormatChat(doc,ref processed,markdown,enabled);
+                    MarkdownHandler.FormatChat(doc,ref processed,markdown,enabled);
+                    TestAssert.Equal(enabled ? 2 : 0,doc.Blocks.OfType<BlockUIContainer>().Count(),"complete valid diagrams");
+                    if (!markdown) TestAssert.Contains(Describe(doc),"**before**","plain text");
+                    TestAssert.Contains(Describe(doc),"invalid","source fallback");
+                }
+                return true;
+            }));
+
+            TestRunner.Run("markdown.mermaid_theme", () => OnSta(() =>
+            {
+                var doc = new FlowDocument();
+                foreach (string line in new[] { "You: ~~~mermaid", "graph TD", "A --> B", "~~~" })
+                    doc.Blocks.Add(new Paragraph(new Run(line)));
+                doc.Blocks.Add(new Paragraph(new Run("after")));
+                int processed = 0;
+                MarkdownHandler.FormatChat(doc, ref processed, true, true);
+                var view = (MermaidView)doc.Blocks.OfType<BlockUIContainer>().Single().Child;
+                view.Resources["ChatBackgroundColorBrush"] = System.Windows.Media.Brushes.Navy;
+                view.Resources["ChatTextColorBrush"] = System.Windows.Media.Brushes.Yellow;
+                ImagePreview.LastImage = null;
+                var click = new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
+                    { RoutedEvent = UIElement.PreviewMouseLeftButtonDownEvent };
+                view.RaiseEvent(click);
+                TestAssert.True(click.Handled, "diagram handled the click");
+                using (var stream = new MemoryStream(ImagePreview.LastImage))
+                {
+                    var frame = System.Windows.Media.Imaging.BitmapFrame.Create(stream);
+                    TestAssert.True(frame.PixelWidth > 0 && frame.PixelHeight > 0, "viewer PNG");
+                }
+                var drawing = (DrawingGroup)((DrawingImage)view.Source).Drawing;
+                var shapes = drawing.Children.OfType<GeometryDrawing>();
+                TestAssert.True(shapes.Any(s => s.Brush is SolidColorBrush &&
+                    ((SolidColorBrush)s.Brush).Color == Colors.Navy), "chat background");
+                TestAssert.True(shapes.Any(s => s.Pen != null && s.Pen.Brush is SolidColorBrush &&
+                    ((SolidColorBrush)s.Pen.Brush).Color == Colors.Yellow), "chat foreground");
+                TestAssert.Contains(Describe(doc), "You:", "kept speaker");
+                TestAssert.Contains(Describe(doc), "after", "kept trailing text");
+                return true;
+            }));
+
+            TestRunner.Run("markdown.mermaid_limits", () => OnSta(() =>
+            {
+                foreach (string source in new[] {
+                    "graph TD\nA[" + new string('a', 50000) + "]",
+                    "graph TD\n" + string.Concat(Enumerable.Repeat("A-->B\n", 5001)),
+                    "graph TD\n" + string.Concat(Enumerable.Repeat("subgraph x\n", 101)) +
+                        "A-->B\n" + string.Concat(Enumerable.Repeat("end\n", 101)),
+                    "pie\n\"bad\" : NaN",
+                    "xychart\nx-axis [a,b]\nbar [1]"
+                })
+                {
+                    bool rejected = false;
+                    try
+                    {
+                        Diagram.Render(source, System.Windows.Media.Brushes.Black, System.Windows.Media.Brushes.White,
+                            new System.Windows.Media.FontFamily("Arial"), 12);
+                    }
+                    catch (FormatException) { rejected = true; }
+                    TestAssert.True(rejected, "reject " + source.Substring(0, 12));
+                }
+                return true;
+            }));
 
             TestRunner.Run("markdown.table_width_uses_display_text", () =>
             {

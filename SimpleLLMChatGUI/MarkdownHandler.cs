@@ -594,6 +594,50 @@ namespace SimpleLLMChatGUI
 
         // ---- App-specific: everything above is the same in SimpleLLMChat and NyoCoder. ----
 
+        internal static void FormatChat(FlowDocument document, ref int processed, bool markdown, bool mermaid)
+        {
+            if (processed == document.Blocks.Count) return;
+            if (mermaid) RenderDiagrams(document, processed);
+            if (markdown) ProcessMarkdown(document, ref processed);
+            else processed = document.Blocks.Count;
+        }
+
+        private static void RenderDiagrams(FlowDocument document, int start)
+        {
+            var blocks = document.Blocks.ToList();
+            int opening = -1, length = 0;
+            char marker = '\0';
+            bool diagram = false;
+            for (int i = start; i < blocks.Count; i++)
+            {
+                Paragraph paragraph = blocks[i] as Paragraph;
+                if (paragraph == null) { opening = -1; continue; }
+                string line = ParagraphText(paragraph).Trim();
+                char ch;
+                int count;
+                bool info;
+                if (!TryParseCodeFence(line, out ch, out count, out info)) continue;
+                if (opening < 0)
+                {
+                    opening = i;
+                    marker = ch;
+                    length = count;
+                    diagram = string.Equals(line.Substring(line.IndexOf(ch) + count).Trim(),
+                        "mermaid", StringComparison.OrdinalIgnoreCase);
+                }
+                else if (ch == marker && count >= length && !info)
+                {
+                    if (diagram)
+                    {
+                        string source = string.Join("\n", blocks.GetRange(opening + 1, i - opening - 1)
+                            .Cast<Paragraph>().Select(ParagraphText));
+                        MermaidView.Replace(document, blocks, opening, i, source);
+                    }
+                    opening = -1;
+                }
+            }
+        }
+
         /// <summary>Theme brush for links, rules and table borders.</summary>
         private static readonly object TextBrushKey = "ChatTextColorBrush";
 

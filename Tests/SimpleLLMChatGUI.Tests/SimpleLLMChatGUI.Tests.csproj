@@ -77,6 +77,7 @@
     <Compile Include="MarkdownTests.cs" />
     <Compile Include="FontHandlerStub.cs" />
     <Compile Include="ImageViewerTests.cs" />
+    <Compile Include="..\..\SimpleLLMChatGUI\Mermaid\*.cs" />
     <Compile Include="..\..\SimpleLLMChatGUI\MarkdownHandler.cs">
       <Link>MarkdownHandler.cs</Link>
     </Compile>

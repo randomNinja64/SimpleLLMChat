@@ -16,6 +16,7 @@ namespace SimpleLLMChatGUI
         private string _toolCallDisplayModeText;
         private string _toolOutputDisplayModeText;
         private bool _markdownParsing;
+        private bool _mermaidDiagrams;
         private bool _showDocStatus;
         private bool _alwaysOnTop;
         private bool _showChatStatus;
@@ -50,6 +51,7 @@ namespace SimpleLLMChatGUI
         public string ToolCallDisplayModeText { get => _toolCallDisplayModeText; set => Set(ref _toolCallDisplayModeText, value, nameof(ToolCallDisplayModeText)); }
         public string ToolOutputDisplayModeText { get => _toolOutputDisplayModeText; set => Set(ref _toolOutputDisplayModeText, value, nameof(ToolOutputDisplayModeText)); }
         public bool MarkdownParsing { get => _markdownParsing; set => Set(ref _markdownParsing, value, nameof(MarkdownParsing)); }
+        public bool MermaidDiagrams { get => _mermaidDiagrams; set => Set(ref _mermaidDiagrams, value, nameof(MermaidDiagrams)); }
         public bool ShowDocStatus { get => _showDocStatus; set => Set(ref _showDocStatus, value, nameof(ShowDocStatus)); }
         public bool AlwaysOnTop { get => _alwaysOnTop; set => Set(ref _alwaysOnTop, value, nameof(AlwaysOnTop)); }
         public bool ShowChatStatus { get => _showChatStatus; set => Set(ref _showChatStatus, value, nameof(ShowChatStatus)); }
@@ -86,6 +88,7 @@ namespace SimpleLLMChatGUI
             ToolCallDisplayModeText = AppSettings.ToolCallDisplay.Default.ToString();
             ToolOutputDisplayModeText = AppSettings.ToolOutputDisplay.Default.ToString();
             MarkdownParsing = AppSettings.MarkdownParsing.Default;
+            MermaidDiagrams = AppSettings.MermaidDiagrams.Default;
             ShowDocStatus = AppSettings.ShowDocStatus.Default;
             AlwaysOnTop = AppSettings.AlwaysOnTop.Default;
             ShowChatStatus = AppSettings.ShowChatStatus.Default;
@@ -116,6 +119,7 @@ namespace SimpleLLMChatGUI
             ToolCallDisplayModeText = config.Get(AppSettings.ToolCallDisplay).ToString();
             ToolOutputDisplayModeText = config.Get(AppSettings.ToolOutputDisplay).ToString();
             MarkdownParsing = config.Get(AppSettings.MarkdownParsing);
+            MermaidDiagrams = config.Get(AppSettings.MermaidDiagrams);
             ShowDocStatus = config.Get(AppSettings.ShowDocStatus);
             AlwaysOnTop = config.Get(AppSettings.AlwaysOnTop);
             ShowChatStatus = config.Get(AppSettings.ShowChatStatus);
@@ -151,6 +155,7 @@ namespace SimpleLLMChatGUI
             values[AppSettings.CustomFontFamily.Key] = CustomFontFamily;
             values[AppSettings.FontSize.Key] = Number(ChatFontSize);
             values[AppSettings.MarkdownParsing.Key] = Flag(MarkdownParsing);
+            values[AppSettings.MermaidDiagrams.Key] = Flag(MermaidDiagrams);
             values[AppSettings.ShowDocStatus.Key] = Flag(ShowDocStatus);
             values[AppSettings.AlwaysOnTop.Key] = Flag(AlwaysOnTop);
             values[AppSettings.ShowChatStatus.Key] = Flag(ShowChatStatus);

@@ -123,7 +123,8 @@ namespace SimpleLLMChatGUI
         {
             _markdown = true;
             if (_document != null)
-                MarkdownHandler.ProcessMarkdown(_document, ref MarkdownProcessedBlockCount);
+                MarkdownHandler.FormatChat(_document, ref MarkdownProcessedBlockCount,
+                    App.Config.Get(AppSettings.MarkdownParsing), App.Config.Get(AppSettings.MermaidDiagrams));
         }
 
         public void SetPageWidth(double width)
