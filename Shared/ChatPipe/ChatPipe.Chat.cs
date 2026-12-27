@@ -13,6 +13,7 @@ public enum ChatBlockKind
 
 public static partial class ChatPipe
 {
+    public const string ImagePrefix = "IMAGE ";
     public const string TextPrefix = "TEXT ";
     public const string StartBlockPrefix = "STARTBLOCK ";
     public const string EndBlockLine = "ENDBLOCK";

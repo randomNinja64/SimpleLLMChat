@@ -212,6 +212,7 @@ namespace SimpleLLMChatCLI
             };
 
             ChatOutput.PublishUser(textPrompt);
+            ChatOutput.PublishImage(imageBase64);
             Cancel.Begin();
             _client.ProcessConversation(_conversation, textPrompt, imageBase64, imageMime, _settings);
             // Not if stopped. With history off the title still names the chat while it runs.
@@ -522,7 +523,7 @@ namespace SimpleLLMChatCLI
                 if (message.Role == "user" && sink != null
                     && (message.Content ?? "").StartsWith(BackgroundJobs.ResultPrefix, StringComparison.Ordinal))
                 {
-                    sink.ToolOutput(message.Content, ReplayedExitCode(message.Content));
+                    sink.ToolOutput(message.Content, ReplayedExitCode(message.Content), message.Image);
                     continue;
                 }
 
@@ -532,6 +533,7 @@ namespace SimpleLLMChatCLI
                     sink = null;
                     ChatOutput.StartBlock();
                     ChatOutput.WriteLine("You: " + message.Content);
+                    ChatOutput.PublishImage(message.Image);
                     continue;
                 }
 
@@ -540,7 +542,7 @@ namespace SimpleLLMChatCLI
 
                 if (message.Role == "tool")
                 {
-                    sink.ToolOutput(message.Content, ReplayedExitCode(message.Content));
+                    sink.ToolOutput(message.Content, ReplayedExitCode(message.Content), message.Image);
                     continue;
                 }
 
