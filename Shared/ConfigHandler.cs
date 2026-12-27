@@ -53,7 +53,6 @@ public class ConfigHandler
     // Access by key name, for the dynamic per-mode keys (tool options, tooltimeout.<tool>).
     // Read declared settings with Get, which knows their scope.
     public string GetConfigValue(string key, string defaultValue = "") { return Value(modeMap, key, defaultValue); }
-    public int GetConfigInt(string key, int defaultValue) { return Int(modeMap, key, defaultValue); }
 
     private Dictionary<string, string> MapFor(Setting setting)
     {

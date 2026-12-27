@@ -217,8 +217,6 @@ namespace SimpleLLMChatCLI.Tests
         private readonly Process _program;
         private readonly Process _driver;
 
-        public int Id { get { return _program.Id; } }
-
         public ConsoleSession(string exePath, string arguments, string workingDirectory)
         {
             _program = StartInNewConsole(exePath, CliProcess.WithDataDir(exePath, arguments), workingDirectory);

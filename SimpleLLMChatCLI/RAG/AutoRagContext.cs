@@ -29,11 +29,6 @@ namespace SimpleLLMChatCLI.RAG
         private const string BlockEnd = "---End Retrieved Context---";
         private const string Separator = "\n\n---\n\n";
 
-        public static AutoRagResult TryRetrieve(ConfigHandler config, string query)
-        {
-            return TryRetrieve(config, query, null);
-        }
-
         /// <param name="chats">The workspace's chats to recall from; null for knowledge only.</param>
         public static AutoRagResult TryRetrieve(ConfigHandler config, string query, ChatRecallScope chats)
         {

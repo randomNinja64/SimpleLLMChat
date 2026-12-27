@@ -73,8 +73,6 @@ namespace SimpleLLMChatGUI.Tests
             public string[] Args;
             /// <summary>The XML definition passed with /XML, or null.</summary>
             public string Xml;
-
-            public string Text { get { return string.Join(" ", Args); } }
         }
 
         /// <summary>Puts the fake beside the GUI in <paramref name="guiDir"/>.</summary>

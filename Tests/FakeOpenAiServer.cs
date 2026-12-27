@@ -434,8 +434,7 @@ public sealed class FakeOpenAiServer : IDisposable
             LastBody = body;
         TestLog.Detail("FakeOpenAi " + ctx.Request.HttpMethod + " " + path + " body_len=" + body.Length);
 
-        if (path.EndsWith("/v1/models", StringComparison.OrdinalIgnoreCase) ||
-            path.Equals("/v1/models", StringComparison.OrdinalIgnoreCase))
+        if (path.EndsWith("/v1/models", StringComparison.OrdinalIgnoreCase))
         {
             string json = "{\"object\":\"list\",\"data\":[{\"id\":\"test-model\",\"object\":\"model\"}]}";
             WriteJson(ctx, 200, json);
@@ -642,11 +641,6 @@ public sealed class FakeOpenAiServer : IDisposable
         byte[] bytes = Encoding.UTF8.GetBytes(evt);
         output.Write(bytes, 0, bytes.Length);
         output.Flush();
-    }
-
-    private void WriteContentSse(Stream output, string content)
-    {
-        WriteContentSse(output, content, false);
     }
 
     private void WriteContentSse(Stream output, string content, bool includeNullError)

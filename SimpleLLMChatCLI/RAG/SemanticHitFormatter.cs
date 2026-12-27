@@ -13,25 +13,6 @@ namespace SimpleLLMChatCLI.RAG
 
     public static class SemanticHitFormatter
     {
-        public static IndexedHitSet Search(DocumentIndex index, ConfigHandler config, string query, int maxResults)
-        {
-            if (index == null || !index.HasIndex)
-                return null;
-
-            float[] queryVector = EmbedQuery(config, query);
-            if (queryVector == null)
-                return null;
-
-            int maxSnippet = config != null ? config.Get(AppSettings.RagMaxSnippetLength) : 2000;
-            IndexedHitSet hits = FormatHits(index, queryVector, maxResults, maxSnippet, ReadSnippet);
-            if (hits == null)
-                return null;
-
-            hits.FormattedText = "Semantic search results for: " + query + Environment.NewLine
-                + Environment.NewLine + hits.FormattedText;
-            return hits;
-        }
-
         /// <summary>The query's embedding, or null when embeddings are unavailable.</summary>
         public static float[] EmbedQuery(ConfigHandler config, string query)
         {

@@ -217,8 +217,6 @@ namespace SimpleLLMChatGUI.Tests
             public System.Windows.Rect ApproveButton;
             public System.Windows.Rect DenyButton;
             public bool ButtonsOffscreen;
-
-            public string Text { get { return Header + Arguments; } }
         }
 
         /// <summary>
