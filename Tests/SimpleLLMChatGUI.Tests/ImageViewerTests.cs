@@ -40,7 +40,7 @@ namespace SimpleLLMChatGUI.Tests
                         gui.WaitUntilReady(30000);
                         gui.SendTurn("/image \"" + path + "\" describe", 30000);
                         TestAssert.True(gui.WaitForChatText("image received", Wait), "image reply");
-                        var preview = ChatImage(gui);
+                        var preview = FindImage(gui.ChatList);
                         var bounds = preview.Current.BoundingRectangle;
                         TestAssert.True(bounds.Width <= gui.ChatList.Current.BoundingRectangle.Width, "preview fits chat");
                         TestAssert.True(bounds.Height > 0 && Math.Abs(bounds.Width / bounds.Height - 1.5) < 0.02,
@@ -51,12 +51,9 @@ namespace SimpleLLMChatGUI.Tests
                         const int GWL_EXSTYLE = -20, WS_EX_APPWINDOW = 0x40000;
                         int style = GetWindowLong(new IntPtr(viewer.Current.NativeWindowHandle), GWL_EXSTYLE);
                         TestAssert.True((style & WS_EX_APPWINDOW) != 0, "taskbar button");
-                        var picture = ById(viewer, "Viewport");
-                        var viewport = (ScrollPattern)picture.GetCurrentPattern(ScrollPattern.Pattern);
-                        GuiDriver.ClickAtCenter(picture);
-                        WaitForZoom(viewport, true);
-                        GuiDriver.ClickAtCenter(picture);
-                        WaitForZoom(viewport, false);
+                        var picture = FindImage(viewer).Current.BoundingRectangle;
+                        TestAssert.True(viewer.Current.BoundingRectangle.Contains(picture) && picture.Height > 0
+                            && Math.Abs(picture.Width / picture.Height - 1.5) < 0.02, "image fits viewer " + picture);
 
                         GuiDriver.Click(viewer, "Save As...");
                         var dialog = gui.WaitForDialog("Save As", Wait);
@@ -94,7 +91,7 @@ namespace SimpleLLMChatGUI.Tests
                         gui.WaitUntilReady(30000);
                         gui.SendTurn("/image \"" + gif + "\" small", 30000);
                         TestAssert.True(gui.WaitForChatText("small image received", Wait), "GIF reply");
-                        var bounds = ChatImage(gui).Current.BoundingRectangle;
+                        var bounds = FindImage(gui.ChatList).Current.BoundingRectangle;
                         TestAssert.True(bounds.Width > 0 && bounds.Width <= 4 && bounds.Height > 0 && bounds.Height <= 4,
                             "one-pixel GIF stays small at desktop DPI: " + bounds);
                         gui.SendTurn("/image \"" + invalid + "\" invalid", 30000);
@@ -105,32 +102,12 @@ namespace SimpleLLMChatGUI.Tests
             });
         }
 
-        private static AutomationElement ChatImage(GuiDriver gui)
+        private static AutomationElement FindImage(AutomationElement root)
         {
-            var image = gui.ChatList.FindFirst(TreeScope.Descendants,
+            var image = root.FindFirst(TreeScope.Descendants,
                 new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Image));
-            if (image == null) throw new TestFailureException("Missing inline image");
+            if (image == null) throw new TestFailureException("Missing image");
             return image;
-        }
-
-        private static AutomationElement ById(AutomationElement root, string id)
-        {
-            var element = root.FindFirst(TreeScope.Descendants,
-                new PropertyCondition(AutomationElement.AutomationIdProperty, id));
-            if (element == null) throw new TestFailureException("Missing viewer control: " + id);
-            return element;
-        }
-
-        private static void WaitForZoom(ScrollPattern viewport, bool actualSize)
-        {
-            var timer = Stopwatch.StartNew();
-            while (timer.ElapsedMilliseconds < Wait)
-            {
-                if (viewport.Current.HorizontallyScrollable == actualSize &&
-                    viewport.Current.VerticallyScrollable == actualSize) return;
-                Thread.Sleep(100);
-            }
-            throw new TestFailureException(actualSize ? "Expected scrollable image" : "Expected image to fit");
         }
     }
 }

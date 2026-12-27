@@ -1,0 +1,22 @@
+<Window x:Class="SimpleLLMChatGUI.ImageViewer"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Image Preview"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="True"
+        ResizeMode="CanResizeWithGrip"
+        Background="{DynamicResource WindowBackgroundColorBrush}"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <DockPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="8">
+            <Button DockPanel.Dock="Right" Content="_Save As..." Padding="12,4"
+                    Click="SaveAs_Click"/>
+            <TextBlock x:Name="ImageInfo" VerticalAlignment="Center"
+                       Foreground="{DynamicResource LabelTextColorBrush}"/>
+        </DockPanel>
+        <Border Background="{DynamicResource ChatBackgroundColorBrush}">
+            <Image x:Name="Picture" Stretch="Uniform" StretchDirection="DownOnly"/>
+        </Border>
+    </DockPanel>
+</Window>
