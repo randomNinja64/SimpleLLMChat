@@ -399,7 +399,8 @@ public partial class LLMClient
             "and anything that still needs follow-up."));
 
         // No tools, silent sink: a background pass.
-        LLMCompletionResponse response = SendMessages(summaryConversation, new List<string>(), StreamSink.Silent);
+        LLMCompletionResponse response = SendMessages(summaryConversation, new List<string>(), StreamSink.Silent,
+            includeContextInjections: false);
         if (response.FinishReason == "request_failed")
             return string.Empty;
 

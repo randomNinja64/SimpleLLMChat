@@ -17,7 +17,6 @@ public partial class LLMClient
     // prompt prefix; tools like list_windows give the model the current state instead.
     private List<string> contextSnapshot;
     private string contextSnapshotKey;
-    private string projectInstructions;
 
     /// <summary>
     /// Drops the context injector snapshot so the next request takes a fresh one.
@@ -27,20 +26,20 @@ public partial class LLMClient
     {
         contextSnapshot = null;
         contextSnapshotKey = null;
-        projectInstructions = null;
     }
 
     private List<string> GetContextInjections(List<string> enabledTools)
     {
-        // Title and summary requests omit tools. Keep the chat snapshot intact.
-        if (registry == null || enabledTools == null || enabledTools.Count == 0)
-            return new List<string>();
-
-        string key = string.Join("\n", enabledTools.ToArray());
+        string key = enabledTools == null ? "" : string.Join("\n", enabledTools.ToArray());
         if (contextSnapshot == null || contextSnapshotKey != key)
         {
-            projectInstructions = null;
-            contextSnapshot = registry.GetContextInjections(enabledTools);
+            string folder = registry == null ? System.Environment.CurrentDirectory : registry.ResolveWorkingDirectory();
+            string instructions = ProjectInstructions.Load(folder, config.Get(AppSettings.ContextWindowSize));
+            contextSnapshot = new List<string>();
+            if (instructions.Length > 0)
+                contextSnapshot.Add(instructions);
+            if (registry != null && enabledTools != null && enabledTools.Count > 0)
+                contextSnapshot.AddRange(registry.GetContextInjections(enabledTools));
             contextSnapshotKey = key;
         }
         return contextSnapshot;
@@ -59,21 +58,15 @@ public partial class LLMClient
         BaseOverheadChars = systemPrompt.Length + toolsChars;
     }
 
-    private string BuildSystemPrompt(List<string> enabledTools)
+    private string BuildSystemPrompt(List<string> enabledTools, bool includeContextInjections = true)
     {
         string sysprompt = ConfigHandler.DecodeStoredPrompt(config.Get(AppSettings.SysPrompt)) ?? "";
 
-        List<string> injections = GetContextInjections(enabledTools);
-        if (projectInstructions == null)
+        if (includeContextInjections)
         {
-            string folder = registry == null ? System.Environment.CurrentDirectory : registry.ResolveWorkingDirectory();
-            projectInstructions = ProjectInstructions.Load(folder, config.Get(AppSettings.ContextWindowSize));
+            foreach (string injection in GetContextInjections(enabledTools))
+                sysprompt += "\n\n" + injection;
         }
-        if (projectInstructions.Length > 0)
-            sysprompt += "\n\n" + projectInstructions;
-
-        foreach (string injection in injections)
-            sysprompt += "\n\n" + injection;
 
         string ragHint = RagHost.GetKnowledgePathHint(config);
         if (!string.IsNullOrEmpty(ragHint))
@@ -86,14 +79,14 @@ public partial class LLMClient
         return sysprompt;
     }
 
-    private JObject BuildRequestPayload(List<ChatMessage> conversation, List<string> enabledTools)
+    private JObject BuildRequestPayload(List<ChatMessage> conversation, List<string> enabledTools, bool includeContextInjections)
     {
         JObject payload = new JObject
         {
             ["model"] = config.Get(AppSettings.Model)
         };
 
-        string systemPrompt = BuildSystemPrompt(enabledTools);
+        string systemPrompt = BuildSystemPrompt(enabledTools, includeContextInjections);
 
         JArray messages = new JArray();
         messages.Add(new JObject
@@ -143,14 +136,8 @@ public partial class LLMClient
             }
         }
 
-        if (!BaseOverheadChars.HasValue)
-        {
-            List<string> configuredTools = config.GetList(AppSettings.EnabledTools);
-            bool summarizationPass = (enabledTools == null || enabledTools.Count == 0)
-                && configuredTools != null && configuredTools.Count > 0;
-            if (!summarizationPass)
-                BaseOverheadChars = systemPrompt.Length + toolsChars;
-        }
+        if (includeContextInjections && !BaseOverheadChars.HasValue)
+            BaseOverheadChars = systemPrompt.Length + toolsChars;
 
         payload["stream"] = true;
 

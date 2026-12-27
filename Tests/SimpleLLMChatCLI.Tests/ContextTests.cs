@@ -143,11 +143,13 @@ namespace SimpleLLMChatCLI.Tests
                     string oldMarker = "OLD-" + new string('A', 1496);
                     // Under the trigger before it is added, over it after; larger than the keep budget.
                     string bigPrompt = "BIG-" + new string('B', 1196);
+                    string work = Directory.CreateDirectory(Path.Combine(ws.Path, "work")).FullName;
+                    File.WriteAllText(Path.Combine(work, "AGENTS.md"), "chat-only instructions");
 
                     using (CliProcess cli = new CliProcess(
                         Program.CliExe(ws),
                         "--no-banners",
-                        ws.Path))
+                        work))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                     {
                         probe.Start();
@@ -160,6 +162,10 @@ namespace SimpleLLMChatCLI.Tests
                         TestAssert.Contains(cli.Stdout, "[Conversation compacted - continuing...]", "compacted for the new prompt");
 
                         string summaryRequest = server.ChatBodies[1];
+                        TestAssert.Contains(Program.SystemPromptOf(server.ChatBodies[0]), "chat-only instructions",
+                            "ordinary chat includes instructions without tools");
+                        TestAssert.Equal("You are a test assistant.", Program.SystemPromptOf(summaryRequest),
+                            "summary uses the base prompt");
                         TestAssert.Contains(summaryRequest, "OLD-", "old turn summarized");
                         TestAssert.True(summaryRequest.IndexOf("BIG-", StringComparison.Ordinal) < 0, "new prompt not summarized");
 
@@ -357,6 +363,8 @@ namespace SimpleLLMChatCLI.Tests
                         TestAssert.Contains(sys1, "parent instructions\n\n-- " + instructions, "parent before workspace");
                         TestAssert.True(!sys1.Contains("ignored fallback"), "AGENTS.md takes precedence");
                         TestAssert.Equal(sys1, sys2, "system prompt identical across turns");
+                        TestAssert.Equal("You are a test assistant.", Program.SystemPromptOf(server.TitleBodies[0]),
+                            "title excludes project instructions and tool injectors");
 
                         cli.WriteLine("/clear");
                         cli.WriteLine("third question");

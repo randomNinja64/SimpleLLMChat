@@ -13,9 +13,10 @@ public partial class LLMClient
     private LLMCompletionResponse SendMessages(
         List<ChatMessage> conversation,
         List<string> enabledTools,
-        StreamSink sink)
+        StreamSink sink,
+        bool includeContextInjections = true)
     {
-        return SendHttpRequest(BuildRequestPayload(conversation, enabledTools), sink);
+        return SendHttpRequest(BuildRequestPayload(conversation, enabledTools, includeContextInjections), sink);
     }
 
     private LLMCompletionResponse SendHttpRequest(JObject payload, StreamSink sink)
