@@ -516,8 +516,10 @@ namespace SimpleLLMChatCLI
             public string Image;
             public string ImageMime;
 
-            public ToolResult(string name, string output, int exitCode)
+            public ToolResult(string name, string output, int exitCode, string image = null, string mime = null)
             {
+                Image = ImageEncoder.Prepare(image, ref mime, ref output);
+                ImageMime = mime;
                 Content = FormatCommandResult(name, output, exitCode);
                 ExitCode = exitCode;
             }
@@ -565,8 +567,7 @@ namespace SimpleLLMChatCLI
                 string json = reply["structuredContent"].ToString(Newtonsoft.Json.Formatting.None);
                 if (text.ToString().Trim() != json) text.AppendLine(json);
             }
-            return new ToolResult(def.Name, text.ToString(), (bool?)reply["isError"] == true ? 1 : 0)
-                { Image = image, ImageMime = mime };
+            return new ToolResult(def.Name, text.ToString(), (bool?)reply["isError"] == true ? 1 : 0, image, mime);
         }
 
         /// <summary>A finished tool process's result: its stdout (text and any image), and stderr.</summary>
@@ -574,7 +575,7 @@ namespace SimpleLLMChatCLI
         {
             string text, image, mime;
             ToolResultParser.Parse(process.Stdout, process.Stderr, out text, out image, out mime);
-            return new ToolResult(name, text, process.ExitCode) { Image = image, ImageMime = mime };
+            return new ToolResult(name, text, process.ExitCode, image, mime);
         }
 
         /// <summary>

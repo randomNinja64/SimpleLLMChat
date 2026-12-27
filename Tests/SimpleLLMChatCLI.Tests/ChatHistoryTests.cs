@@ -39,8 +39,11 @@ namespace SimpleLLMChatCLI.Tests
                         TestAssert.True(probe.WaitForSessions(1, 20000), "saved");
                         var saved = Program.WaitForSavedChat(probe.Sessions()[0]);
                         TestAssert.Equal("Image", (string)saved["title"], "saved under it");
-                        TestAssert.Equal(gif, (string)saved["messages"][0]["image"], "original GIF");
-                        TestAssert.Contains(probe.ChatEvents(), "image " + gif, "live image");
+                        string frame = (string)saved["messages"][0]["image"];
+                        TestAssert.Equal("image/png", (string)saved["messages"][0]["image_mime"], "saved frame format");
+                        TestAssert.True(!string.IsNullOrEmpty(frame), "saved frame");
+                        TestAssert.Contains(probe.ChatEvents(), "image " + frame, "live image");
+                        TestAssert.Contains(server.ChatBodies[0], "data:image/png;base64," + frame, "saved model image");
                         TestAssert.Contains(server.ChatBodies[0], "data:image/png;base64,iVBOR", "PNG first frame");
                         cli.WriteLine("/exit");
                         TestAssert.True(cli.WaitForExit(10000), "exit");
@@ -167,11 +170,12 @@ namespace SimpleLLMChatCLI.Tests
                         JArray sent = (JArray)JObject.Parse(server.ChatBodies[0])["messages"];
                         string history = sent.ToString();
                         TestAssert.Contains(probe.ChatEvents(), "image AQID", "replayed user image");
-                        TestAssert.Contains(probe.ChatEvents(), "image " + original, "replayed full tool image");
                         var parts = (JArray)sent[sent.Count - 3]["content"];
                         TestAssert.Equal(2, parts.Count, "only the tool image label and image");
                         string url = (string)parts[1]["image_url"]["url"];
-                        using (var stream = new MemoryStream(Convert.FromBase64String(url.Substring(url.IndexOf(',') + 1))))
+                        string resized = url.Substring(url.IndexOf(',') + 1);
+                        TestAssert.Contains(probe.ChatEvents(), "image " + resized, "replayed model image");
+                        using (var stream = new MemoryStream(Convert.FromBase64String(resized)))
                         using (var image = System.Drawing.Image.FromStream(stream))
                         {
                             TestAssert.Equal(1024, image.Width, "tool image width");
@@ -187,7 +191,7 @@ namespace SimpleLLMChatCLI.Tests
                         cli.WriteLine("/save \"" + resavedPath + "\"");
                         var resaved = Program.WaitForSavedChat(resavedPath);
                         TestAssert.Equal("loaded chat", (string)resaved["title"], "title kept");
-                        TestAssert.Equal(original, (string)resaved["messages"][2]["image"], "tool image kept");
+                        TestAssert.Equal(resized, (string)resaved["messages"][2]["image"], "tool image kept");
                         cli.WriteLine("/exit");
                         TestAssert.True(cli.WaitForExit(10000), "exit");
                     }

@@ -47,7 +47,7 @@ namespace SimpleLLMChatGUI.Tests
                             "preview aspect ratio " + bounds);
                         GuiDriver.ClickAtCenter(preview);
                         var viewer = gui.WaitForDialog("Image Preview", Wait);
-                        TestAssert.Contains(GuiDriver.GetValue(viewer, "ImageInfo"), "2400 \u00d7 1600", "original dimensions");
+                        TestAssert.Contains(GuiDriver.GetValue(viewer, "ImageInfo"), "2048 \u00d7 1365", "model dimensions");
                         const int GWL_EXSTYLE = -20, WS_EX_APPWINDOW = 0x40000;
                         int style = GetWindowLong(new IntPtr(viewer.Current.NativeWindowHandle), GWL_EXSTYLE);
                         TestAssert.True((style & WS_EX_APPWINDOW) != 0, "taskbar button");
@@ -65,7 +65,8 @@ namespace SimpleLLMChatGUI.Tests
                         TestAssert.True(GuiDriver.WaitForClosed(dialog, Wait), "save dialog closed");
                         var timer = Stopwatch.StartNew();
                         while (!File.Exists(saved) && timer.ElapsedMilliseconds < Wait) Thread.Sleep(50);
-                        TestAssert.True(File.ReadAllBytes(saved).SequenceEqual(File.ReadAllBytes(path)), "original image saved");
+                        TestAssert.Contains(server.ChatBodies[0], "data:image/png;base64," +
+                            Convert.ToBase64String(File.ReadAllBytes(saved)), "saved model image");
                         GuiDriver.PressEscape(viewer);
                         TestAssert.True(GuiDriver.WaitForClosed(viewer, Wait), "Escape closes viewer");
                     }

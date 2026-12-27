@@ -53,8 +53,8 @@ namespace SimpleLLMChatCLI
                     (string)obj["role"] ?? string.Empty, (string)obj["content"] ?? string.Empty);
                 message.ToolCallId = (string)obj["tool_call_id"] ?? string.Empty;
                 message.Context = (string)obj["context"];
-                message.Image = (string)obj["image"];
                 message.ImageMime = (string)obj["image_mime"];
+                message.Image = ImageEncoder.Prepare((string)obj["image"], ref message.ImageMime, ref message.Content);
 
                 JArray calls = obj["tool_calls"] as JArray;
                 if (calls != null)

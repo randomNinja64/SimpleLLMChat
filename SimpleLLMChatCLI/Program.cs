@@ -140,8 +140,7 @@ namespace SimpleLLMChatCLI
             {
                 List<string> promptParts = new List<string>();
                 bool outputOnly = false;
-                string base64Image = null;
-                string imageMime = null;
+                string imagePath = null;
 
                 for (int i = 0; i < args.Length; i++)
                 {
@@ -186,17 +185,7 @@ namespace SimpleLLMChatCLI
                             return;
                         }
 
-                        string imagePath = args[++i];
-
-                        try
-                        {
-                            base64Image = ImageEncoder.ImageFileToBase64(imagePath, out imageMime);
-                        }
-                        catch (Exception e)
-                        {
-                            Console.Error.WriteLine("Error processing image: " + e.Message);
-                            return;
-                        }
+                        imagePath = args[++i];
                         continue;
                     }
 
@@ -205,9 +194,24 @@ namespace SimpleLLMChatCLI
 
                 string textPrompt = string.Join(" ", promptParts.ToArray());
 
-                bool runNonInteractive = promptParts.Count > 0 || base64Image != null || outputOnly;
+                bool runNonInteractive = promptParts.Count > 0 || imagePath != null || outputOnly;
                 if (runNonInteractive)
                 {
+                    string base64Image = null;
+                    string imageMime = null;
+                    if (imagePath != null)
+                    {
+                        try
+                        {
+                            base64Image = ImageEncoder.ReadFile(imagePath, out imageMime, ref textPrompt);
+                        }
+                        catch (Exception e)
+                        {
+                            Console.Error.WriteLine("Error processing image: " + e.Message);
+                            return;
+                        }
+                    }
+
                     client.ProcessConversation(
                         new List<LLMClient.ChatMessage>(),
                         textPrompt,

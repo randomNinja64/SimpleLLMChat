@@ -184,7 +184,7 @@ namespace SimpleLLMChatCLI
             {
                 try
                 {
-                    imageBase64 = ImageEncoder.ImageFileToBase64(imagePath, out imageMime);
+                    imageBase64 = ImageEncoder.ReadFile(imagePath, out imageMime, ref textPrompt);
                 }
                 catch (Exception e)
                 {

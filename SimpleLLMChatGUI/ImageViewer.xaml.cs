@@ -8,7 +8,7 @@ namespace SimpleLLMChatGUI
 {
     internal partial class ImageViewer : Window
     {
-        private readonly byte[] _original;
+        private readonly byte[] _bytes;
         private readonly string _extension;
 
         internal ImageViewer(Window owner, byte[] bytes)
@@ -19,7 +19,7 @@ namespace SimpleLLMChatGUI
             Width = Math.Min(960, SystemParameters.WorkArea.Width * 0.9);
             Height = Math.Min(720, SystemParameters.WorkArea.Height * 0.9);
 
-            _original = bytes;
+            _bytes = bytes;
             var bitmap = ImagePreview.Decode(bytes, false);
             _extension = Extension(bytes);
             Picture.Source = bitmap;
@@ -36,7 +36,7 @@ namespace SimpleLLMChatGUI
                 Filter = "Image (*." + _extension + ")|*." + _extension
             };
             if (dialog.ShowDialog(this) != true) return;
-            try { File.WriteAllBytes(dialog.FileName, _original); }
+            try { File.WriteAllBytes(dialog.FileName, _bytes); }
             catch (Exception ex) { MessageBox.Show(this, ex.Message, "Save Image"); }
         }
 
