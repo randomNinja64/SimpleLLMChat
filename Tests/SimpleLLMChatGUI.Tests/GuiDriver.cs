@@ -186,6 +186,16 @@ namespace SimpleLLMChatGUI.Tests
             return sb.ToString();
         }
 
+        public AutomationElement ChatList { get { return FindById("chatList"); } }
+
+        public static void PressEscape(AutomationElement dialog)
+        {
+            const int WM_KEYDOWN = 0x100, WM_KEYUP = 0x101;
+            IntPtr hwnd = new IntPtr(dialog.Current.NativeWindowHandle);
+            PostMessage(hwnd, WM_KEYDOWN, new IntPtr(27), IntPtr.Zero);
+            PostMessage(hwnd, WM_KEYUP, new IntPtr(27), IntPtr.Zero);
+        }
+
         public bool WaitForChatText(string needle, int timeoutMs)
         {
             Stopwatch sw = Stopwatch.StartNew();
@@ -784,6 +794,11 @@ namespace SimpleLLMChatGUI.Tests
             if (item == null)
                 throw new TestFailureException("Chat not in the sidebar: " + title);
 
+            ClickAtCenter(item);
+        }
+
+        public static void ClickAtCenter(AutomationElement item)
+        {
             System.Windows.Rect r = item.Current.BoundingRectangle;
             UseDevicePixels();   // Bounding rectangles are in device pixels.
             SetCursorPos((int)(r.Left + r.Width / 2), (int)(r.Top + r.Height / 2));

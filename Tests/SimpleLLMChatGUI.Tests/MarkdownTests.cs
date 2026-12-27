@@ -7,9 +7,6 @@ using System.Text;
 using System.Threading;
 using System.Windows;
 using System.Windows.Documents;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media.Imaging;
 
 namespace SimpleLLMChatGUI.Tests
 {
@@ -22,40 +19,6 @@ namespace SimpleLLMChatGUI.Tests
     {
         public static void Run()
         {
-            TestRunner.Run("gui.image_preview", () => OnSta(() =>
-            {
-                var source = BitmapSource.Create(1200, 800, 96, 96,
-                    System.Windows.Media.PixelFormats.Gray8, null, new byte[1200 * 800], 1200);
-                var encoder = new PngBitmapEncoder();
-                encoder.Frames.Add(BitmapFrame.Create(source));
-                using (var stream = new MemoryStream())
-                {
-                    encoder.Save(stream);
-                    var preview = ImagePreview.Create(Convert.ToBase64String(stream.ToArray()));
-                    preview.Measure(new Size(900, double.PositiveInfinity));
-                    TestAssert.True(Math.Abs(preview.DesiredSize.Width - 600) < 0.01 && preview.DesiredSize.Height == 400, "height cap");
-                    preview.Measure(new Size(300, double.PositiveInfinity));
-                    TestAssert.True(Math.Abs(preview.DesiredSize.Height - 200) < 0.01 && preview.DesiredSize.Width == 300, "narrow chat");
-
-                    Window viewer = ImagePreview.CreateViewer(null, stream.ToArray());
-                    var scroll = ((DockPanel)viewer.Content).Children.OfType<ScrollViewer>().Single();
-                    var image = (Image)scroll.Content;
-                    Action click = () => image.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left)
-                        { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
-                    click();
-                    TestAssert.True(image.Width == 1200 && image.Height == 800, "full resolution");
-                    TestAssert.True(scroll.VerticalScrollBarVisibility == ScrollBarVisibility.Auto, "scrollable");
-                    click();
-                    TestAssert.True(double.IsNaN(image.Width) && double.IsNaN(image.Height), "fit again");
-                    viewer.Close();
-                }
-                var gif = ImagePreview.Create("R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==");
-                gif.Measure(new Size(900, 600));
-                TestAssert.True(gif.DesiredSize == new Size(1, 1), "small GIF stays small " + gif.DesiredSize);
-                TestAssert.True(ImagePreview.Create("AQID") is TextBlock, "bad image fallback");
-                return true;
-            }));
-
             Case("markdown.bold_contains_italic", "**bold *it* bold**", "{b:bold }{b,i:it}{b: bold}");
             Case("markdown.italic_contains_bold", "*it **bold** it*", "{i:it }{b,i:bold}{i: it}");
             Case("markdown.strike_contains_bold", "~~strike **bold**~~", "{s:strike }{b,s:bold}");

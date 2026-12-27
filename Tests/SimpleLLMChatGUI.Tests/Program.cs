@@ -29,6 +29,7 @@ namespace SimpleLLMChatGUI.Tests
             MarkdownTests.Run();
             // Options, Tasks, the sidebar, the approval dialog and the model list, driven through the GUI.
             GuiLogicTests.Run();
+            ImageViewerTests.Run();
             SteeringTests.Run();
             BackgroundJobTests.Run();
 
