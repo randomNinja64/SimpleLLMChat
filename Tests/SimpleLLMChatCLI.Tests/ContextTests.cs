@@ -324,12 +324,17 @@ namespace SimpleLLMChatCLI.Tests
                     server.EnqueueContent("reply-two");
                     server.EnqueueContent("reply-three");
                     Program.WriteCounterInjectorPackage(ws);
+                    string work = Directory.CreateDirectory(Path.Combine(ws.Path, "work")).FullName;
+                    File.WriteAllText(Path.Combine(ws.Path, "CLAUDE.md"), "parent instructions");
+                    string instructions = Path.Combine(work, "AGENTS.md");
+                    File.WriteAllText(instructions, "initial project instructions");
+                    File.WriteAllText(Path.Combine(work, "CLAUDE.md"), "ignored fallback");
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "snap_noop", "");
 
                     using (CliProcess cli = new CliProcess(
                         Program.CliExe(ws),
                         "--no-banners",
-                        ws.Path))
+                        work))
                     using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
                     {
                         probe.Start();
@@ -338,6 +343,7 @@ namespace SimpleLLMChatCLI.Tests
                         cli.WriteLine("first question");
                         TestAssert.True(Program.WaitStdoutContains(cli, "reply-one", 20000), "first reply");
                         TestAssert.True(Program.WaitForPrompt(cli, 20000), "prompt after the first turn");
+                        File.WriteAllText(instructions, "updated project instructions");
                         cli.WriteLine("second question");
                         TestAssert.True(Program.WaitStdoutContains(cli, "reply-two", 20000), "second reply");
                         TestAssert.True(Program.WaitForPrompt(cli, 20000), "prompt after the second turn");
@@ -347,6 +353,9 @@ namespace SimpleLLMChatCLI.Tests
                         string sys1 = Program.SystemPromptOf(bodies[0]);
                         string sys2 = Program.SystemPromptOf(bodies[1]);
                         TestAssert.Contains(sys1, "SNAP-", "injection in the system prompt");
+                        TestAssert.Contains(sys1, "initial project instructions", "workspace instructions");
+                        TestAssert.Contains(sys1, "parent instructions\n\n-- " + instructions, "parent before workspace");
+                        TestAssert.True(!sys1.Contains("ignored fallback"), "AGENTS.md takes precedence");
                         TestAssert.Equal(sys1, sys2, "system prompt identical across turns");
 
                         cli.WriteLine("/clear");
@@ -355,6 +364,7 @@ namespace SimpleLLMChatCLI.Tests
                         string sys3 = Program.SystemPromptOf(server.ChatBodies[2]);
                         TestAssert.Contains(sys3, "SNAP-", "injection after /clear");
                         TestAssert.True(sys3 != sys1, "new chat takes a fresh snapshot");
+                        TestAssert.Contains(sys3, "updated project instructions", "reload instructions after /clear");
 
                         cli.WriteLine("/exit");
                         TestAssert.True(cli.WaitForExit(10000), "exit");

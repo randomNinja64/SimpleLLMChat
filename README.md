@@ -137,6 +137,10 @@ The options available within the INI files are as follows:
 
 Tool-specific configuration options for the included tools are available in the [Tools](#tools) section.
 
+### Project Instructions (AGENTS.md/CLAUDE.md)
+
+SimpleLLMChat supports loading instructions from `AGENTS.md` or, as a fallback, `CLAUDE.md`. The agent looks for these files in the working directory and its parent directories up to the root of the current drive and injects them into context.
+
 ### Scheduled Tasks
 
 Scheduled tasks are stored, similarly to modes, in subfolders of `<user data folder>\tasks\`. Each task folder contains its `task.ini` (explained below), `lastrun.ini` (file containing the time and result of the last task run), and, by default, `responses.txt` (response log).

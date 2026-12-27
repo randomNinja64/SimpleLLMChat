@@ -12,11 +12,12 @@ public partial class LLMClient
         return BaseOverheadChars.HasValue ? BaseOverheadChars.Value : 0;
     }
 
-    // Context injector output, taken once per chat. A live snapshot on every turn
+    // Project instructions and injector output, taken once per chat. A live snapshot on every turn
     // would change the system prompt each time and invalidate the provider's cached
     // prompt prefix; tools like list_windows give the model the current state instead.
     private List<string> contextSnapshot;
     private string contextSnapshotKey;
+    private string projectInstructions;
 
     /// <summary>
     /// Drops the context injector snapshot so the next request takes a fresh one.
@@ -26,17 +27,19 @@ public partial class LLMClient
     {
         contextSnapshot = null;
         contextSnapshotKey = null;
+        projectInstructions = null;
     }
 
     private List<string> GetContextInjections(List<string> enabledTools)
     {
+        // Title and summary requests omit tools. Keep the chat snapshot intact.
         if (registry == null || enabledTools == null || enabledTools.Count == 0)
             return new List<string>();
 
-        // A different tool set changes the tools array (and the cache) anyway.
         string key = string.Join("\n", enabledTools.ToArray());
         if (contextSnapshot == null || contextSnapshotKey != key)
         {
+            projectInstructions = null;
             contextSnapshot = registry.GetContextInjections(enabledTools);
             contextSnapshotKey = key;
         }
@@ -60,7 +63,16 @@ public partial class LLMClient
     {
         string sysprompt = ConfigHandler.DecodeStoredPrompt(config.Get(AppSettings.SysPrompt)) ?? "";
 
-        foreach (string injection in GetContextInjections(enabledTools))
+        List<string> injections = GetContextInjections(enabledTools);
+        if (projectInstructions == null)
+        {
+            string folder = registry == null ? System.Environment.CurrentDirectory : registry.ResolveWorkingDirectory();
+            projectInstructions = ProjectInstructions.Load(folder, config.Get(AppSettings.ContextWindowSize));
+        }
+        if (projectInstructions.Length > 0)
+            sysprompt += "\n\n" + projectInstructions;
+
+        foreach (string injection in injections)
             sysprompt += "\n\n" + injection;
 
         string ragHint = RagHost.GetKnowledgePathHint(config);
