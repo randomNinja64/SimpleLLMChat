@@ -73,7 +73,7 @@ namespace DesktopTools
     /// When originLeft/originTop are the window outer-rect origin, printed @x,y are
     /// capture-relative (same space as a window screenshot).
     /// </summary>
-    public static string FormatControlLine(ControlInfo info, int originLeft, int originTop)
+    public static string FormatControlLine(ControlInfo info, int originLeft, int originTop, ImageDimensions size)
     {
       var parts = new List<string>();
       parts.Add(new string(' ', Math.Max(0, info.Depth) * 2) + "#" + info.Index);
@@ -86,7 +86,13 @@ namespace DesktopTools
         parts.Add("= \"" + Truncate(Escape(info.Value)) + "\"");
 
       if (info.HasLocation)
-        parts.Add("@" + (info.X - originLeft) + "," + (info.Y - originTop) + " " + info.Width + "x" + info.Height);
+      {
+        int left = info.X - originLeft, top = info.Y - originTop;
+        int x = size.ToImageX(left), y = size.ToImageY(top);
+        int width = Math.Max(1, size.ToImageX(left + info.Width) - x);
+        int height = Math.Max(1, size.ToImageY(top + info.Height) - y);
+        parts.Add("@" + x + "," + y + " " + width + "x" + height);
+      }
 
       if (!info.Enabled)
         parts.Add("[off]");

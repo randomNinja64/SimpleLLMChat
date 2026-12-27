@@ -46,6 +46,7 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="OutputFormat.cs" />
+    <Compile Include="ImageDimensions.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="Win32Native.cs" />
     <Compile Include="Win32Window.cs" />

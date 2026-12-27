@@ -189,24 +189,19 @@ namespace DesktopTools
       screenY = 0;
       error = null;
 
-      if (hwnd != IntPtr.Zero)
+      int left, top, width, height;
+      if (hwnd == IntPtr.Zero)
+        GetVirtualDesktopOrigin(out left, out top, out width, out height);
+      else if (!TryGetWindowOrigin(hwnd, out left, out top, out width, out height))
       {
-        int left, top, width, height;
-        if (!TryGetWindowOrigin(hwnd, out left, out top, out width, out height))
-        {
-          error = "error: GetWindowRect failed for hwnd=" + FormatHwnd(hwnd) + ".";
-          return false;
-        }
-
-        screenX = left + x;
-        screenY = top + y;
-        return true;
+        error = "error: GetWindowRect failed for hwnd=" + FormatHwnd(hwnd) + ".";
+        return false;
       }
 
-      int deskLeft, deskTop, deskW, deskH;
-      GetVirtualDesktopOrigin(out deskLeft, out deskTop, out deskW, out deskH);
-      screenX = deskLeft + x;
-      screenY = deskTop + y;
+      // Map relative coordinates before adding the (possibly negative) screen origin.
+      var size = new ImageDimensions(width, height);
+      screenX = left + size.ToOriginalX(x);
+      screenY = top + size.ToOriginalY(y);
       return true;
     }
 

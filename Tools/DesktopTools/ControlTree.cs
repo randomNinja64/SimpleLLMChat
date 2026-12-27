@@ -111,12 +111,13 @@ namespace DesktopTools
         originH = 0;
       }
 
+      var size = new ImageDimensions(originW, originH);
       var sb = new StringBuilder();
       sb.AppendLine(OutputFormat.FormatWindowLine(
-        windowHwnd, Win32Interop.GetWindowTitle(windowHwnd), originW, originH));
+        windowHwnd, Win32Interop.GetWindowTitle(windowHwnd), size.Width, size.Height));
 
       if (maxDepth == 0)
-        return sb.Append(OutputFormat.FormatControlLine(DescribeWindow(windowHwnd), originLeft, originTop)).ToString();
+        return sb.Append(OutputFormat.FormatControlLine(DescribeWindow(windowHwnd), originLeft, originTop, size)).ToString();
 
       List<ControlInfo> controls = Collect(windowHwnd, maxDepth, maxControls);
       if (controls.Count == 0)
@@ -130,7 +131,7 @@ namespace DesktopTools
           continue;
         }
 
-        sb.AppendLine(OutputFormat.FormatControlLine(control, originLeft, originTop));
+        sb.AppendLine(OutputFormat.FormatControlLine(control, originLeft, originTop, size));
       }
 
       return sb.ToString().TrimEnd();

@@ -23,7 +23,6 @@ namespace DesktopTools
       WindowTarget target = WindowEnumerator.ParseWindowTarget(argumentsJson);
 
       int left, top, width, height;
-      string caption;
       IntPtr hwnd = IntPtr.Zero;
 
       if (!target.IsEmpty)
@@ -39,8 +38,6 @@ namespace DesktopTools
 
         if (!Win32Interop.TryGetWindowOrigin(hwnd, out left, out top, out width, out height))
           return "error: GetWindowRect failed for hwnd=" + Win32Interop.FormatHwnd(hwnd) + ".";
-
-        caption = OutputFormat.FormatCaptureCaption(hwnd, Win32Interop.GetWindowTitle(hwnd), width, height);
       }
       else
       {
@@ -48,8 +45,6 @@ namespace DesktopTools
 
         if (width <= 0 || height <= 0)
           return "error: virtual screen metrics unavailable.";
-
-        caption = "desktop " + width + "x" + height;
       }
 
       try
@@ -60,7 +55,10 @@ namespace DesktopTools
         {
           imageBase64 = EncodeJpegBase64(bitmap);
           imageMime = "image/jpeg";
-          return caption;
+          var size = new ImageDimensions(width, height);
+          return hwnd == IntPtr.Zero
+            ? "desktop " + size.Width + "x" + size.Height
+            : OutputFormat.FormatCaptureCaption(hwnd, Win32Interop.GetWindowTitle(hwnd), size.Width, size.Height);
         }
       }
       catch (Exception ex)

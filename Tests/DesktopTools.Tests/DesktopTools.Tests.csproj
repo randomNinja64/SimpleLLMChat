@@ -36,9 +36,11 @@
       <HintPath>..\..\packages\Newtonsoft.Json.13.0.4\lib\net40\Newtonsoft.Json.dll</HintPath>
     </Reference>
     <Reference Include="System" />
+    <Reference Include="System.Drawing" />
     <Reference Include="System.Core" />
   </ItemGroup>
   <ItemGroup>
+    <Compile Include="..\..\Tools\DesktopTools\ImageDimensions.cs" />
     <Compile Include="Program.cs" />
     <Compile Include="..\TestLog.cs">
       <Link>TestLog.cs</Link>

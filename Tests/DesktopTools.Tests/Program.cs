@@ -19,6 +19,31 @@ namespace DesktopTools.Tests
 
         static void Run()
         {
+            TestRunner.Run("scaling.dimensions", () =>
+            {
+                foreach (var sample in new[] {
+                    new[] { 1920, 1080, 1920, 1080 },
+                    new[] { 2048, 1152, 2048, 1152 },
+                    new[] { 2560, 1440, 2048, 1152 },
+                    new[] { 3840, 2160, 2048, 1152 },
+                    new[] { 3440, 1440, 2048, 857 },
+                    new[] { 7680, 2160, 2048, 576 },
+                    new[] { 1440, 2560, 1152, 2048 } })
+                {
+                    var size = new ImageDimensions(sample[0], sample[1]);
+                    TestAssert.Equal(sample[2], size.Width, "model width");
+                    TestAssert.Equal(sample[3], size.Height, "model height");
+                    for (int x = 0; x < size.Width; x++)
+                        TestAssert.Equal(x, size.ToImageX(size.ToOriginalX(x)), "x round trip");
+                    for (int y = 0; y < size.Height; y++)
+                        TestAssert.Equal(y, size.ToImageY(size.ToOriginalY(y)), "y round trip");
+                }
+                var desktop = new ImageDimensions(7680, 2160);
+                TestAssert.Equal(0, -3840 + desktop.ToOriginalX(1024), "negative desktop origin");
+                TestAssert.Equal(1080, desktop.ToOriginalY(288), "desktop center");
+                TestAssert.Equal(2047, desktop.ToImageX(7679), "inside last pixel");
+            });
+
             TestRunner.Run("unknown_tool", () => ToolClient.AssertUnknownTool(Exe));
 
             if (!ToolClient.ProductExists(FixtureExe))
@@ -60,6 +85,46 @@ namespace DesktopTools.Tests
                     TestAssert.ContainsIgnoreCase(r.Text, "rdoChoice", "radio");
                     TestAssert.ContainsIgnoreCase(r.Text, "pnlDrag", "drag panel");
                     TestAssert.ContainsIgnoreCase(r.Text, "lblStatus", "status label");
+                });
+
+                TestRunner.Run("scaling.window", () =>
+                {
+                    EnsureHwnd(ref hwnd, fixture);
+                    WithWideWindow(fixture.MainWindowHandle, () =>
+                    {
+                        var scope = new JObject { ["hwnd"] = hwnd };
+                        var shot = ToolClient.InvokeProduct(Exe, "screenshot", scope);
+                        TestAssert.Equal(0, shot.ExitCode, shot.Text);
+                        ImageDimensions size;
+                        using (var stream = new MemoryStream(Convert.FromBase64String(shot.ImageBase64)))
+                        using (var original = System.Drawing.Image.FromStream(stream))
+                        {
+                            size = new ImageDimensions(original.Width, original.Height);
+                            TestAssert.True(size.IsScaled, "original JPEG retained");
+                        }
+                        string dimensions = size.Width + "x" + size.Height;
+                        TestAssert.Contains(shot.Text, dimensions, "caption in model pixels");
+                        var controls = ToolClient.InvokeProduct(Exe, "list_controls", scope);
+                        TestAssert.Contains(controls.Text.Split('\n')[0], dimensions, "tree in model pixels");
+                        int x, y, toX, toY;
+                        TestAssert.True(TryParseCenter(controls.Text, "btnClick", out x, out y), "scaled button");
+                        var click = ToolClient.InvokeProduct(Exe, "navigate", new JObject
+                        {
+                            ["action"] = "click", ["hwnd"] = hwnd, ["x"] = x, ["y"] = y
+                        });
+                        TestAssert.Equal(0, click.ExitCode, click.Text);
+                        AssertStatus(hwnd, "clicked");
+
+                        TestAssert.True(TryParseCenter(controls.Text, "pnlDrag", out x, out y), "scaled drag start");
+                        TestAssert.True(TryParseCenter(controls.Text, "pnlDrop", out toX, out toY), "scaled drag end");
+                        var drag = ToolClient.InvokeProduct(Exe, "navigate", new JObject
+                        {
+                            ["action"] = "drag", ["hwnd"] = hwnd, ["x"] = x, ["y"] = y,
+                            ["to_x"] = toX, ["to_y"] = toY
+                        });
+                        TestAssert.Equal(0, drag.ExitCode, drag.Text);
+                        AssertStatus(hwnd, "dragged");
+                    });
                 });
 
                 TestRunner.Run("set_control_text", () =>
@@ -239,6 +304,8 @@ namespace DesktopTools.Tests
 
                 TestRunner.Run("drag.destination_resolution", () =>
                 {
+                    EnsureHwnd(ref hwnd, fixture);
+                    if (nativeTree == null) nativeTree = ListControls(hwnd).Text;
                     // Check exact endpoints without relying on the fixture's drag-start event.
                     var assembly = System.Reflection.Assembly.LoadFrom(ToolClient.ProductExe(Exe));
                     var resolve = assembly.GetType("DesktopTools.ControlActions").GetMethod("ResolveDragEnd",
@@ -267,6 +334,25 @@ namespace DesktopTools.Tests
                         ["to_x"] = 0, ["to_y"] = 0 });
                     TestAssert.True(inherited[0] == explicitScope[0] && inherited[1] == explicitScope[1],
                         "element overrides coordinates; implicit scope preserved");
+
+                    // Different drag scopes have different scales. Resolve exact points
+                    // without sending mouse events to another window.
+                    int[] parentOrigin = point(new JObject { ["to_x"] = 0, ["to_y"] = 0 });
+                    WithWideWindow(start, () =>
+                    {
+                        int[] child = point(new JObject { ["to_hwnd"] = drop, ["to_x"] = 17, ["to_y"] = 23 });
+                        TestAssert.True(child[0] == offset[0] && child[1] == offset[1],
+                            "small destination keeps its native coordinates");
+                        int[] parent = point(new JObject { ["to_x"] = 1024, ["to_y"] = 0 });
+                        // Windows can constrain a top-level window to the monitor's maximum tracking size.
+                        int[] center = point(new JObject { ["to_hwnd"] = hwnd });
+                        TestAssert.True(center[0] - parentOrigin[0] > 1024, "parent exceeds model width");
+                        TestAssert.True(Math.Abs(parent[0] - center[0]) <= 1 && parent[1] == parentOrigin[1],
+                            "inherited destination uses the scaled parent width");
+                        int[] elementPoint = point(new JObject { ["to_element"] = element });
+                        TestAssert.True(elementPoint[0] == inherited[0] && elementPoint[1] == inherited[1],
+                            "element coordinates remain native");
+                    });
                 });
 
                 TestRunner.Run("set_control_text.hwnd", () =>
@@ -288,6 +374,8 @@ namespace DesktopTools.Tests
                     int index = i;
                     TestRunner.Run("navigate." + nativeActions[index] + ".hwnd", () =>
                     {
+                        EnsureHwnd(ref hwnd, fixture);
+                        if (nativeTree == null) nativeTree = ListControls(hwnd).Text;
                         var args = new JObject
                         {
                             ["action"] = nativeActions[index],
@@ -617,6 +705,28 @@ namespace DesktopTools.Tests
                 return t;
             }
             return null;
+        }
+
+        private struct WindowRect
+        {
+            public int Left, Top, Right, Bottom;
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool GetWindowRect(IntPtr hwnd, out WindowRect rect);
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool MoveWindow(IntPtr hwnd, int x, int y, int width, int height, bool repaint);
+
+        // Exercise the real 2048px threshold while keeping the controls on screen.
+        static void WithWideWindow(IntPtr hwnd, Action check)
+        {
+            WindowRect bounds;
+            TestAssert.True(GetWindowRect(hwnd, out bounds), "fixture bounds");
+            int width = bounds.Right - bounds.Left, height = bounds.Bottom - bounds.Top;
+            TestAssert.True(MoveWindow(hwnd, bounds.Left, bounds.Top, 3840, height, true), "widen fixture");
+            try { check(); }
+            finally { MoveWindow(hwnd, bounds.Left, bounds.Top, width, height, true); }
         }
 
         static Process StartFixture()
