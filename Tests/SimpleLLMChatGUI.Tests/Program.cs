@@ -800,6 +800,11 @@ namespace SimpleLLMChatGUI.Tests
                 using (TempWorkspace ws = PackageGuiWorkspace())
                 {
                     server.LongMarkdownReplies = true;
+                    // Keep incremental rendering coverage. Opt into the server's
+                    // normal 30 ms cadence for comparisons with older runs.
+                    if (Environment.GetEnvironmentVariable("SLLMC_LONG_CHAT_BENCHMARK") != "1")
+                        server.StreamDelayMs = 5;
+                    TestLog.Info("Long chat stream delay (ms)=" + server.StreamDelayMs);
                     WriteGuiIni(ws.Path, server.BaseUrl + "/v1");
 
                     string sessionPerf = Path.Combine(
