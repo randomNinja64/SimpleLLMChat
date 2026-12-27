@@ -102,6 +102,19 @@ namespace SimpleLLMChatGUI.Tests
                 return true;
             }));
 
+            TestRunner.Run("markdown.mermaid_pie_center", () => OnSta(() =>
+            {
+                var image = Diagram.Render("pie\n\"Windows\":36.2\n\"Android\":31.9\n\"iOS\":19.4\n" +
+                    "\"macOS\":9.6\n\"Linux\":2.2\n\"Other\":0.7", Brushes.Black, Brushes.White,
+                    new FontFamily("Arial"), 12);
+                var wedges = ((DrawingGroup)image.Drawing).Children.OfType<GeometryDrawing>()
+                    .Where(d => d.Geometry is StreamGeometry).ToList();
+                TestAssert.True(wedges.Count == 6, "Expected six pie slices");
+                TestAssert.True(wedges.All(d => !d.Geometry.StrokeContains(d.Pen, new Point(120, 123))),
+                    "Slice borders should not extend below the center into Android");
+                return true;
+            }));
+
             TestRunner.Run("markdown.mermaid_fences", () => OnSta(() =>
             {
                 foreach (bool markdown in new[] {true,false})

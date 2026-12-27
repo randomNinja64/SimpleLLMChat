@@ -47,6 +47,8 @@ namespace SimpleLLMChatGUI
             Label(title, 120, -15);
             double angle = -Math.PI / 2, y = 0;
             Point start = new Point(120, 10);
+            // Miter joins on narrow slices can spike past the center.
+            var border = new Pen(paper, 1) { LineJoin = PenLineJoin.Round };
             for (int i = 0; i < slices.Count; ++i)
             {
                 var item = slices[i];
@@ -64,7 +66,7 @@ namespace SimpleLLMChatGUI
                         ctx.LineTo(start, true, false);
                         ctx.ArcTo(end, new Size(110, 110), 0, ratio > .5, SweepDirection.Clockwise, true, false);
                     }
-                    dc.DrawGeometry(color, new Pen(paper, 1), shape);
+                    dc.DrawGeometry(color, border, shape);
                 }
                 start = end;
                 var label = Text(item.Key + "  " + ratio.ToString("P1", Invariant)
