@@ -21,6 +21,7 @@ public sealed class ChatPipeClient : IDisposable
     public event Action<string> TextReceived;
     public event Action<ChatBlockKind, string> BlockStarted;
     public event Action BlockEnded;
+    public event Action<string> ImageReceived;
     public event Action<string> UserReceived;
     public event Action BackgroundTurnReceived;
     public event Action<int> JobsReceived;
@@ -66,6 +67,12 @@ public sealed class ChatPipeClient : IDisposable
                         string line = reader.ReadLine();
                         if (line == null)
                             break;
+
+                        if (line.StartsWith(ChatPipe.ImagePrefix, StringComparison.Ordinal))
+                        {
+                            ImageReceived?.Invoke(line.Substring(ChatPipe.ImagePrefix.Length));
+                            continue;
+                        }
 
                         string text;
                         if (ChatPipe.TryParseTextLine(line, out text))
@@ -218,6 +225,7 @@ public sealed class ChatPipeClient : IDisposable
         TextReceived = null;
         BlockStarted = null;
         BlockEnded = null;
+        ImageReceived = null;
         UserReceived = null;
         BackgroundTurnReceived = null;
         JobsReceived = null;

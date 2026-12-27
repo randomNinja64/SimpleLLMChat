@@ -45,7 +45,7 @@ namespace SimpleLLMChatCLI
 
         public virtual void ToolCallStarted(string name) { }
         public virtual void ToolCallArgs(string chunk) { }
-        public virtual void ToolOutput(string content, int exitCode) { }
+        public virtual void ToolOutput(string content, int exitCode, string image) { }
 
         /// <summary>Closes whatever one model response left open.</summary>
         public virtual void EndResponse() { }
@@ -241,7 +241,7 @@ namespace SimpleLLMChatCLI
             _toolCallArgsEndedWithNewline = chunk.EndsWith("\n");
         }
 
-        public override void ToolOutput(string content, int exitCode)
+        public override void ToolOutput(string content, int exitCode, string image)
         {
             StartBlock();
             ChatOutput.BeginBlock(ChatBlockKind.ToolOutput, null, "[tool output]\n");
@@ -256,6 +256,7 @@ namespace SimpleLLMChatCLI
                     ChatOutput.WriteLine();
             }
             ChatOutput.EndBlock("[/tool output]\n");
+            ChatOutput.PublishImage(image);
         }
 
         public override void EndResponse()

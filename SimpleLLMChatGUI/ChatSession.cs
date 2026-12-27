@@ -152,6 +152,7 @@ namespace SimpleLLMChatGUI
             _process.OutputReceived += OnOutputReceived;
             _process.BlockStarted += OnBlockStarted;
             _process.BlockEnded += OnBlockEnded;
+            _process.ImageReceived += OnImageReceived;
             _process.UserReceived += OnUserReceived;
             _process.BackgroundTurnStarted += OnBackgroundTurnStarted;
             _process.RunningJobsReceived += OnRunningJobsReceived;
@@ -270,6 +271,20 @@ namespace SimpleLLMChatGUI
                 Tokens = tokens;
                 Raise(TokensChanged);
             }), DispatcherPriority.Background);
+        }
+
+        // An independent turn stays visible even when tool output is hidden.
+        private void OnImageReceived(string base64)
+        {
+            _dispatcher.BeginInvoke((Action)(() =>
+            {
+                if (_disposed) return;
+                EndStreamingTurn();
+                ChatTurn turn = AddTurn();
+                turn.SetImage(base64);
+                turn.Complete();
+                Raise(OutputChanged);
+            }));
         }
 
         private void OnOutputReceived(string text)

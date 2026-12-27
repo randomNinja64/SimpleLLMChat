@@ -273,7 +273,7 @@ public partial class LLMClient
                 message.Image = result.Image;
                 message.ImageMime = result.ImageMime;
             }
-            turn.Sink.ToolOutput(block, result.ExitCode);
+            turn.Sink.ToolOutput(block, result.ExitCode, result.Image);
         }
 
         if (steer != null)
@@ -429,7 +429,7 @@ public partial class LLMClient
                 ImageMime = result.ImageMime
             });
 
-            sink.ToolOutput(result.Content, result.ExitCode);
+            sink.ToolOutput(result.Content, result.ExitCode, result.Image);
         }
     }
 

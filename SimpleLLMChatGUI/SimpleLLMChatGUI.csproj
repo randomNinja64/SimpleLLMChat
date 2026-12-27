@@ -71,6 +71,7 @@
     <Compile Include="ColorHelper.cs" />
     <Compile Include="FontHandler.cs" />
     <Compile Include="ImageHandler.cs" />
+    <Compile Include="ImagePreview.cs" />
     <Compile Include="SettingsIniWriter.cs" />
     <Compile Include="..\Shared\IniFileHandler.cs">
       <Link>Shared\IniFileHandler.cs</Link>
@@ -222,6 +223,10 @@
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>
+    <Page Include="ImageViewer.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
     <Page Include="ModelChooserDialog.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
@@ -248,6 +253,9 @@
 
     <Compile Include="ColorsForm.xaml.cs">
       <DependentUpon>ColorsForm.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="ImageViewer.xaml.cs">
+      <DependentUpon>ImageViewer.xaml</DependentUpon>
     </Compile>
     <Compile Include="ModelChooserDialog.xaml.cs">
       <DependentUpon>ModelChooserDialog.xaml</DependentUpon>

@@ -14,6 +14,7 @@ namespace SimpleLLMChatGUI
         public event Action<string> OutputReceived;
         public event Action<ChatBlockKind, string> BlockStarted;
         public event Action BlockEnded;
+        public event Action<string> ImageReceived;
         public event Action<string> UserReceived;
         public event Action BackgroundTurnStarted;
         public event Action<int> RunningJobsReceived;
@@ -76,6 +77,7 @@ namespace SimpleLLMChatGUI
                 chatPipeClient.TextReceived += OutputText;
                 chatPipeClient.BlockStarted += OnChatPipeBlockStarted;
                 chatPipeClient.BlockEnded += OnChatPipeBlockEnded;
+                chatPipeClient.ImageReceived += data => ImageReceived?.Invoke(data);
                 chatPipeClient.UserReceived += OnChatPipeUser;
                 chatPipeClient.BackgroundTurnReceived += OnChatPipeBackgroundTurn;
                 chatPipeClient.JobsReceived += OnChatPipeJobs;
@@ -381,6 +383,7 @@ namespace SimpleLLMChatGUI
             OutputReceived = null;
             BlockStarted = null;
             BlockEnded = null;
+            ImageReceived = null;
             UserReceived = null;
             BackgroundTurnStarted = null;
             RunningJobsReceived = null;

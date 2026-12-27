@@ -102,7 +102,7 @@ public partial class LLMClient
                 if (IsRole(msg, "tool"))
                 {
                     if (msg.Image != null)
-                        toolImages.Add(ImagePart(msg.Image, msg.ImageMime));
+                        toolImages.Add(ImagePart(msg));
                 }
                 else if (toolImages.Count > 0)
                 {
@@ -203,7 +203,7 @@ public partial class LLMClient
             }
 
             if (!string.IsNullOrEmpty(msg.Image))
-                contentArray.Add(ImagePart(msg.Image, msg.ImageMime));
+                contentArray.Add(ImagePart(msg));
 
             if (contentArray.Count == 0)
             {
@@ -225,15 +225,12 @@ public partial class LLMClient
         return msgObj;
     }
 
-    private static JObject ImagePart(string base64, string mime)
+    private static JObject ImagePart(ChatMessage message)
     {
         return new JObject
         {
             ["type"] = "image_url",
-            ["image_url"] = new JObject
-            {
-                ["url"] = "data:" + (string.IsNullOrEmpty(mime) ? "image/png" : mime) + ";base64," + base64
-            }
+            ["image_url"] = new JObject { ["url"] = "data:" + message.ImageMime + ";base64," + message.Image }
         };
     }
 

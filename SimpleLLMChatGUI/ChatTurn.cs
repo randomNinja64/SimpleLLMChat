@@ -7,7 +7,7 @@ using System.Windows.Documents;
 namespace SimpleLLMChatGUI
 {
     /// <summary>
-    /// A text-backed chat turn with a releasable rendered document.
+    /// A text or image chat turn with a releasable rendered document.
     /// </summary>
     public partial class ChatTurn
     {
@@ -17,6 +17,20 @@ namespace SimpleLLMChatGUI
         public static Style ThinkingExpanderStyle { get; set; }
 
         private FlowDocument _document;
+        private string _image;
+
+        internal void SetImage(string base64)
+        {
+            _image = base64;
+            _hasContent = true;
+            RenderImage();
+        }
+
+        private void RenderImage()
+        {
+            _document.Blocks.Add(new BlockUIContainer(ImagePreview.Create(_image)));
+        }
+
         private StringBuilder _source = new StringBuilder();
         private string _completedSource;
         private bool _completed;
@@ -52,7 +66,9 @@ namespace SimpleLLMChatGUI
                     _restoring = true;
                     try
                     {
-                        if (_blockKind.HasValue)
+                        if (_image != null)
+                            RenderImage();
+                        else if (_blockKind.HasValue)
                         {
                             StartCollapsibleBlock(_blockName, _blockKind.Value);
                             _activeBlock.BodyText.Text = SourceText.Substring(0, _bodyLength);
@@ -64,7 +80,7 @@ namespace SimpleLLMChatGUI
                             _document.Blocks.Add(new Paragraph());
                             AppendPlain(SourceText);
                         }
-                        _hasContent = SourceText.Length != 0 || _blockKind.HasValue;
+                        _hasContent = _image != null || SourceText.Length != 0 || _blockKind.HasValue;
                     }
                     finally { _restoring = false; }
                     if (_completed) TrimTrailingBlankParagraphs();
