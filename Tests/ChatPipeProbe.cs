@@ -161,6 +161,11 @@ public sealed class ChatPipeProbe : IDisposable
                     sb.Append("\nuser " + text.Replace("\n", "\\n"));
                     inText = false;
                 }
+                else if (_lines[i].StartsWith(ChatPipe.ImagePrefix, StringComparison.Ordinal))
+                {
+                    sb.Append("\nimage " + _lines[i].Substring(ChatPipe.ImagePrefix.Length));
+                    inText = false;
+                }
                 else if (ChatPipe.IsBackgroundTurnLine(_lines[i]))
                 {
                     sb.Append("\nbackgroundturn");

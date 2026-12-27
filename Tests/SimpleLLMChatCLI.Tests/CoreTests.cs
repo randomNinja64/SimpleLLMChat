@@ -73,7 +73,15 @@ namespace SimpleLLMChatCLI.Tests
                         File.WriteAllBytes(path, new byte[] { 0x41 });
                         ProcessResult r = CliProcess.Run(Program.CliExe(ws), "-o --no-banners --image \"" + path + "\" look", ws.Path, null, 20000);
                         TestAssert.Equal(0, r.ExitCode, c[0] + " exit");
-                        TestAssert.Contains(server.LastBody, "data:" + c[1] + ";base64,QQ==", c[0]);
+                        // The one-byte fixture is intentionally invalid. GIF conversion
+                        // must report it without losing the rest of the prompt.
+                        if (c[1] == "image/gif")
+                        {
+                            TestAssert.Contains(server.LastBody, "[GIF could not be decoded]", c[0]);
+                            TestAssert.Contains(server.LastBody, "look", "prompt preserved");
+                        }
+                        else
+                            TestAssert.Contains(server.LastBody, "data:" + c[1] + ";base64,QQ==", c[0]);
                     }
                 }
             });

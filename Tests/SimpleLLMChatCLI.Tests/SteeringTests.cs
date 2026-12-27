@@ -91,6 +91,7 @@ namespace SimpleLLMChatCLI.Tests
 
                         List<string> bodies = server.ChatBodies;
                         TestAssert.Equal(2, bodies.Count, "one turn, two requests");
+                        TestAssert.Contains(probe.ChatEvents(), "image QQ==", "live tool image");
                         // The image joins the steer's message instead of making a second user message.
                         CoreTests.AssertImageAfterTool(bodies[1], "data:image/png;base64,QQ==");
                         JArray messages = Program.MessagesOf(bodies[1]);

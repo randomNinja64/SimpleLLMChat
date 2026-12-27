@@ -71,6 +71,33 @@ namespace SimpleLLMChatCLI.Tests
                 }
             });
 
+            TestRunner.Run("cli.request_payload_image_resize", () =>
+            {
+                using (var server = new FakeOpenAiServer())
+                using (var ws = Program.FixtureCli(server))
+                {
+                    string path = ws.Combine("wide.jpg");
+                    using (var bitmap = new System.Drawing.Bitmap(3440, 1440))
+                        bitmap.Save(path, System.Drawing.Imaging.ImageFormat.Jpeg);
+                    server.EnqueueContent("seen");
+                    var run = CliProcess.Run(Program.CliExe(ws), "-o --no-banners --image \"" + path + "\" look",
+                        ws.Path, null, 20000);
+                    TestAssert.Equal(0, run.ExitCode, "request");
+                    var parts = (JArray)Program.MessagesOf(server.LastBody)[1]["content"];
+                    string url = (string)parts.Last["image_url"]["url"];
+                    const string prefix = "data:image/jpeg;base64,";
+                    TestAssert.True(url.StartsWith(prefix), "JPEG stays JPEG");
+                    TestAssert.Equal(2, parts.Count, "only the prompt and image");
+                    TestAssert.Equal("look", (string)parts[0]["text"], "unchanged prompt");
+                    using (var data = new MemoryStream(Convert.FromBase64String(url.Substring(prefix.Length))))
+                    using (var sent = System.Drawing.Image.FromStream(data))
+                    {
+                        TestAssert.Equal(2048, sent.Width, "long edge");
+                        TestAssert.Equal(857, sent.Height, "rounded screenshot height");
+                    }
+                }
+            });
+
             TestRunner.Run("cli.request_payload_image", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())

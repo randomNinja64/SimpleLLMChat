@@ -22,8 +22,9 @@ namespace SimpleLLMChatCLI.Tests
                     server.StreamDelayMs = 0;
                     server.EnqueueContent("seen");
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
-                    string imagePath = Path.Combine(ws.Path, "shot.png");
-                    File.WriteAllBytes(imagePath, new byte[] { 1, 2, 3, 4 });
+                    const string gif = "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
+                    string imagePath = Path.Combine(ws.Path, "shot.gif");
+                    File.WriteAllBytes(imagePath, Convert.FromBase64String(gif));
 
                     using (CliProcess cli = new CliProcess(
                         Program.CliExe(ws),
@@ -36,7 +37,11 @@ namespace SimpleLLMChatCLI.Tests
                         cli.WriteLine("/image \"" + imagePath + "\"");
                         TestAssert.True(probe.WaitForTitle("Image", 10000), "placeholder title reported");
                         TestAssert.True(probe.WaitForSessions(1, 20000), "saved");
-                        TestAssert.Equal("Image", (string)Program.WaitForSavedChat(probe.Sessions()[0])["title"], "saved under it");
+                        var saved = Program.WaitForSavedChat(probe.Sessions()[0]);
+                        TestAssert.Equal("Image", (string)saved["title"], "saved under it");
+                        TestAssert.Equal(gif, (string)saved["messages"][0]["image"], "original GIF");
+                        TestAssert.Contains(probe.ChatEvents(), "image " + gif, "live image");
+                        TestAssert.Contains(server.ChatBodies[0], "data:image/png;base64,iVBOR", "PNG first frame");
                         cli.WriteLine("/exit");
                         TestAssert.True(cli.WaitForExit(10000), "exit");
                     }
@@ -114,13 +119,20 @@ namespace SimpleLLMChatCLI.Tests
                     server.EnqueueContent("after-load-ok");
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
                     string chatPath = Path.Combine(ws.Path, "saved chat.json");
+                    string original;
+                    using (var bitmap = new System.Drawing.Bitmap(1200, 2400))
+                    using (var bytes = new MemoryStream())
+                    {
+                        bitmap.Save(bytes, System.Drawing.Imaging.ImageFormat.Png);
+                        original = Convert.ToBase64String(bytes.ToArray());
+                    }
                     File.WriteAllText(chatPath, new JObject
                     {
                         ["title"] = "loaded chat",
                         ["workingDirectory"] = ws.Path,
                         ["messages"] = new JArray
                         {
-                            new JObject { ["role"] = "user", ["content"] = "loaded-question" },
+                            new JObject { ["role"] = "user", ["content"] = "loaded-question", ["image"] = "AQID", ["image_mime"] = "image/png" },
                             new JObject
                             {
                                 ["role"] = "assistant",
@@ -130,7 +142,7 @@ namespace SimpleLLMChatCLI.Tests
                                     new JObject { ["id"] = "call_old", ["name"] = "run_shell_command", ["arguments"] = "{\"command\":\"echo old\"}" }
                                 }
                             },
-                            new JObject { ["role"] = "tool", ["content"] = "Command: run_shell_command\nExit Code: 0\nOutput:\nloaded-tool-output", ["tool_call_id"] = "call_old" },
+                            new JObject { ["role"] = "tool", ["content"] = "Command: run_shell_command\nExit Code: 0\nOutput:\nloaded-tool-output", ["tool_call_id"] = "call_old", ["image"] = original, ["image_mime"] = "image/png" },
                             new JObject { ["role"] = "assistant", ["content"] = "loaded-answer" }
                         }
                     }.ToString(), Encoding.UTF8);
@@ -154,6 +166,18 @@ namespace SimpleLLMChatCLI.Tests
                         TestAssert.True(Program.WaitStdoutContains(cli, "after-load-ok", 20000), "reply");
                         JArray sent = (JArray)JObject.Parse(server.ChatBodies[0])["messages"];
                         string history = sent.ToString();
+                        TestAssert.Contains(probe.ChatEvents(), "image AQID", "replayed user image");
+                        TestAssert.Contains(probe.ChatEvents(), "image " + original, "replayed full tool image");
+                        var parts = (JArray)sent[sent.Count - 3]["content"];
+                        TestAssert.Equal(2, parts.Count, "only the tool image label and image");
+                        string url = (string)parts[1]["image_url"]["url"];
+                        using (var stream = new MemoryStream(Convert.FromBase64String(url.Substring(url.IndexOf(',') + 1))))
+                        using (var image = System.Drawing.Image.FromStream(stream))
+                        {
+                            TestAssert.Equal(1024, image.Width, "tool image width");
+                            TestAssert.Equal(2048, image.Height, "tool image height");
+                        }
+                        TestAssert.True(!history.Contains(original), "original stays out of request");
                         TestAssert.Contains(history, "loaded-question", "history user");
                         TestAssert.Contains(history, "call_old", "history tool call");
                         TestAssert.Contains(history, "loaded-answer", "history reply");
@@ -161,7 +185,9 @@ namespace SimpleLLMChatCLI.Tests
 
                         string resavedPath = Path.Combine(ws.Path, "resaved.json");
                         cli.WriteLine("/save \"" + resavedPath + "\"");
-                        TestAssert.Equal("loaded chat", (string)Program.WaitForSavedChat(resavedPath)["title"], "title kept");
+                        var resaved = Program.WaitForSavedChat(resavedPath);
+                        TestAssert.Equal("loaded chat", (string)resaved["title"], "title kept");
+                        TestAssert.Equal(original, (string)resaved["messages"][2]["image"], "tool image kept");
                         cli.WriteLine("/exit");
                         TestAssert.True(cli.WaitForExit(10000), "exit");
                     }
