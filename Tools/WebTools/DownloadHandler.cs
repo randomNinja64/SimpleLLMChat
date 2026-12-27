@@ -42,6 +42,24 @@ namespace WebTools
             return new ToolResult($"Video downloaded successfully to {targetDir}\n{output}", 0);
         }
 
+        public static ToolResult GetImage(string url)
+        {
+            byte[] bytes = CurlHelper.GetImageBytes(url);
+            string mime;
+            if (bytes.Length >= 8 && BitConverter.ToString(bytes, 0, 8) == "89-50-4E-47-0D-0A-1A-0A")
+                mime = "image/png";
+            else if (bytes.Length >= 3 && bytes[0] == 0xff && bytes[1] == 0xd8 && bytes[2] == 0xff)
+                mime = "image/jpeg";
+            else if (bytes.Length >= 6 && (System.Text.Encoding.ASCII.GetString(bytes, 0, 6) == "GIF87a"
+                || System.Text.Encoding.ASCII.GetString(bytes, 0, 6) == "GIF89a"))
+                mime = "image/gif";
+            else
+                return ToolHelper.Fail("Expected a PNG, JPEG or GIF image.");
+
+            string note = mime == "image/gif" ? " (first frame only)" : "";
+            return new ToolResult("Retrieved " + mime + note + " from " + url, 0, Convert.ToBase64String(bytes), mime);
+        }
+
         /// <summary>Downloads with curl.exe; a failure keeps curl's exit code.</summary>
         public static ToolResult DownloadFile(string filename, string URL)
         {
@@ -74,7 +92,7 @@ namespace WebTools
             }
 
             string output = CurlHelper.Execute(URL, out int exitCode,
-                extraFlags: "-o \"" + filename + "\"");
+                extraFlags: new[] { "-o", filename });
 
             if (exitCode != 0)
                 return new ToolResult($"curl exited with code {exitCode}: {output}", exitCode);
@@ -91,7 +109,7 @@ namespace WebTools
         private static string GetContentTypeFromURL(string URL)
         {
             string headers = CurlHelper.Execute(URL, out int exitCode,
-                extraFlags: "-I", combineErrorOutput: false);
+                extraFlags: new[] { "-I" }, combineErrorOutput: false);
             if (exitCode != 0)
                 return "";
 

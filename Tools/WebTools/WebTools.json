@@ -26,6 +26,13 @@
             ]
         },
         {
+            "name": "get_image",
+            "description": "Fetch one PNG, JPEG or GIF (up to 10 MiB) for display and visual analysis.",
+            "parameters": [
+                { "name": "URL", "type": "string", "description": "Direct image URL, including file:// URLs.", "required": true }
+            ]
+        },
+        {
             "name": "download_video",
             "description": "Download an online video using YT-DLP, returning YT-DLP's output.",
             "backgroundable": true,

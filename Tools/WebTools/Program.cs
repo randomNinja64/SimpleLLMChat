@@ -32,6 +32,9 @@ namespace WebTools
                                 query, searxngInstance, firecrawlEndpoint, firecrawlApiKey, maxSearchResults), 0);
                         }
 
+                    case "get_image":
+                        return DownloadHandler.GetImage(ToolHelper.GetRequiredArg(argumentsJson, "URL"));
+
                     case "download_video":
                         {
                             string URL = ToolHelper.GetRequiredArg(argumentsJson, "URL");

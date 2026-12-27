@@ -1,4 +1,7 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
 using System.IO.Pipes;
 using System.Text;
 using System.Threading;
@@ -7,17 +10,54 @@ namespace WebTools
 {
     internal static class CurlHelper
     {
-        /// <summary>
-        /// Runs curl with -s -L, the configured user-agent, and the given URL.
-        /// Extra flags (e.g. "-I", "-o file") and extra headers are optional.
-        /// </summary>
-        public static string Execute(string url, out int exitCode,
-            string extraFlags = "", bool combineErrorOutput = true, params string[] extraHeaders)
+        // Windows doubles backslashes before embedded quotes and the closing quote.
+        private static string QuoteArg(string value)
         {
-            string ua = "-H \"User-Agent: " + ToolHelper.GetConfigValue("useragent") + "\"";
-            string hdrs = string.Concat(System.Array.ConvertAll(extraHeaders, h => " -H \"" + h + "\""));
-            string flags = string.IsNullOrEmpty(extraFlags) ? "" : extraFlags + " ";
-            string arguments = "-s -L " + flags + ua + hdrs + " \"" + url + "\"";
+            StringBuilder quoted = new StringBuilder("\"");
+            int backslashes = 0;
+            foreach (char c in value ?? string.Empty)
+            {
+                if (c == '\\')
+                {
+                    backslashes++;
+                    continue;
+                }
+                quoted.Append('\\', c == '"' ? backslashes * 2 + 1 : backslashes);
+                quoted.Append(c);
+                backslashes = 0;
+            }
+            quoted.Append('\\', backslashes * 2).Append('"');
+            return quoted.ToString();
+        }
+
+        // Keep each argument separate until the Windows command line is built.
+        private static string BuildArguments(string url, string[] options, string[] headers = null,
+            bool includeUserAgent = true)
+        {
+            var args = new List<string>();
+            if (options != null) args.AddRange(options); // curl requires -q to come first.
+            args.Add("-s");
+            args.Add("-L");
+            if (includeUserAgent)
+            {
+                args.Add("-H");
+                args.Add("User-Agent: " + ToolHelper.GetConfigValue("useragent"));
+            }
+            if (headers != null)
+                foreach (string header in headers)
+                {
+                    args.Add("-H");
+                    args.Add(header);
+                }
+            args.Add("--url");
+            args.Add(url);
+            return string.Join(" ", args.ConvertAll(QuoteArg));
+        }
+
+        public static string Execute(string url, out int exitCode,
+            string[] extraFlags = null, bool combineErrorOutput = true, params string[] extraHeaders)
+        {
+            string arguments = BuildArguments(url, extraFlags, extraHeaders);
             return ToolHelper.ExecuteProcess("curl.exe", arguments, out exitCode, combineErrorOutput);
         }
 
@@ -30,10 +70,9 @@ namespace WebTools
         {
             byte[] body = Encoding.UTF8.GetBytes(jsonBody ?? "");
             string pipeName = "webcurl_" + Guid.NewGuid().ToString("N");
-            string hdrs = " -H \"Content-Type: application/json\""
-                + string.Concat(Array.ConvertAll(extraHeaders, h => " -H \"" + h + "\""));
-            string arguments = "-s -L -X POST" + hdrs
-                + " --data-binary \"@\\\\.\\pipe\\" + pipeName + "\" \"" + url + "\"";
+            string arguments = BuildArguments(url, new[] {
+                "-X", "POST", "-H", "Content-Type: application/json", "--data-binary", @"@\\.\pipe\" + pipeName
+            }, extraHeaders, includeUserAgent: false);
 
             using (NamedPipeServerStream pipe = new NamedPipeServerStream(
                 pipeName, PipeDirection.Out, 1, PipeTransmissionMode.Byte))
@@ -59,6 +98,31 @@ namespace WebTools
                     "curl.exe", arguments, out exitCode, combineErrorOutput);
                 writer.Join(5000);
                 return output;
+            }
+        }
+
+        public static byte[] GetImageBytes(string url)
+        {
+            var start = new ProcessStartInfo("curl.exe")
+            {
+                Arguments = BuildArguments(url, new[] {
+                    "-q", "-f", "--globoff", "--max-filesize", "10M"
+                }),
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true
+            };
+            using (Process curl = Process.Start(start))
+            using (var data = new MemoryStream())
+            {
+                curl.StandardOutput.BaseStream.CopyTo(data);
+                curl.WaitForExit();
+
+                if (curl.ExitCode == 63)
+                    throw new IOException("Image downloads are not to exceed 10 MiB.");
+                if (curl.ExitCode != 0)
+                    throw new IOException("Image download failed (curl exit code " + curl.ExitCode + ").");
+                return data.ToArray();
             }
         }
 
