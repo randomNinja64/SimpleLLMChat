@@ -121,6 +121,7 @@ namespace SimpleLLMChatCLI.Tests
                     server.StreamDelayMs = 0;
                     server.EnqueueContent("after-load-ok");
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
+                    Program.SetSystemIniValue(ws.Path, "maxcontextimages=1");
                     string chatPath = Path.Combine(ws.Path, "saved chat.json");
                     string original;
                     using (var bitmap = new System.Drawing.Bitmap(1200, 2400))
@@ -169,7 +170,9 @@ namespace SimpleLLMChatCLI.Tests
                         TestAssert.True(Program.WaitStdoutContains(cli, "after-load-ok", 20000), "reply");
                         JArray sent = (JArray)JObject.Parse(server.ChatBodies[0])["messages"];
                         string history = sent.ToString();
-                        TestAssert.Contains(probe.ChatEvents(), "image AQID", "replayed user image");
+                        TestAssert.True(!probe.ChatEvents().Contains("image AQID"), "older upload skipped on restore");
+                        TestAssert.True(!history.Contains("base64,AQID"), "older upload omitted from request");
+                        TestAssert.Contains(history, "[Image removed]", "image placeholder");
                         var parts = (JArray)sent[sent.Count - 3]["content"];
                         TestAssert.Equal(2, parts.Count, "only the tool image label and image");
                         string url = (string)parts[1]["image_url"]["url"];
@@ -191,6 +194,8 @@ namespace SimpleLLMChatCLI.Tests
                         cli.WriteLine("/save \"" + resavedPath + "\"");
                         var resaved = Program.WaitForSavedChat(resavedPath);
                         TestAssert.Equal("loaded chat", (string)resaved["title"], "title kept");
+                        TestAssert.True(resaved["messages"][0]["image"] == null && resaved["messages"][0]["image_mime"] == null, "older upload discarded");
+                        TestAssert.Contains((string)resaved["messages"][0]["content"], "loaded-question", "prompt saved");
                         TestAssert.Equal(resized, (string)resaved["messages"][2]["image"], "tool image kept");
                         cli.WriteLine("/exit");
                         TestAssert.True(cli.WaitForExit(10000), "exit");

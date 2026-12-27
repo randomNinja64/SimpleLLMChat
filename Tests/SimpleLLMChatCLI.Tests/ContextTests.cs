@@ -457,6 +457,53 @@ namespace SimpleLLMChatCLI.Tests
                 }
             });
 
+            foreach (bool unlimited in new[] { false, true })
+            {
+                TestRunner.Run(unlimited ? "cli.image_limit_unlimited" : "cli.image_limit_default", () =>
+                {
+                    using (FakeOpenAiServer server = new FakeOpenAiServer())
+                    using (TempWorkspace ws = Program.PackageCliWorkspace())
+                    {
+                        server.StreamDelayMs = 0;
+                        Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
+                        if (unlimited)
+                            Program.SetSystemIniValue(ws.Path, "maxcontextimages=0");
+                        using (CliProcess cli = new CliProcess(Program.CliExe(ws), "--no-banners", ws.Path))
+                        using (ChatPipeProbe probe = new ChatPipeProbe(cli.Id))
+                        {
+                            probe.Start();
+                            TestAssert.True(probe.WaitForReady(15000), "ready");
+                            for (int i = 1; i <= 5; i++)
+                            {
+                                string path = Path.Combine(ws.Path, "shot" + i + ".png");
+                                File.WriteAllBytes(path, new byte[] { (byte)i });
+                                server.EnqueueContent("seen-" + i);
+                                cli.WriteLine("/image \"" + path + "\" frame-" + i);
+                                TestAssert.True(Program.WaitStdoutContains(cli, "seen-" + i, 20000), "reply");
+                            }
+                            string body = server.ChatBodies[4];
+                            TestAssert.Contains(body, "frame-1", "old prompt retained");
+                            string savedPath = Path.Combine(ws.Path, "images.json");
+                            cli.WriteLine("/save \"" + savedPath + "\"");
+                            var saved = Program.WaitForSavedChat(savedPath)["messages"];
+                            TestAssert.True(unlimited == body.Contains("base64,AQ=="), "oldest image in request");
+                            TestAssert.True(unlimited == (saved[0]["image"] != null), "oldest image in save");
+                            for (int i = unlimited ? 1 : 2; i <= 5; i++)
+                            {
+                                string image = Convert.ToBase64String(new byte[] { (byte)i });
+                                TestAssert.Contains(body, "base64," + image, "recent image " + i);
+                                TestAssert.Equal(image, (string)saved[(i - 1) * 2]["image"], "saved image " + i);
+                            }
+                            int expected = (unlimited ? 5 : 4) * TokenEstimator.ImageTokenEstimate;
+                            int tokens = probe.LastTokens();
+                            TestAssert.True(tokens >= expected && tokens <= expected + 500, "image token count: " + tokens);
+                            cli.WriteLine("/exit");
+                            TestAssert.True(cli.WaitForExit(10000), "exit");
+                        }
+                    }
+                });
+            }
+
             TestRunner.Run("cli.image_counts_toward_tokens", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())

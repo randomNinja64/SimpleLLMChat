@@ -21,7 +21,7 @@ public partial class LLMClient
         StreamSink sink = turn.Sink;
         int contextWindow = config.Get(AppSettings.ContextWindowSize);
 
-        int statusChars = CurrentCharacterCount(conversation);
+        int statusChars = PrepareContextAndCountChars(conversation);
         PublishStatusTokens(statusChars);
 
         if (!TokenEstimator.ShouldSummarize(statusChars, contextWindow))
@@ -53,14 +53,14 @@ public partial class LLMClient
         if (string.IsNullOrEmpty(summary))
         {
             int dropped = DropOldestMessagesUntilFit(conversation, contextWindow);
-            int chars = CurrentCharacterCount(conversation);
+            int chars = PrepareContextAndCountChars(conversation);
             if (dropped > 0)
                 sink.Notice("[Compaction failed - dropped older messages]");
 
             // Last resort: this turn's own tool output, all but the newest result.
             if (TokenEstimator.ShouldSummarize(chars, contextWindow)
                 && ClearCurrentTurnToolOutputs(conversation) > 0)
-                chars = CurrentCharacterCount(conversation);
+                chars = PrepareContextAndCountChars(conversation);
 
             PublishStatusTokens(chars);
             if (TokenEstimator.ShouldSummarize(chars, contextWindow))
@@ -76,10 +76,10 @@ public partial class LLMClient
 
         // The kept messages can still be over (a huge newest tool result): clear this
         // turn's tool output too, all but the newest.
-        int after = CurrentCharacterCount(conversation);
+        int after = PrepareContextAndCountChars(conversation);
         if (TokenEstimator.ShouldSummarize(after, contextWindow) && ClearCurrentTurnToolOutputs(conversation) > 0)
         {
-            after = CurrentCharacterCount(conversation);
+            after = PrepareContextAndCountChars(conversation);
             PublishStatusTokens(after);
         }
         if (TokenEstimator.ShouldSummarize(after, contextWindow))
@@ -105,7 +105,7 @@ public partial class LLMClient
         }
 
         bool enough;
-        int cleared = ClearOldToolOutputs(conversation, CurrentCharacterCount(conversation), true, out enough);
+        int cleared = ClearOldToolOutputs(conversation, PrepareContextAndCountChars(conversation), true, out enough);
         if (enough)
         {
             sink.Notice("[Conversation compacted]");
@@ -119,7 +119,7 @@ public partial class LLMClient
         string summary = SummarizeConversation(conversation.GetRange(0, keepFrom));
         if (Cancel.Requested || string.IsNullOrEmpty(summary))
         {
-            PublishStatusTokens(CurrentCharacterCount(conversation));
+            PublishStatusTokens(PrepareContextAndCountChars(conversation));
             if (!Cancel.Requested)
                 sink.Error("[Compaction failed]");
             return cleared > 0;
@@ -137,11 +137,6 @@ public partial class LLMClient
     private const string ToolOutputHeaderEnd = "\nOutput:\n";
 
     private const string ClearedToolOutput = "[Output cleared to save context]";
-
-    private int CurrentCharacterCount(List<ChatMessage> conversation)
-    {
-        return GetConversationCharacterCount(conversation) + GetBaseCharacterOverhead();
-    }
 
     /// <summary>
     /// Clears tool results before the latest user message, oldest first. The tool
@@ -326,7 +321,7 @@ public partial class LLMClient
         }
         conversation.AddRange(recent);
 
-        PublishStatusTokens(GetConversationCharacterCount(conversation) + GetBaseCharacterOverhead());
+        PublishStatusTokens(PrepareContextAndCountChars(conversation));
     }
 
     /// <summary>
@@ -348,7 +343,7 @@ public partial class LLMClient
         conversation.Add(prompt);
         conversation.AddRange(recent);
 
-        PublishStatusTokens(GetConversationCharacterCount(conversation) + GetBaseCharacterOverhead());
+        PublishStatusTokens(PrepareContextAndCountChars(conversation));
     }
 
     /// <summary>
@@ -380,7 +375,7 @@ public partial class LLMClient
         int dropped = 0;
         while (keepFrom > 0
             && (TokenEstimator.ShouldSummarize(
-                    GetConversationCharacterCount(conversation) + GetBaseCharacterOverhead(),
+                    PrepareContextAndCountChars(conversation),
                     contextWindowSize)
                 || !string.Equals(conversation[0].Role, "user", StringComparison.OrdinalIgnoreCase)))
         {

@@ -9,6 +9,7 @@ namespace SimpleLLMChatGUI
         private string _serverUrl;
         private string _apiKey;
         private int _chatHistoryLimit;
+        private int _maxContextImages;
         private int _maxSessions;
         private bool _chatTitlesByModel;
         private string _thinkingDisplayModeText;
@@ -42,6 +43,7 @@ namespace SimpleLLMChatGUI
         public string ServerURL { get => _serverUrl; set => Set(ref _serverUrl, value, nameof(ServerURL)); }
         public string ApiKey { get => _apiKey; set => Set(ref _apiKey, value, nameof(ApiKey)); }
         public int ChatHistoryLimit { get => _chatHistoryLimit; set => Set(ref _chatHistoryLimit, value < 0 ? 0 : value, nameof(ChatHistoryLimit)); }
+        public int MaxContextImages { get => _maxContextImages; set => Set(ref _maxContextImages, value < 0 ? 0 : value, nameof(MaxContextImages)); }
         public int MaxSessions { get => _maxSessions; set => Set(ref _maxSessions, value < 1 ? 1 : value, nameof(MaxSessions)); }
         public bool ChatTitlesByModel { get => _chatTitlesByModel; set => Set(ref _chatTitlesByModel, value, nameof(ChatTitlesByModel)); }
         public string ThinkingDisplayModeText { get => _thinkingDisplayModeText; set => Set(ref _thinkingDisplayModeText, value, nameof(ThinkingDisplayModeText)); }
@@ -77,6 +79,7 @@ namespace SimpleLLMChatGUI
             ServerURL = AppSettings.LlmServer.Default;
             ApiKey = AppSettings.ApiKey.Default;
             ChatHistoryLimit = AppSettings.ChatHistoryLimit.Default;
+            MaxContextImages = AppSettings.MaxContextImages.Default;
             MaxSessions = AppSettings.MaxSessions.Default;
             ChatTitlesByModel = AppSettings.ChatTitlesByModel.Default;
             ThinkingDisplayModeText = AppSettings.ThinkingDisplay.Default.ToString();
@@ -106,6 +109,7 @@ namespace SimpleLLMChatGUI
             ServerURL = config.Get(AppSettings.LlmServer);
             ApiKey = config.Get(AppSettings.ApiKey);
             ChatHistoryLimit = config.Get(AppSettings.ChatHistoryLimit);
+            MaxContextImages = config.Get(AppSettings.MaxContextImages);
             MaxSessions = config.Get(AppSettings.MaxSessions);
             ChatTitlesByModel = config.Get(AppSettings.ChatTitlesByModel);
             ThinkingDisplayModeText = config.Get(AppSettings.ThinkingDisplay).ToString();
@@ -163,6 +167,7 @@ namespace SimpleLLMChatGUI
 
             values[AppSettings.ApiKey.Key] = ApiKey;
             values[AppSettings.ChatHistoryLimit.Key] = Number(ChatHistoryLimit);
+            values[AppSettings.MaxContextImages.Key] = Number(MaxContextImages);
             values[AppSettings.MaxSessions.Key] = Number(MaxSessions);
             values[AppSettings.ChatTitlesByModel.Key] = Flag(ChatTitlesByModel);
             values[AppSettings.LlmServer.Key] = ServerURL;

@@ -806,6 +806,8 @@ namespace SimpleLLMChatGUI.Tests
                         gui.WaitUntilReady(30000);
                         AutomationElement options = gui.OpenOptions(Wait);
                         GuiDriver.SelectTreeItem(options, "System");
+                        TestAssert.Equal("4", GuiDriver.GetValue(options, "MaxContextImagesTextBox"), "default image limit");
+                        GuiDriver.SetText(options, "MaxContextImagesTextBox", "2");
                         TestAssert.Equal("50", GuiDriver.GetValue(options, "ChatHistoryLimitTextBox"), "a missing setting shows its default");
                         GuiDriver.SelectTreeItem(options, "Default");
                         GuiDriver.SetText(options, "modeSysPrompt", prompt);
@@ -813,6 +815,7 @@ namespace SimpleLLMChatGUI.Tests
                         TestAssert.True(GuiDriver.WaitForClosed(options, Wait), "Options closed");
 
                         string mode = File.ReadAllText(Program.DefaultModeIni(ws.Path));
+                        TestAssert.Contains(File.ReadAllText(Path.Combine(ws.Path, "globalsettings.ini")), "maxcontextimages=2", "global image limit");
                         TestAssert.Equal(1, mode.Split(new[] { "[Tools]" }, StringSplitOptions.None).Length - 1, "extra lines join their section");
                         TestAssert.Contains(mode, "tooltimeout.x=5", "extra line kept");
                         TestAssert.True(!System.Text.RegularExpressions.Regex.IsMatch(mode, @"\[[^\]]+\]\s*(\[|$)"),

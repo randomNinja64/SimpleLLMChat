@@ -42,6 +42,14 @@ public partial class LLMClient
         public List<ToolRegistry.ToolCall> ToolCalls;
         public string ToolCallId;
 
+        internal void RemoveImage()
+        {
+            Image = null;
+            ImageMime = null;
+            const string note = "[Image removed]";
+            Content = string.IsNullOrEmpty(Content) ? note : Content + "\n" + note;
+        }
+
         public ChatMessage()
         {
         }
@@ -172,7 +180,7 @@ public partial class LLMClient
             if (Cancel.Requested)
                 break;
 
-            PublishStatusTokens(GetConversationCharacterCount(conversation) + GetBaseCharacterOverhead());
+            PublishStatusTokens(PrepareContextAndCountChars(conversation));
 
             LLMCompletionResponse response = SendMessages(
                 conversation, settings.EnabledTools, sink);
@@ -218,7 +226,7 @@ public partial class LLMClient
                 Role = "assistant",
                 Content = response.Content
             });
-            PublishStatusTokens(GetConversationCharacterCount(conversation) + GetBaseCharacterOverhead());
+            PublishStatusTokens(PrepareContextAndCountChars(conversation));
 
             sink.EndLine();
             if (InjectSteers(turn))
@@ -237,7 +245,7 @@ public partial class LLMClient
         // Stopped or failed before any reply: drop the unanswered prompt, so the chat
         // (and its saved file) never has two user messages in a row.
         if (DropUnansweredPrompt(conversation))
-            PublishStatusTokens(GetConversationCharacterCount(conversation) + GetBaseCharacterOverhead());
+            PublishStatusTokens(PrepareContextAndCountChars(conversation));
 
         if (Cancel.Requested)
             sink.Notice("[Stopped]");
@@ -509,16 +517,25 @@ public partial class LLMClient
     }
 
     /// <summary>
-    /// Sum of message content, a flat estimate per image, and tool-call name/arguments (excludes base overhead).
+    /// Apply the image limit and estimate the full request size, including base overhead.
     /// </summary>
-    public static int GetConversationCharacterCount(List<ChatMessage> conversation)
+    public int PrepareContextAndCountChars(List<ChatMessage> conversation)
     {
-        int count = 0;
+        int count = GetBaseCharacterOverhead();
         if (conversation == null)
             return count;
 
-        foreach (var msg in conversation)
+        // The GUI already has its preview. Release older images before compaction and saving.
+        int limit = config.Get(AppSettings.MaxContextImages);
+        int images = 0;
+        for (int i = conversation.Count - 1; i >= 0; i--)
+        {
+            ChatMessage msg = conversation[i];
+            if (limit > 0 && !string.IsNullOrEmpty(msg.Image) && ++images > limit)
+                msg.RemoveImage();
+
             count += GetMessageCharacterCount(msg);
+        }
 
         return count;
     }

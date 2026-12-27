@@ -360,7 +360,7 @@ namespace SimpleLLMChatCLI
             _client.ResetContextInjections();
             _client.RefreshBaseCharacterOverhead(_settings.EnabledTools);
             _client.PublishStatusTokens(
-                LLMClient.GetConversationCharacterCount(_conversation) + _client.GetBaseCharacterOverhead());
+                _client.PrepareContextAndCountChars(_conversation));
             Program.Pipe.PublishDiscrete(ChatPipe.FormatMode(mode));
         }
 
@@ -502,7 +502,7 @@ namespace SimpleLLMChatCLI
             _sessionPath = sessionPath;
             ChatHistory.Claim(sessionPath);
             _client.PublishStatusTokens(
-                LLMClient.GetConversationCharacterCount(_conversation) + _client.GetBaseCharacterOverhead());
+                _client.PrepareContextAndCountChars(_conversation));
 
             // No blank line before the replay: the GUI would show it at the top of the window.
             if (!_showBanners)

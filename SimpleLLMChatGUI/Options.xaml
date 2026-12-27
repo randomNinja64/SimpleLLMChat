@@ -233,6 +233,12 @@
                              Text="{Binding MaxSessions, UpdateSourceTrigger=PropertyChanged}"
                              Height="23"/>
 
+                    <!-- Maximum Images per chat session -->
+                    <Label Content="Maximum Images in Context (per chat, 0 = no limit)"/>
+                    <TextBox x:Name="MaxContextImagesTextBox"
+                             Text="{Binding MaxContextImages, UpdateSourceTrigger=PropertyChanged}"
+                             Height="23"/>
+
                     <!-- Chat Titles -->
                     <Label Content="Chat Titles:"/>
                     <CheckBox x:Name="ChatTitlesByModelCheckBox"
