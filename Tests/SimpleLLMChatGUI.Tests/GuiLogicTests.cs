@@ -805,7 +805,7 @@ namespace SimpleLLMChatGUI.Tests
                     {
                         gui.WaitUntilReady(30000);
                         AutomationElement options = gui.OpenOptions(Wait);
-                        GuiDriver.SelectTreeItem(options, "System");
+                        GuiDriver.SelectTreeItem(options, "Chats");
                         TestAssert.Equal("4", GuiDriver.GetValue(options, "MaxContextImagesTextBox"), "default image limit");
                         GuiDriver.SetText(options, "MaxContextImagesTextBox", "2");
                         TestAssert.Equal("50", GuiDriver.GetValue(options, "ChatHistoryLimitTextBox"), "a missing setting shows its default");
@@ -933,11 +933,11 @@ namespace SimpleLLMChatGUI.Tests
                         GuiDriver.WaitForClosed(chooser, Wait);
 
                         // No server: says so instead of asking.
-                        GuiDriver.SelectTreeItem(options, "System");
+                        GuiDriver.SelectTreeItem(options, "Providers");
                         GuiDriver.SetText(options, "ServerTextBox", "");
                         GuiDriver.SelectTreeItem(options, "Default");
                         GuiDriver.Click(options, "ModelListButton");
-                        TestAssert.Contains(gui.AnswerMessageBox("Model List", "OK", Wait), "Enter an LLM server URL", "empty URL");
+                        TestAssert.Contains(gui.AnswerMessageBox("Model List", "OK", Wait), "Select a provider with a valid server URL", "empty URL");
                         GuiDriver.Click(options, "Cancel");
                     }
                 }

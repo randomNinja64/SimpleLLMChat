@@ -55,6 +55,7 @@ namespace SimpleLLMChatGUI
         }
 
         public string AssistantName { get => _assistantName; set => Set(ref _assistantName, value, nameof(AssistantName)); }
+        public string Provider { get; set; }
         public string Model { get => _model; set => Set(ref _model, value, nameof(Model)); }
         public string ReasoningEffort { get => _reasoningEffort; set => Set(ref _reasoningEffort, value ?? string.Empty, nameof(ReasoningEffort)); }
         public string SysPrompt { get => _sysPrompt; set => Set(ref _sysPrompt, value, nameof(SysPrompt)); }
@@ -86,6 +87,7 @@ namespace SimpleLLMChatGUI
 
             string assistantName = config.Get(AppSettings.AssistantName);
             AssistantName = string.IsNullOrWhiteSpace(assistantName) ? AppConstants.DefaultAssistantName : assistantName;
+            Provider = config.Get(AppSettings.Provider);
             Model = config.Get(AppSettings.Model);
             ReasoningEffort = ReasoningEfforts.FromConfig(config);
             SysPrompt = ConfigHandler.DecodeStoredPrompt(config.Get(AppSettings.SysPrompt));
@@ -108,6 +110,7 @@ namespace SimpleLLMChatGUI
         {
             string assistantName = (AssistantName ?? string.Empty).Trim();
             values[AppSettings.AssistantName.Key] = assistantName.Length == 0 ? AppConstants.DefaultAssistantName : assistantName;
+            values[AppSettings.Provider.Key] = Provider;
             values[AppSettings.Model.Key] = (Model ?? string.Empty).Trim();
             values[AppSettings.ReasoningEffort.Key] = ReasoningEfforts.Parse(ReasoningEffort) ?? string.Empty;
             values[AppSettings.SysPrompt.Key] = ConfigHandler.EncodeStoredPrompt(SysPrompt);

@@ -198,16 +198,15 @@ namespace SimpleLLMChatGUI
             colorsForm.ShowDialog();
         }
 
-        /// <summary>A model from the LLM server on the System page (a mode's Model List).</summary>
-        internal string PickModel(string current)
+        internal string PickModel(string providerName, string currentModel)
         {
-            string baseUrl = ServerURL != null ? ServerURL.Trim() : string.Empty;
+            var provider = FindProvider(providerName);
             return ModelChooserDialog.Pick(
                 this,
-                baseUrl,
-                ApiKeyPasswordBox.Password,
-                current,
-                "Enter an LLM server URL before listing models.");
+                provider?.ServerUrl.Trim(),
+                provider?.ApiKey,
+                currentModel,
+                "A provider must be selected before listing models.");;
         }
 
         private void JevModelListButton_Click(object sender, RoutedEventArgs e)
@@ -225,15 +224,16 @@ namespace SimpleLLMChatGUI
 
         private void EmbeddingsModelListButton_Click(object sender, RoutedEventArgs e)
         {
+            var provider = FindProvider(ActiveEditor?.Provider);
             string baseUrl = EmbeddingsEndpoint;
             if (string.IsNullOrEmpty(baseUrl))
-                baseUrl = ServerURL;
+                baseUrl = provider?.ServerUrl;
             if (baseUrl != null)
                 baseUrl = baseUrl.Trim();
 
             string apiKey = EmbeddingsApiKeyPasswordBox.Password;
             if (string.IsNullOrEmpty(apiKey))
-                apiKey = ApiKeyPasswordBox.Password;
+                apiKey = provider?.ApiKey ?? "";
 
             string picked = ModelChooserDialog.Pick(
                 this,
@@ -310,6 +310,7 @@ namespace SimpleLLMChatGUI
         private ModeEditor AddEditor(string name)
         {
             var mode = new ModeEditor(this, name, _availableTools, _toolOptions);
+            mode.RefreshProviders(_providers, ProviderFor(mode));
             foreach (FrameworkElement page in mode.Pages)
                 ContentGrid.Children.Add(page);
             if (!mode.IsDefault)
@@ -377,7 +378,7 @@ namespace SimpleLLMChatGUI
 
             try
             {
-                ModeRegistry.Create(name);
+                ModeRegistry.Create(name, DefaultProvider);
             }
             catch (Exception ex)
             {
@@ -463,11 +464,13 @@ namespace SimpleLLMChatGUI
             return true;
         }
 
+        private ModeEditor ActiveEditor => _modes.FirstOrDefault(m =>
+            string.Equals(m.Name, App.Mode, StringComparison.OrdinalIgnoreCase)) ?? DefaultEditor;
+
         /// <summary>Puts the index status on the RAG page of the mode the CLI is in.</summary>
         private void PlaceIndexPanel()
         {
-            ModeEditor active = _modes.FirstOrDefault(m => string.Equals(m.Name, App.Mode, StringComparison.OrdinalIgnoreCase))
-                ?? DefaultEditor;
+            ModeEditor active = ActiveEditor;
             if (active == null)
                 return;
 
@@ -515,6 +518,11 @@ namespace SimpleLLMChatGUI
                     heading.Visibility = Visibility.Collapsed;
             }
 
+            ProviderSelector.Visibility = Visibility.Collapsed;
+            SetupProviderName.Visibility = Visibility.Visible;
+            ProviderTypeLabel.Content = "Type:";
+            ProviderUrlLabel.Content = "URL:";
+            CreateProvider("");
             DefaultEditor.HideName();
 
             // Back / Next / Cancel; Next becomes Finish on the last step.
@@ -537,7 +545,7 @@ namespace SimpleLLMChatGUI
         private List<TreeViewItem> SetupSteps()
         {
             ModeEditor mode = DefaultEditor;
-            var steps = new List<TreeViewItem> { SystemItem, mode.Node, AppearanceItem, RagItem, mode.RagNode };
+            var steps = new List<TreeViewItem> { ProvidersItem, mode.Node, SystemItem, AppearanceItem, RagItem, mode.RagNode };
             if (_availableTools.Count > 0)
             {
                 steps.Add(mode.ToolsNode);
@@ -590,6 +598,8 @@ namespace SimpleLLMChatGUI
         {
             List<TreeViewItem> steps = SetupSteps();
             int index = steps.IndexOf(_setupStep);
+            if (_setupStep == ProvidersItem && !FinishProviderSetup())
+                return;
             if (index >= steps.Count - 1)
                 SaveButton_Click(sender, e);
             else

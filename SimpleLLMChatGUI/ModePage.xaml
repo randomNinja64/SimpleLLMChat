@@ -39,6 +39,9 @@
             <TextBox Text="{Binding AssistantName, UpdateSourceTrigger=PropertyChanged}"
                      Height="23"/>
 
+            <Label Content="Provider:"/>
+            <ComboBox x:Name="ProviderBox" Height="23"/>
+
             <Label Content="Model:"/>
             <Grid>
                 <Grid.ColumnDefinitions>

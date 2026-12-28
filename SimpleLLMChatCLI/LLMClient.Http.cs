@@ -21,15 +21,19 @@ public partial class LLMClient
 
     private LLMCompletionResponse SendHttpRequest(JObject payload, StreamSink sink)
     {
+        var provider = config.CurrentProvider;
+        if (provider == null)
+            return new LLMCompletionResponse("Select a provider for this mode.", null, "request_failed");
+
         // Set once the server answers: TLS worked, and output may already have streamed,
         // so a failure after this is not retried through curl (it would stream it again).
         bool responded = false;
         try
         {
-            var request = (HttpWebRequest)WebRequest.Create(config.Get(AppSettings.LlmServer).Trim().TrimEnd('/') + "/chat/completions");
+            var request = (HttpWebRequest)WebRequest.Create(provider.ServerUrl.Trim().TrimEnd('/') + "/chat/completions");
             request.Method = "POST";
             request.ContentType = "application/json";
-            request.Headers.Add("Authorization", "Bearer " + config.Get(AppSettings.ApiKey));
+            request.Headers.Add("Authorization", "Bearer " + provider.ApiKey);
 
             byte[] payloadBytes = Encoding.UTF8.GetBytes(payload.ToString(Formatting.None));
             request.ContentLength = payloadBytes.Length;
@@ -56,9 +60,8 @@ public partial class LLMClient
                 return new LLMCompletionResponse(string.Empty, null, string.Empty);
 
             string reason = JsonHttpClient.ErrorText(ex);
-            string serverUrl = config.Get(AppSettings.LlmServer) ?? "";
-            if (!responded && TlsCurlFallback.CanAttempt(serverUrl, ex))
-                return CurlClient.SendRequest(serverUrl, config.Get(AppSettings.ApiKey), payload, sink);
+            if (!responded && TlsCurlFallback.CanAttempt(provider.ServerUrl, ex))
+                return CurlClient.SendRequest(provider.ServerUrl, provider.ApiKey, payload, sink);
 
             return new LLMCompletionResponse(reason, null, "request_failed");
         }

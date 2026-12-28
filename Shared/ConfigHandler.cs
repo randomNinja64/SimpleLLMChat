@@ -1,7 +1,25 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
+
+public sealed class LlmProvider
+{
+    public string Name { get; set; }
+    public string Type { get; set; } = "chat-completions";
+    public string ServerUrl { get; set; } = "";
+    public string ApiKey { get; set; } = "";
+
+    public string Prefix => "provider." + Name + ".";
+
+    public void AddLines(List<string> lines)
+    {
+        lines.Add(Prefix + "type=" + Type);
+        lines.Add(Prefix + AppSettings.LlmServer.Line(ServerUrl.Trim()));
+        lines.Add(Prefix + AppSettings.ApiKey.Line(ApiKey.Trim()));
+    }
+}
 
 /// <summary>
 /// Shared configuration handler for both CLI and GUI projects.
@@ -15,6 +33,7 @@ public class ConfigHandler
     private Dictionary<string, string> globalMap;
     private Dictionary<string, string> modeMap;
     private string modeDirectory;
+    private List<LlmProvider> providers;
 
     /// <summary>The folder for this config's own data (knowledge, skills, memory): the mode's folder.</summary>
     public string DataDirectory
@@ -32,6 +51,7 @@ public class ConfigHandler
     public void LoadConfig(string filename)
     {
         globalMap = IniFileHandler.LoadIni(filename);
+        providers = ReadProviders().ToList();
     }
 
     /// <summary>Loads a mode's mode.ini in place of the current one; globalsettings.ini is kept.</summary>
@@ -43,8 +63,42 @@ public class ConfigHandler
         modeDirectory = Path.GetDirectoryName(Path.GetFullPath(modeFilename));
     }
 
+    // Return editable copies so Cancel in Options leaves the running config alone.
+    public IEnumerable<LlmProvider> ReadProviders()
+    {
+        const string prefix = "provider.";
+        string suffix = "." + AppSettings.LlmServer.Key;
+        foreach (string key in globalMap.Keys)
+        {
+            if (!key.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+                !key.EndsWith(suffix, StringComparison.OrdinalIgnoreCase) || key.Length <= prefix.Length + suffix.Length)
+                continue;
+            var provider = new LlmProvider { Name = key.Substring(prefix.Length, key.Length - prefix.Length - suffix.Length) };
+            provider.ServerUrl = globalMap[key];
+            provider.ApiKey = Value(globalMap, provider.Prefix + AppSettings.ApiKey.Key, "");
+            provider.Type = Value(globalMap, provider.Prefix + "type", provider.Type);
+            yield return provider;
+        }
+    }
+
+    public LlmProvider CurrentProvider
+    {
+        get
+        {
+            string name = Get(AppSettings.Provider);
+            if (name.Length != 0)
+                return providers.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+            return providers.Count == 1 ? providers[0] : null;
+        }
+    }
+
     // Typed access to the core settings declared in AppSettings.
-    public string Get(Setting<string> setting) { return Value(MapFor(setting), setting.Key, setting.Default); }
+    public string Get(Setting<string> setting)
+    {
+        if (setting == AppSettings.LlmServer) return CurrentProvider?.ServerUrl ?? "";
+        if (setting == AppSettings.ApiKey) return CurrentProvider?.ApiKey ?? "";
+        return Value(MapFor(setting), setting.Key, setting.Default);
+    }
     public int Get(Setting<int> setting) { return Int(MapFor(setting), setting.Key, setting.Default); }
     public bool Get(Setting<bool> setting) { return Bool(MapFor(setting), setting.Key, setting.Default); }
     public ChatBlockDisplayMode Get(Setting<ChatBlockDisplayMode> setting) { return DisplayMode(MapFor(setting), setting.Key, setting.Default); }
@@ -144,6 +198,9 @@ public class ConfigHandler
             else
                 all.Remove(setting.Key);
         }
+        // Only forward the selected connection, never the provider catalog.
+        all[AppSettings.LlmServer.Key] = Get(AppSettings.LlmServer);
+        all[AppSettings.ApiKey.Key] = Get(AppSettings.ApiKey);
         return all;
     }
 }

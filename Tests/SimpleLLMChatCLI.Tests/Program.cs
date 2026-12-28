@@ -177,8 +177,6 @@ namespace SimpleLLMChatCLI.Tests
                 : "";
             WriteBothInis(dir,
                 "[System]\r\n" +
-                "apikey=test-key\r\n" +
-                "llmserver=" + llmServer + "\r\n" +
                 "model=test-model\r\n" +
                 "sysprompt=\"You are a test assistant.\"\r\n" +
                 "contextWindowSize=" + contextWindowSize.ToString(CultureInfo.InvariantCulture) + "\r\n" +
@@ -195,6 +193,8 @@ namespace SimpleLLMChatCLI.Tests
                 "markdownparsing=0\r\n" +
                 "[RAG]\r\n" +
                 "ragenabled=0\r\n");
+            File.AppendAllText(Path.Combine(dir, "globalsettings.ini"),
+                "[Providers]\r\nprovider.Local.apikey=test-key\r\nprovider.Local.llmserver=" + llmServer + "\r\n");
         }
 
         /// <summary>

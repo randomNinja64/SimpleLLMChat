@@ -124,12 +124,22 @@ public static class ModeRegistry
     }
 
     /// <summary>Adds a mode with a copy of Default's settings (not its data).</summary>
-    public static void Create(string name)
+    public static void Create(string name, string provider = null)
     {
         ThrowIfInvalid(ValidateName(name));
         EnsureDefault();
         Directory.CreateDirectory(DirectoryFor(name));
-        File.Copy(IniPathFor(DefaultName), IniPathFor(name));
+        var lines = new List<string>(File.ReadAllLines(IniPathFor(DefaultName)));
+        if (provider != null)
+        {
+            // Default's provider may have been changed in Options but not applied yet.
+            int index = lines.FindLastIndex(line => line.Split('=')[0].Trim().Equals(AppSettings.Provider.Key, StringComparison.OrdinalIgnoreCase));
+            if (index < 0)
+                lines.Add(AppSettings.Provider.Line(provider));
+            else
+                lines[index] = AppSettings.Provider.Line(provider);
+        }
+        File.WriteAllLines(IniPathFor(name), lines);
     }
 
     /// <summary>

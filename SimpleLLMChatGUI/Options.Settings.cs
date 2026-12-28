@@ -6,8 +6,6 @@ namespace SimpleLLMChatGUI
     /// <summary>The Application pages' settings: globalsettings.ini. Each mode's are in its <see cref="ModeEditor"/>.</summary>
     public partial class Options
     {
-        private string _serverUrl;
-        private string _apiKey;
         private int _chatHistoryLimit;
         private int _maxContextImages;
         private int _maxSessions;
@@ -41,8 +39,6 @@ namespace SimpleLLMChatGUI
         public List<string> SystemFonts { get { return _systemFonts; } }
         public List<string> DisplayModeOptions { get { return DisplayModeOptionList; } }
 
-        public string ServerURL { get => _serverUrl; set => Set(ref _serverUrl, value, nameof(ServerURL)); }
-        public string ApiKey { get => _apiKey; set => Set(ref _apiKey, value, nameof(ApiKey)); }
         public int ChatHistoryLimit { get => _chatHistoryLimit; set => Set(ref _chatHistoryLimit, value < 0 ? 0 : value, nameof(ChatHistoryLimit)); }
         public int MaxContextImages { get => _maxContextImages; set => Set(ref _maxContextImages, value < 0 ? 0 : value, nameof(MaxContextImages)); }
         public int MaxSessions { get => _maxSessions; set => Set(ref _maxSessions, value < 1 ? 1 : value, nameof(MaxSessions)); }
@@ -78,8 +74,6 @@ namespace SimpleLLMChatGUI
 
         private void InitializeDefaults()
         {
-            ServerURL = AppSettings.LlmServer.Default;
-            ApiKey = AppSettings.ApiKey.Default;
             ChatHistoryLimit = AppSettings.ChatHistoryLimit.Default;
             MaxContextImages = AppSettings.MaxContextImages.Default;
             MaxSessions = AppSettings.MaxSessions.Default;
@@ -109,8 +103,6 @@ namespace SimpleLLMChatGUI
 
         private void LoadSettings(ConfigHandler config)
         {
-            ServerURL = config.Get(AppSettings.LlmServer);
-            ApiKey = config.Get(AppSettings.ApiKey);
             ChatHistoryLimit = config.Get(AppSettings.ChatHistoryLimit);
             MaxContextImages = config.Get(AppSettings.MaxContextImages);
             MaxSessions = config.Get(AppSettings.MaxSessions);
@@ -137,7 +129,7 @@ namespace SimpleLLMChatGUI
             JevModel = config.Get(AppSettings.JevModel);
             ShowJevConfidence = config.Get(AppSettings.ShowJevConfidence);
 
-            ApiKeyPasswordBox.Password = ApiKey;
+            LoadProviders(config);
             EmbeddingsApiKeyPasswordBox.Password = EmbeddingsApiKey;
             JevApiKeyPasswordBox.Password = JevApiKey;
             LoadMcp();
@@ -146,7 +138,6 @@ namespace SimpleLLMChatGUI
         /// <summary>Writes globalsettings.ini from the Application pages.</summary>
         private void SaveGlobalSettings()
         {
-            ApiKey = ApiKeyPasswordBox.Password;
             EmbeddingsApiKey = EmbeddingsApiKeyPasswordBox.Password;
             JevApiKey = JevApiKeyPasswordBox.Password;
 
@@ -170,12 +161,10 @@ namespace SimpleLLMChatGUI
             values[AppSettings.EmbeddingsModel.Key] = EmbeddingsModel;
             values[AppSettings.RagMaxSnippetLength.Key] = Number(RagMaxSnippetLength);
 
-            values[AppSettings.ApiKey.Key] = ApiKey;
             values[AppSettings.ChatHistoryLimit.Key] = Number(ChatHistoryLimit);
             values[AppSettings.MaxContextImages.Key] = Number(MaxContextImages);
             values[AppSettings.MaxSessions.Key] = Number(MaxSessions);
             values[AppSettings.ChatTitlesByModel.Key] = Flag(ChatTitlesByModel);
-            values[AppSettings.LlmServer.Key] = ServerURL;
 
             values[AppSettings.JevBaseUrl.Key] = JevBaseUrl;
             values[AppSettings.JevApiKey.Key] = JevApiKey;
@@ -183,7 +172,7 @@ namespace SimpleLLMChatGUI
             values[AppSettings.ShowJevConfidence.Key] = Flag(ShowJevConfidence);
 
             SaveMcp();
-            SettingsIniWriter.Write(App.ConfigFilePath, SettingScope.Global, values);
+            SettingsIniWriter.Write(App.ConfigFilePath, SettingScope.Global, values, ProviderSections());
         }
 
         private static string Flag(bool value)

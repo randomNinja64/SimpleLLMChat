@@ -43,6 +43,28 @@ namespace SimpleLLMChatGUI
         }
 
         public string Name { get { return _settings.Name; } }
+        public string Provider { get { return _settings.Provider; } }
+
+        public void RefreshProviders(IEnumerable<LlmProvider> providers, string selection)
+        {
+            var box = _modePage.ProviderBox;
+            box.Items.Clear();
+            _settings.Provider = selection;
+            foreach (var provider in providers)
+            {
+                var item = new ComboBoxItem { Content = provider.Name, Tag = provider.Name };
+                box.Items.Add(item);
+                if (string.Equals(provider.Name, selection, StringComparison.OrdinalIgnoreCase))
+                    box.SelectedItem = item;
+            }
+            if (box.SelectedIndex < 0 && !string.IsNullOrEmpty(selection))
+            {
+                var missing = new ComboBoxItem { Content = selection + " (missing)", Tag = selection, IsEnabled = false };
+                box.Items.Add(missing);
+                box.SelectedItem = missing;
+            }
+        }
+
         public bool IsDefault { get { return _settings.IsDefault; } }
 
         /// <summary>The mode's tree node; its page shows the mode's own settings.</summary>
@@ -78,9 +100,14 @@ namespace SimpleLLMChatGUI
             }
             _modePage.RenameButton.Click += (s, e) => _options.RenameMode(this);
             _modePage.DeleteButton.Click += (s, e) => _options.DeleteMode(this);
+            _modePage.ProviderBox.SelectionChanged += (s, e) =>
+            {
+                if (_modePage.ProviderBox.SelectedItem is ComboBoxItem item)
+                    _settings.Provider = (string)item.Tag;
+            };
             _modePage.ModelListButton.Click += (s, e) =>
             {
-                string picked = _options.PickModel(_settings.Model);
+                string picked = _options.PickModel(Provider, _settings.Model);
                 if (picked != null)
                     _settings.Model = picked;
             };

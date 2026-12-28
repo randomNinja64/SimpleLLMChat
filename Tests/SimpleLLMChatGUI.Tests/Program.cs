@@ -460,6 +460,67 @@ namespace SimpleLLMChatGUI.Tests
                 }
             });
 
+            TestRunner.Run("gui.options_provider_setup", () =>
+            {
+                using (TempWorkspace ws = PackageGuiWorkspace())
+                using (GuiDriver gui = new GuiDriver(ws.Path))
+                {
+                    var setup = gui.WaitForDialog("SimpleLLMChat Setup", 10000);
+                    GuiDriver.SetText(setup, "ProviderNameBox", "First");
+                    GuiDriver.SetText(setup, "ServerTextBox", "http://127.0.0.1:1/v1");
+                    GuiDriver.Click(setup, "NextButton");
+                    TestAssert.Equal("First", GuiDriver.ComboSelection(setup, "ProviderBox"), "Default uses first provider");
+                    // Default, Chats, Appearance, RAG, then Default's RAG page (no tools installed).
+                    for (int i = 0; i < 5; i++)
+                        GuiDriver.Click(setup, "NextButton");
+                    TestAssert.True(GuiDriver.WaitForClosed(setup, 10000), "setup finished");
+                    TestAssert.Contains(File.ReadAllText(ws.Combine("globalsettings.ini")), "provider.First.llmserver=http://127.0.0.1:1/v1", "provider saved");
+                    TestAssert.Contains(File.ReadAllText(DefaultModeIni(ws.Path)), "provider=First", "selection saved");
+                }
+            });
+
+            TestRunner.Run("gui.options_providers", () =>
+            {
+                using (TempWorkspace ws = PackageGuiWorkspace())
+                {
+                    WriteGuiIni(ws.Path, "http://127.0.0.1:1/v1");
+                    using (GuiDriver gui = new GuiDriver(ws.Path))
+                    {
+                        gui.WaitUntilReady(30000);
+                        var options = gui.OpenOptions(10000);
+                        GuiDriver.SelectTreeItem(options, "Providers");
+                        GuiDriver.Click(options, "ProviderAdd");
+                        var prompt = gui.WaitForDialog("Add Provider", 10000);
+                        GuiDriver.SetText(prompt, "modeNameBox", "Second");
+                        GuiDriver.Click(prompt, "modeNameOk");
+                        TestAssert.True(GuiDriver.WaitForClosed(prompt, 10000), "provider added");
+                        GuiDriver.SetText(options, "ServerTextBox", "http://127.0.0.1:2/v1");
+                        GuiDriver.SelectTreeItem(options, "Default");
+                        GuiDriver.SelectComboItem(options, "ProviderBox", "Second");
+                        GuiDriver.Click(options, "AddModeButton");
+                        prompt = gui.WaitForDialog("Add Mode", 10000);
+                        GuiDriver.SetText(prompt, "modeNameBox", "Writer");
+                        GuiDriver.Click(prompt, "modeNameOk");
+                        string writer = ws.Combine("modes", "Writer", "mode.ini");
+                        TestAssert.True(WaitForFileContains(writer, "provider=Second", 10000), "copied current Default");
+                        GuiDriver.SelectTreeItem(options, "Default");
+                        GuiDriver.SelectComboItem(options, "ProviderBox", "Local");
+                        GuiDriver.Click(options, "ApplyButton");
+                        string global = ws.Combine("globalsettings.ini");
+                        TestAssert.True(WaitForFileContains(global, "provider.Second.llmserver=http://127.0.0.1:2/v1", 10000), "saved second");
+                        TestAssert.Contains(File.ReadAllText(global), "provider.Local.apikey=test-key", "first key preserved");
+                        GuiDriver.SelectTreeItem(options, "Providers");
+                        GuiDriver.Click(options, "ProviderDelete");
+                        TestAssert.Contains(gui.AnswerMessageBox("Delete Provider", "Yes", 10000), "Writer", "warn about affected mode");
+                        GuiDriver.Click(options, "OK");
+                        TestAssert.True(GuiDriver.WaitForClosed(options, 10000), "saved");
+                        TestAssert.True(!File.ReadAllText(global).Contains("provider.Second."), "deleted");
+                        TestAssert.Contains(File.ReadAllText(writer), "provider=Second", "missing reference kept");
+                        TestAssert.Contains(File.ReadAllText(DefaultModeIni(ws.Path)), "provider=Local", "Default reassigned");
+                    }
+                }
+            });
+
             TestRunner.Run("gui.options_modes", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
@@ -507,7 +568,8 @@ namespace SimpleLLMChatGUI.Tests
                         TestAssert.Contains(study, "model=research-model", "mode setting kept");
                         TestAssert.Contains(study, "handadded=keepme", "unknown key kept");
                         TestAssert.True(!HasKey(study, "llmserver"), "no global settings in mode.ini");
-                        TestAssert.True(HasKey(global, "llmserver"), "global setting kept");
+                        TestAssert.Contains(global, "provider.Local.llmserver=" + server.BaseUrl, "provider kept");
+                        TestAssert.Contains(study, "provider=Local", "sole provider selected");
                         TestAssert.True(!HasKey(global, "model"), "no mode settings in globalsettings.ini");
 
                         GuiDriver.Click(options, "OK");
@@ -908,7 +970,7 @@ namespace SimpleLLMChatGUI.Tests
         internal static void WriteGuiIni(string dir, string llmServer, Dictionary<string, string> moreGlobal = null)
         {
             // Settings are looked up by key, whatever section they are in.
-            Dictionary<string, string> global = new Dictionary<string, string> { { "apikey", "test-key" }, { "llmserver", llmServer } };
+            Dictionary<string, string> global = new Dictionary<string, string> { { "provider.Local.apikey", "test-key" }, { "provider.Local.llmserver", llmServer } };
             if (moreGlobal != null)
             {
                 foreach (KeyValuePair<string, string> setting in moreGlobal)

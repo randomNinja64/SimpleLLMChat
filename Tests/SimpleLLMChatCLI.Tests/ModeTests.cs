@@ -30,6 +30,35 @@ namespace SimpleLLMChatCLI.Tests
 
         public static void Run()
         {
+            TestRunner.Run("modes.providers", () =>
+            {
+                using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (TempWorkspace ws = Program.FixtureCli(server, "fix_stdin"))
+                {
+                    string local = "provider.Local.llmserver=" + server.BaseUrl + "/v1\r\nprovider.Local.apikey=local-key\r\n";
+                    File.WriteAllText(ws.Combine("globalsettings.ini"), "[Providers]\r\n" + local +
+                        "provider.Other.llmserver=http://127.0.0.1:1/v1\r\nprovider.Other.apikey=other-key\r\n");
+                    string mode = ws.Combine("modes", "Default", "mode.ini");
+                    File.AppendAllText(mode, "\r\nprovider=local\r\nmodel=local-model\r\n");
+                    JObject config = ToolConfig(server, ws);
+                    TestAssert.Equal("Bearer local-key", server.LastAuthorization, "selected key");
+                    TestAssert.Equal("local-model", (string)JObject.Parse(server.LastBody)["model"], "mode model");
+                    TestAssert.True(!config.ToString().Contains("other-key"), "other keys stay private");
+
+                    File.WriteAllText(ws.Combine("globalsettings.ini"), local);
+                    File.AppendAllText(mode, "provider=Other\r\n");
+                    int sent = server.ChatBodies.Count;
+                    ProcessResult result = CliProcess.Run(Program.CliExe(ws), "--no-banners ping", ws.Path, null, 20000);
+                    TestAssert.Contains(result.Stdout + result.Stderr, "Select a provider for this mode.", "missing provider error");
+                    TestAssert.Equal(sent, server.ChatBodies.Count, "no fallback after deletion");
+
+                    File.AppendAllText(mode, "provider=\r\n");
+                    server.EnqueueContent("ok");
+                    CliProcess.Run(Program.CliExe(ws), "-o ping", ws.Path, null, 20000);
+                    TestAssert.Equal(sent + 1, server.ChatBodies.Count, "unassigned mode uses sole provider");
+                }
+            });
+
             TestRunner.Run("modes.default_created", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
@@ -38,7 +67,7 @@ namespace SimpleLLMChatCLI.Tests
                     server.StreamDelayMs = 0;
                     // A first run: global settings only, no modes folder yet.
                     File.WriteAllText(ws.Combine("globalsettings.ini"),
-                        "[System]\r\napikey=test-key\r\nllmserver=" + server.BaseUrl + "/v1\r\n", Encoding.UTF8);
+                        "[Providers]\r\nprovider.Local.apikey=test-key\r\nprovider.Local.llmserver=" + server.BaseUrl + "/v1\r\n", Encoding.UTF8);
                     string ini = ws.Combine("modes", "Default", "mode.ini");
                     TestAssert.Equal(0, CliProcess.Run(Program.CliExe(ws), "-o ping", ws.Path, null, 20000).ExitCode, "exit");
 
@@ -89,7 +118,7 @@ namespace SimpleLLMChatCLI.Tests
                     Program.WriteFixtureTools(ws);
                     // Each file has its own value for everything; each setting is read from where it lives.
                     File.WriteAllText(ws.Combine("globalsettings.ini"),
-                        "[System]\r\napikey=test-key\r\nllmserver=" + server.BaseUrl + "/v1\r\nmodel=global-model\r\n" +
+                        "[Providers]\r\nprovider.Local.apikey=test-key\r\nprovider.Local.llmserver=" + server.BaseUrl + "/v1\r\nmodel=global-model\r\n" +
                         "[Tools]\r\ntools=fix_echo\r\njevmodel=jev\r\nfiletool.limit=1\r\n", Encoding.UTF8);
                     Directory.CreateDirectory(ws.Combine("modes", "Default"));
                     File.WriteAllText(ws.Combine("modes", "Default", "mode.ini"),

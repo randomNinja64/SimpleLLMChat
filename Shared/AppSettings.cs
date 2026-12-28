@@ -7,7 +7,9 @@ public enum SettingScope
     /// <summary>globalsettings.ini: shared by every mode.</summary>
     Global,
     /// <summary>modes\&lt;name&gt;\mode.ini: each mode has its own.</summary>
-    Mode
+    Mode,
+    // Named connections in globalsettings.ini, selected per mode.
+    Provider
 }
 
 /// <summary>One core setting: its key, INI section, scope, and default.</summary>
@@ -96,7 +98,7 @@ public static class AppSettings
     public static readonly Setting<int> RagMaxResults = Def(SectionRag, "ragmaxresults", Mode, 5);
     public static readonly Setting<string> RagRetrieveMode = Def(SectionRag, "ragretrievemode", Mode, "newchat");
 
-    public static readonly Setting<string> ApiKey = Def(SectionSystem, "apikey", Global, "");
+    public static readonly Setting<string> ApiKey = Def(SectionSystem, "apikey", SettingScope.Provider, "");
     // Sessions kept in the chats folder beside the program; 0 turns auto-save off.
     public static readonly Setting<int> ChatHistoryLimit = Def(SectionSystem, "chathistorylimit", Global, 50);
     public static readonly Setting<int> MaxContextImages = Def(SectionSystem, "maxcontextimages", Global, 4);
@@ -105,7 +107,8 @@ public static class AppSettings
     // After a new chat's first reply, ask the model for its title (else the first message names it).
     public static readonly Setting<bool> ChatTitlesByModel = Def(SectionSystem, "chattitlesbymodel", Global, true);
     public static readonly Setting<int> ContextWindowSize = Def(SectionSystem, "contextWindowSize", Mode, 0);
-    public static readonly Setting<string> LlmServer = Def(SectionSystem, "llmserver", Global, "");
+    public static readonly Setting<string> LlmServer = Def(SectionSystem, "llmserver", SettingScope.Provider, "");
+    public static readonly Setting<string> Provider = Def(SectionSystem, "provider", Mode, "");
     public static readonly Setting<string> Model = Def(SectionSystem, "model", Mode, "");
     public static readonly Setting<string> ReasoningEffort = Def(SectionSystem, "reasoningeffort", Mode, "");
     public static readonly Setting<string> SysPrompt = Def(SectionSystem, "sysprompt", Mode, "");
