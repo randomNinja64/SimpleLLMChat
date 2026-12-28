@@ -19,6 +19,7 @@
 SimpleLLMChat is a lightweight C# CLI and GUI application that makes LLMs accessible on both legacy and modern Windows systems. The software is designed to work with OpenAI-compatible endpoints and can be extended via a tool system.
 
 ## Features
+- **ChatGPT Account Support** - ChatGPT Plus and Pro accounts can be used for chat.
 - **Concurrent Sessions** - Multiple agent/chat sessions can be run simultaneously via the GUI.
 - **Customizable GUI** - The GUI's colors and fonts can be customized.
 - **Image Support** - Images can be passed to supported models via both the CLI and GUI.
@@ -34,7 +35,7 @@ SimpleLLMChat is a lightweight C# CLI and GUI application that makes LLMs access
 
 ## Requirements
 
-- Access to the OpenAI API or a compatible LLM server
+- Access to the OpenAI API, a compatible LLM server, or a [ChatGPT Plus/Pro account](#chatgpt-accounts)
   - **Note**: If your server or endpoint requires modern TLS that the OS does not support, a `curl.exe` and `curl-ca-bundle.crt` can be placed in the same folder as the application executable as a fallback (already included in the XP release build).
 - Windows XP (SP3 recommended) or later
 
@@ -113,9 +114,23 @@ The options available within the INI files are as follows:
 - `ragretrievemode` *(mode)*: When to retrieve information from knowledge (`everyturn` or `newchat`) (default: `newchat`)
 
 **Providers**
-- `provider.<name>.type`: API type (types: **OpenAI-compatible Chat Completions** (`chat-completions`), **OpenAI-compatible Responses** (`responses`); default `chat-completions`)
+
+- `provider.<name>.type`: API type (types: **OpenAI-compatible Chat Completions** (`chat-completions`), **OpenAI-compatible Responses** (`responses`), **ChatGPT Account** (`chatgpt`); default `chat-completions`)
 - `provider.<name>.llmserver`: Server URL (e.g. `http://127.0.0.1:8080/v1`)
 - `provider.<name>.apikey`: API key (if required)
+
+#### ChatGPT Accounts
+
+ChatGPT (Plus/Pro) accounts can also be used for chat.
+
+**Note**: Only chat is supported via ChatGPT accounts. For RAG, a separate embeddings provider is required.
+
+To use the software with ChatGPT:
+
+1. Create a new provider. Name the provider as desired.
+2. Set **Provider Type** to **ChatGPT Account (Plus/Pro)**.
+3. Select **Sign In** and complete the OAuth flow in your browser.
+4. Return to SimpleLLMChat and select the created provider and a model for your desired chat mode.
 
 **System**
 - `chathistorylimit`: Number of previous chat sessions to keep (per working directory); oldest chats deleted first; stored in `<user data folder>\chats` by default.

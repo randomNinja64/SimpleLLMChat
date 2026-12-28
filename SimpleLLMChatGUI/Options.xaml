@@ -227,14 +227,23 @@
                             <TextBox x:Name="ProviderNameBox" Height="23"/>
                         </StackPanel>
                         <Label x:Name="ProviderTypeLabel" Content="Provider Type:"/>
-                        <ComboBox Height="23" SelectedValuePath="Tag" SelectedValue="{Binding Type}">
+                        <ComboBox x:Name="ProviderKind" Height="23" SelectedValuePath="Tag" SelectedValue="{Binding Type, NotifyOnSourceUpdated=True}">
                             <ComboBoxItem Tag="chat-completions" Content="OpenAI-compatible Chat Completions"/>
                             <ComboBoxItem Tag="responses" Content="OpenAI-compatible Responses"/>
+                            <ComboBoxItem Tag="chatgpt" Content="ChatGPT Account (Plus/Pro)"/>
                         </ComboBox>
+                        <StackPanel x:Name="AccountPanel" Visibility="Collapsed" Margin="0,6,0,0">
+                            <Button x:Name="AccountButton" Click="AccountClick" HorizontalAlignment="Left" MinWidth="75" Height="23" Padding="10,0"/>
+                            <Label Content="Status:" Margin="0,6,0,0"/>
+                            <TextBlock x:Name="AccountStatus" Margin="5,0" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="PlanUsage" Margin="5,0" TextWrapping="Wrap" Visibility="Collapsed">Using ChatGPT plan · <Hyperlink x:Name="UsageLink">Manage usage</Hyperlink></TextBlock>
+                        </StackPanel>
+                        <StackPanel x:Name="EndpointPanel">
                         <Label x:Name="ProviderUrlLabel" Content="LLM Server URL (http://ip:port/v1):"/>
                         <TextBox x:Name="ServerTextBox" Text="{Binding ServerUrl, UpdateSourceTrigger=PropertyChanged}" Height="23"/>
                         <Label Content="API Key:"/>
                         <PasswordBox x:Name="ApiKeyPasswordBox" PasswordChanged="ProviderPasswordChanged" Height="23"/>
+                        </StackPanel>
                     </StackPanel>
                 </StackPanel>
             </ScrollViewer>

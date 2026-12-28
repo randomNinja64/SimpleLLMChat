@@ -130,6 +130,9 @@
     <Compile Include="..\Shared\JsonHttpClient.cs">
       <Link>Shared\JsonHttpClient.cs</Link>
     </Compile>
+    <Reference Include="System.Security" />
+    <Compile Include="..\Shared\HttpTransport.cs" />
+    <Compile Include="..\Shared\OAuth*.cs" />
     <Compile Include="..\Shared\Mcp*.cs">
       <Link>Shared\%(Filename)%(Extension)</Link>
     </Compile>

@@ -460,6 +460,21 @@ namespace SimpleLLMChatGUI.Tests
                 }
             });
 
+            TestRunner.Run("gui.options_provider_setup_chatgpt", () =>
+            {
+                using (TempWorkspace ws = PackageGuiWorkspace())
+                using (GuiDriver gui = new GuiDriver(ws.Path))
+                {
+                    var setup = gui.WaitForDialog("SimpleLLMChat Setup", 10000);
+                    GuiDriver.SetText(setup, "ProviderNameBox", "Personal");
+                    GuiDriver.SelectComboItem(setup, "ProviderKind", "ChatGPT Account (Plus/Pro)");
+                    for (int i = 0; i < 4; i++)
+                        GuiDriver.Click(setup, "NextButton");
+                    TestAssert.True(GuiDriver.ComboSelection(setup, "EmbeddingsProviderBox") == null,
+                        "ChatGPT account must not be selected for embeddings");
+                }
+            });
+
             TestRunner.Run("gui.options_provider_setup", () =>
             {
                 using (TempWorkspace ws = PackageGuiWorkspace())
@@ -476,6 +491,26 @@ namespace SimpleLLMChatGUI.Tests
                     TestAssert.True(GuiDriver.WaitForClosed(setup, 10000), "setup finished");
                     TestAssert.Contains(File.ReadAllText(ws.Combine("globalsettings.ini")), "provider.First.llmserver=http://127.0.0.1:1/v1", "provider saved");
                     TestAssert.Contains(File.ReadAllText(DefaultModeIni(ws.Path)), "provider=First", "selection saved");
+                }
+            });
+
+            TestRunner.Run("gui.options_provider_saved_chatgpt", () =>
+            {
+                using (TempWorkspace ws = PackageGuiWorkspace())
+                {
+                    WriteGuiIni(ws.Path, OAuthChatGPT.Resource, new Dictionary<string, string> { { "provider.Local.type", "chatgpt" } });
+                    using (GuiDriver gui = new GuiDriver(ws.Path))
+                    {
+                        gui.WaitUntilReady(30000);
+                        var options = gui.OpenOptions(10000);
+                        GuiDriver.SelectTreeItem(options, "Providers");
+                        TestAssert.True(GuiDriver.IsShown(options, "AccountButton"), "saved account controls visible");
+                        TestAssert.True(!GuiDriver.IsShown(options, "ServerTextBox") && !GuiDriver.IsShown(options, "ApiKeyPasswordBox"), "endpoint fields hidden");
+                        GuiDriver.SelectComboItem(options, "ProviderKind", "OpenAI-compatible Responses");
+                        TestAssert.True(GuiDriver.IsShown(options, "ServerTextBox"), "endpoint restored");
+                        GuiDriver.SelectComboItem(options, "ProviderKind", "ChatGPT Account (Plus/Pro)");
+                        TestAssert.True(GuiDriver.IsShown(options, "AccountButton"), "account restored");
+                    }
                 }
             });
 

@@ -10,7 +10,7 @@ using Newtonsoft.Json.Linq;
 internal sealed class McpClient : IDisposable
 {
     private readonly McpServer server;
-    private readonly McpHttp http = new McpHttp();
+    private readonly HttpTransport http = new HttpTransport();
     private readonly object disposeLock = new object();
     private volatile Process process;
     private volatile bool closed;

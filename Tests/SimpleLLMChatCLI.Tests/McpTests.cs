@@ -1,5 +1,7 @@
 ﻿using System;
 using System.Diagnostics;
+using System.Security.Cryptography;
+using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Text;
@@ -48,6 +50,43 @@ namespace SimpleLLMChatCLI.Tests
 
         public static void Run()
         {
+            TestRunner.Run("oauth.chatgpt", () => {
+                string host = OAuthChatGPT.HostId(null);
+                Guid id;
+                TestAssert.True(host.StartsWith("urn:uuid:") && Guid.TryParseExact(host.Substring(9), "D", out id), "UUID URN");
+                TestAssert.Equal(host, OAuthChatGPT.HostId(host.Substring(9)), "upgrade bare UUID");
+                TestAssert.Equal(host, OAuthChatGPT.HostId(host), "reuse host without double prefix");
+                var lines = new List<string>();
+                var provider = new LlmProvider { Name = "Plan", Type = "chatgpt" };
+                TestAssert.Equal(OAuthChatGPT.Resource, provider.ServerUrl, "endpoint before saving");
+                provider.ServerUrl = "old-url";
+                provider.ApiKey = "old-key";
+                provider.AddLines(lines);
+                provider.Type = "responses";
+                TestAssert.Equal("old-url", provider.ServerUrl, "restore custom URL when switching back");
+                TestAssert.True(!string.Join(" ", lines).Contains("old-"), "exclude hidden provider fields");
+                var labels = new Dictionary<string,string>();
+                var models = OAuthChatGPT.VisibleModels(JObject.Parse(@"{'models':[
+                    {'slug':'z','visibility':'list','display_name':'First'},
+                    {'slug':'hidden','visibility':'hide'}, {'slug':'a','visibility':'list'}]}"), labels);
+                TestAssert.Equal("z,a", string.Join(",", models), "visible slugs in server order");
+                TestAssert.Equal("First", labels["z"], "display name");
+                using (var rsa = new RSACryptoServiceProvider(2048, new CspParameters(24)))
+                {
+                    rsa.PersistKeyInCsp = false;
+                    var key = rsa.ExportParameters(false);
+                    var keys = new JArray(new JObject { ["kid"]="test", ["kty"]="RSA",
+                        ["n"]=global::OAuth.Base64UrlEncode(key.Modulus), ["e"]=global::OAuth.Base64UrlEncode(key.Exponent) });
+                    string data = global::OAuth.Base64UrlEncode(Encoding.UTF8.GetBytes("{'alg':'RS256','kid':'test'}")) + "." +
+                        global::OAuth.Base64UrlEncode(Encoding.UTF8.GetBytes("{'iss':'https://auth.openai.com','aud':'app','sub':'user','nonce':'abc','exp':4102444800}"));
+                    string jwt = data + "." + global::OAuth.Base64UrlEncode(rsa.SignData(Encoding.ASCII.GetBytes(data), "SHA256"));
+                    TestAssert.Equal("user", (string)OAuthChatGPT.Verify(jwt, "app", "abc", keys)["sub"], "verified user");
+                    try { OAuthChatGPT.Verify(jwt, "app", "wrong", keys); }
+                    catch (IOException) { return; }
+                    throw new Exception("Accepted incorrect nonce");
+                }
+            });
+
             TestRunner.Run("mcp.stdio_registry", () => {
                 using (var model = new FakeOpenAiServer())
                 using (var ws = Program.FixtureCli(model, "Demo__search"))
@@ -136,15 +175,18 @@ namespace SimpleLLMChatCLI.Tests
                 if (!File.Exists(TlsCurlFallback.DefaultCurlPath)) TestRunner.Skip("No bundled curl");
                 string url;
                 using (var listener = TestHttpListener.StartLoopback(out url))
-                using (var http = new McpHttp())
+                using (var http = new HttpTransport())
                 using (var timeout = new Timer(_ => http.Dispose(), null, 5000, -1))
                 {
                     var worker = new Thread(() => {
                         try
                         {
-                            var ctx = listener.GetContext();
-                            ctx.Response.Headers["Mcp-Session-Id"] = "abc";
-                            Write(ctx.Response, ctx.Request.Headers["Authorization"] + " " + new StreamReader(ctx.Request.InputStream).ReadToEnd());
+                            for (int n = 0; n < 2; n++)
+                            {
+                                var ctx = listener.GetContext();
+                                ctx.Response.Headers["Mcp-Session-Id"] = "abc";
+                                Write(ctx.Response, ctx.Request.Headers["Authorization"] + " " + new StreamReader(ctx.Request.InputStream).ReadToEnd());
+                            }
                         }
                         catch (HttpListenerException) { }
                     }) { IsBackground = true };
@@ -155,6 +197,10 @@ namespace SimpleLLMChatCLI.Tests
                         TestAssert.Equal("abc", http.Headers["Mcp-Session-Id"], "response headers");
                         TestAssert.Equal("Bearer test " + body, reader.ReadToEnd(), "curl body and headers");
                     });
+                    int exitCode;
+                    string reply = CurlHttpsClient.SendJson(url, "test", body, out exitCode);
+                    TestAssert.Equal(0, exitCode, "curl JSON exit");
+                    TestAssert.Equal("Bearer test " + body, reply, "stdin header and named pipe body");
                 }
             });
             TestRunner.Run("mcp.http", () => Remote("2099-01-01"));
@@ -307,6 +353,7 @@ namespace SimpleLLMChatCLI.Tests
                         throw new TestFailureException("Expected cancellation");
                     }
                 }
+                System.Threading.Tasks.Task<string> browser = null;
                 auth.Authenticate(login => {
                     string state = "", redirect = "";
                     foreach (string pair in new Uri(login).Query.Substring(1).Split('&'))
@@ -320,8 +367,14 @@ namespace SimpleLLMChatCLI.Tests
                     TestAssert.True(System.Text.RegularExpressions.Regex.IsMatch(login,
                         @"[?&]code_challenge=[A-Za-z0-9_-]{43}(&|$)"), "base64url PKCE challenge");
                     var req = WebRequest.Create(redirect + "?state=" + state + "&code=demo");
-                    req.BeginGetResponse(ar => { try { req.EndGetResponse(ar).Close(); } catch (WebException) { } }, null);
+                    req.Headers["X-Test"] = new string('x', 4096);
+                    browser = System.Threading.Tasks.Task.Factory.StartNew(() => {
+                        using (var response = req.GetResponse())
+                        using (var reader = new StreamReader(response.GetResponseStream()))
+                            return reader.ReadToEnd();
+                    });
                 });
+                TestAssert.Contains(browser.Result, "close this tab", "browser received callback confirmation");
                 string path = ws.Combine("mcp-oauth-tokens.json");
                 var store = JObject.Parse(File.ReadAllText(path));
                 TestAssert.Equal("original", (string)store["Mock"]["access_token"], "plain JSON access token");

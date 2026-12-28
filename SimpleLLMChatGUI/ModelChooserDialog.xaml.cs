@@ -11,17 +11,16 @@ namespace SimpleLLMChatGUI
     /// </summary>
     public partial class ModelChooserDialog : Window
     {
-        private readonly string _baseUrl;
-        private readonly string _apiKey;
+        private readonly LlmProvider _provider;
         private readonly string _currentModel;
         private bool _loaded;
+        private IList<string> _modelIds;
 
         public string SelectedModel { get; private set; }
 
-        public ModelChooserDialog(string baseUrl, string apiKey, string currentModel)
+        public ModelChooserDialog(LlmProvider provider, string currentModel)
         {
-            _baseUrl = baseUrl ?? string.Empty;
-            _apiKey = apiKey ?? string.Empty;
+            _provider = provider;
             _currentModel = currentModel ?? string.Empty;
             SelectedModel = string.Empty;
             InitializeComponent();
@@ -32,9 +31,10 @@ namespace SimpleLLMChatGUI
         /// Shows the chooser. Returns the selected model id, or <c>null</c> if cancelled
         /// or the base URL was empty (a warning is shown in that case).
         /// </summary>
-        public static string Pick(Window owner, string baseUrl, string apiKey, string currentModel, string emptyUrlMessage)
+        public static string Pick(Window owner, LlmProvider provider, string currentModel,
+            string emptyUrlMessage = "A provider must be selected before listing models.")
         {
-            if (string.IsNullOrEmpty(baseUrl))
+            if (string.IsNullOrWhiteSpace(provider?.ServerUrl))
             {
                 MessageBox.Show(
                     owner,
@@ -45,10 +45,7 @@ namespace SimpleLLMChatGUI
                 return null;
             }
 
-            var dialog = new ModelChooserDialog(baseUrl, apiKey, currentModel)
-            {
-                Owner = owner
-            };
+            var dialog = new ModelChooserDialog(provider, currentModel) { Owner = owner };
             if (dialog.ShowDialog() == true && !string.IsNullOrEmpty(dialog.SelectedModel))
                 return dialog.SelectedModel;
             return null;
@@ -68,10 +65,11 @@ namespace SimpleLLMChatGUI
             Cursor = Cursors.Wait;
             try
             {
-                IList<string> models = ModelsClient.ListModels(_baseUrl, _apiKey);
+                var labels = new Dictionary<string,string>();
+                _modelIds = _provider.IsChatGPT ? OAuthChatGPT.Models(labels) : ModelsClient.ListModels(_provider.ServerUrl, _provider.ApiKey);
                 ModelsListBox.Items.Clear();
-                foreach (string id in models)
-                    ModelsListBox.Items.Add(id);
+                foreach (string id in _modelIds)
+                    ModelsListBox.Items.Add(_provider.IsChatGPT ? labels[id] : id);
 
                 int selected = -1;
                 if (!string.IsNullOrEmpty(_currentModel))
@@ -79,7 +77,7 @@ namespace SimpleLLMChatGUI
                     for (int i = 0; i < ModelsListBox.Items.Count; i++)
                     {
                         if (string.Equals(
-                            ModelsListBox.Items[i] as string,
+                            _modelIds[i],
                             _currentModel,
                             StringComparison.OrdinalIgnoreCase))
                         {
@@ -93,7 +91,7 @@ namespace SimpleLLMChatGUI
                 if (selected >= 0)
                     ModelsListBox.SelectedIndex = selected;
 
-                StatusText.Text = models.Count + " model" + (models.Count == 1 ? "" : "s") + " found";
+                StatusText.Text = _modelIds.Count + " model" + (_modelIds.Count == 1 ? "" : "s") + " found";
                 OkButton.IsEnabled = ModelsListBox.Items.Count > 0;
                 ModelsListBox.Focus();
             }
@@ -126,7 +124,7 @@ namespace SimpleLLMChatGUI
                 return;
             }
 
-            SelectedModel = ModelsListBox.SelectedItem.ToString();
+            SelectedModel = _modelIds[ModelsListBox.SelectedIndex];
             DialogResult = true;
         }
 

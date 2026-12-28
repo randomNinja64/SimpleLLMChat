@@ -86,24 +86,6 @@ internal sealed partial class McpOAuth
         });
     }
 
-    private static string Base64UrlEncode(byte[] bytes)
-    {
-        return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+','-').Replace('/','_');
-    }
-
-    private static string RandomKey()
-    {
-        var bytes = new byte[32];
-        using (var rng = RandomNumberGenerator.Create()) rng.GetBytes(bytes);
-        return Base64UrlEncode(bytes);
-    }
-
-    private static string CreateChallenge(string verifier)
-    {
-        using (var sha = SHA256.Create())
-            return Base64UrlEncode(sha.ComputeHash(Encoding.ASCII.GetBytes(verifier)));
-    }
-
     private JObject Discover(Uri uri, string kind)
     {
         string origin = uri.GetLeftPart(UriPartial.Authority);
@@ -154,15 +136,15 @@ internal sealed partial class McpOAuth
 
     private AuthorizationServer DiscoverAuthorizationServer()
     {
-        Uri resource = McpHttp.Endpoint(server.Url);
+        Uri resource = HttpTransport.Endpoint(server.Url);
         JObject metadata = ResourceMetadata(resource);
-        Uri audience = McpHttp.Endpoint((string)metadata["resource"]);
+        Uri audience = HttpTransport.Endpoint((string)metadata["resource"]);
         if (audience.GetLeftPart(UriPartial.Authority) != resource.GetLeftPart(UriPartial.Authority) ||
             !(resource.AbsolutePath + "/").StartsWith(audience.AbsolutePath.TrimEnd('/') + "/", StringComparison.Ordinal))
             throw new IOException("OAuth resource mismatch.");
 
         string issuer = (string)metadata["authorization_servers"]?.First;
-        Uri authority = McpHttp.Endpoint(issuer);
+        Uri authority = HttpTransport.Endpoint(issuer);
         if (resource.Scheme == "https" && authority.Scheme != "https")
             throw new IOException("An HTTPS resource requires an HTTPS issuer.");
 
@@ -174,8 +156,8 @@ internal sealed partial class McpOAuth
         if (auth["code_challenge_methods_supported"]?.Values<string>().Contains("S256") != true)
             throw new IOException("OAuth server does not advertise S256 PKCE support.");
 
-        Uri login = McpHttp.Endpoint((string)auth["authorization_endpoint"]);
-        Uri token = McpHttp.Endpoint((string)auth["token_endpoint"]);
+        Uri login = HttpTransport.Endpoint((string)auth["authorization_endpoint"]);
+        Uri token = HttpTransport.Endpoint((string)auth["token_endpoint"]);
         if (authority.Scheme == "https" && (login.Scheme != "https" || token.Scheme != "https"))
             throw new IOException("An HTTPS issuer requires HTTPS endpoints.");
 
@@ -228,22 +210,22 @@ internal sealed partial class McpOAuth
             if (string.IsNullOrWhiteSpace(clientId))
                 clientId = RegisterClient(auth.RegistrationEndpoint, redirect);
 
-            string verifier = RandomKey();
-            string state = RandomKey();
-            string query = Form(new Dictionary<string,string> {
+            string verifier = OAuth.RandomKey();
+            string state = OAuth.RandomKey();
+            string query = OAuth.Form(new Dictionary<string,string> {
                 ["response_type"] = "code",
                 ["client_id"] = clientId,
                 ["redirect_uri"] = redirect,
                 ["state"] = state,
                 ["resource"] = auth.Resource,
                 ["scope"] = auth.Scope,
-                ["code_challenge"] = CreateChallenge(verifier),
+                ["code_challenge"] = OAuth.CreateChallenge(verifier),
                 ["code_challenge_method"] = "S256"
             });
 
             cancellation.ThrowIfCancellationRequested();
             openBrowser(auth.Login.AbsoluteUri + (auth.Login.Query == "" ? "?" : "&") + query);
-            string code = Callback(listener, state, auth.Issuer, auth.RequireIssuer);
+            string code = OAuth.Callback(cancellation, "/callback", listener, state, auth.Issuer, auth.RequireIssuer)["code"];
 
             var saved = new JObject {
                 ["client_id"] = clientId,
@@ -258,38 +240,5 @@ internal sealed partial class McpOAuth
             }));
         }
         finally { listener.Stop(); }
-    }
-
-    private string Callback(TcpListener listener, string state, string issuer, bool requireIssuer)
-    {
-        var elapsed = Stopwatch.StartNew();
-        while (elapsed.Elapsed.TotalMinutes < 3)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            if (!listener.Pending()) { cancellation.WaitHandle.WaitOne(100); continue; }
-            using (var socket = listener.AcceptTcpClient())
-            using (cancellation.Register(socket.Close))
-            {
-                socket.ReceiveTimeout = 3000;
-                var stream = socket.GetStream();
-                var reader = new StreamReader(stream);
-                string line = reader.ReadLine();
-                if (line == null || !line.StartsWith("GET /callback?")) continue;
-                var fields = new Dictionary<string,string>();
-                foreach (string part in line.Split(' ')[1].Substring("/callback?".Length).Split('&'))
-                {
-                    string[] pair = part.Split(new[]{'='}, 2);
-                    if (pair.Length == 2) fields[pair[0]] = Uri.UnescapeDataString(pair[1].Replace('+',' '));
-                }
-                if (!fields.ContainsKey("state") || fields["state"] != state) continue;
-                if ((requireIssuer || fields.ContainsKey("iss")) && (!fields.ContainsKey("iss") || fields["iss"] != issuer))
-                    throw new IOException("OAuth response issuer mismatch.");
-                byte[] result = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\nReturn to SimpleLLMChat to check sign-in.");
-                stream.Write(result, 0, result.Length);
-                if (!fields.ContainsKey("code")) throw new IOException("Authorization declined.");
-                return fields["code"];
-            }
-        }
-        throw new TimeoutException("MCP authentication timed out.");
     }
 }

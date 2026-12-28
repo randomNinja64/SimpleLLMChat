@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
+using System.Diagnostics;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -16,8 +19,12 @@ namespace SimpleLLMChatGUI
             ProvidersItem.Tag = ProvidersPage;
             _providers = new ObservableCollection<LlmProvider>(config.ReadProviders());
             ProviderList.ItemsSource = _providers;
-            EmbeddingsProviderBox.ItemsSource = _providers;
-            EmbeddingsProviderBox.SelectedItem = FindProvider(config.EmbeddingsProvider?.Name);
+            RefreshEmbeddingsProviders(FindProvider(config.EmbeddingsProvider?.Name));
+            ProviderKind.SourceUpdated += (sender, e) =>
+            {
+                RefreshProviderPanel();
+                RefreshEmbeddingsProviders(SelectedEmbeddingsProvider);
+            };
             ProviderList.SelectedItem = _providers.FirstOrDefault();
         }
 
@@ -27,6 +34,13 @@ namespace SimpleLLMChatGUI
         }
 
         private LlmProvider SelectedEmbeddingsProvider => EmbeddingsProviderBox.SelectedItem as LlmProvider;
+
+        private void RefreshEmbeddingsProviders(LlmProvider selected)
+        {
+            var eligible = _providers.Where(p => !p.IsChatGPT).ToArray();
+            EmbeddingsProviderBox.ItemsSource = eligible;
+            EmbeddingsProviderBox.SelectedItem = eligible.Contains(selected) ? selected : null;
+        }
 
         private void RefreshProviders(LlmProvider selected)
         {
@@ -49,6 +63,52 @@ namespace SimpleLLMChatGUI
             ProviderForm.Visibility = provider == null ? Visibility.Collapsed : Visibility.Visible;
             ProviderForm.DataContext = provider;
             ApiKeyPasswordBox.Password = provider?.ApiKey ?? "";
+            RefreshProviderPanel();
+        }
+
+        private CancellationTokenSource _accountAction;
+
+        private void RefreshProviderPanel()
+        {
+            bool account = (ProviderForm.DataContext as LlmProvider)?.IsChatGPT == true;
+            EndpointPanel.Visibility = account ? Visibility.Collapsed : Visibility.Visible;
+            AccountPanel.Visibility = account ? Visibility.Visible : Visibility.Collapsed;
+            if (!account || _accountAction != null) return;
+            try
+            {
+                string identity = OAuthChatGPT.Account();
+                AccountStatus.Text = identity == null ? "Signed out" : "Signed in as " + identity;
+                AccountButton.Content = identity == null ? "Sign In" : "Sign Out";
+                AccountButton.IsEnabled = true;
+                PlanUsage.Visibility = identity == null ? Visibility.Collapsed : Visibility.Visible;
+            }
+            catch (Exception ex)
+            {
+                PlanUsage.Visibility = Visibility.Collapsed;
+                AccountStatus.Text = ex.Message;
+                AccountButton.IsEnabled = false;
+            }
+        }
+
+        private void AccountClick(object sender, RoutedEventArgs e)
+        {
+            if (_accountAction != null) { _accountAction.Cancel(); return; }
+            bool login = PlanUsage.Visibility != Visibility.Visible;
+            PlanUsage.Visibility = Visibility.Collapsed;
+            var action = _accountAction = new CancellationTokenSource();
+            AccountButton.Content = login ? "Cancel sign-in" : "Signing out...";
+            AccountButton.IsEnabled = login;
+            AccountStatus.Text = login ? "Complete sign-in in your browser." : "Signing out...";
+            Task.Factory.StartNew(() => {
+                if (login) OAuthChatGPT.SignIn(url => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }), action.Token);
+                else OAuthChatGPT.SignOut();
+            }).ContinueWith(task => {
+                var error = task.Exception?.GetBaseException();
+                _accountAction = null;
+                RefreshProviderPanel();
+                if (error != null && !action.IsCancellationRequested && IsVisible) ShowError(error.Message);
+                action.Dispose();
+            }, TaskScheduler.FromCurrentSynchronizationContext());
         }
 
         private void ProviderPasswordChanged(object sender, RoutedEventArgs e)
@@ -68,8 +128,7 @@ namespace SimpleLLMChatGUI
         {
             var provider = new LlmProvider { Name = name };
             _providers.Add(provider);
-            if (_providers.Count == 1)
-                EmbeddingsProviderBox.SelectedItem = provider;
+            RefreshEmbeddingsProviders(_providers.Count == 1 ? provider : SelectedEmbeddingsProvider);
             RefreshProviders(provider);
         }
 
@@ -95,8 +154,7 @@ namespace SimpleLLMChatGUI
             }
 
             provider.Name = name;
-            EmbeddingsProviderBox.Items.Refresh();
-            EmbeddingsProviderBox.SelectedItem = provider;
+            RefreshEmbeddingsProviders(provider);
             DefaultEditor.RefreshProviders(_providers, name);
             return true;
         }
@@ -114,6 +172,7 @@ namespace SimpleLLMChatGUI
             if (MessageBox.Show(this, warning, "Delete Provider", MessageBoxButton.YesNo,
                 MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes) return;
             _providers.Remove(provider);
+            RefreshEmbeddingsProviders(SelectedEmbeddingsProvider);
             RefreshProviders(_providers.FirstOrDefault());
         }
 

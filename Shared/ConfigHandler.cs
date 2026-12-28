@@ -8,16 +8,22 @@ public sealed class LlmProvider
 {
     public string Name { get; set; }
     public string Type { get; set; } = "chat-completions";
-    public string ServerUrl { get; set; } = "";
+    private string _serverUrl = "";
+    public string ServerUrl
+    {
+        get => IsChatGPT ? OAuthChatGPT.Resource : _serverUrl;
+        set => _serverUrl = value ?? "";
+    }
     public string ApiKey { get; set; } = "";
 
+    public bool IsChatGPT => string.Equals(Type?.Trim(), "chatgpt", StringComparison.OrdinalIgnoreCase);
     public string Prefix => "provider." + Name + ".";
 
     public void AddLines(List<string> lines)
     {
         lines.Add(Prefix + "type=" + Type);
         lines.Add(Prefix + AppSettings.LlmServer.Line(ServerUrl.Trim()));
-        lines.Add(Prefix + AppSettings.ApiKey.Line(ApiKey.Trim()));
+        if (!IsChatGPT) lines.Add(Prefix + AppSettings.ApiKey.Line(ApiKey.Trim()));
     }
 }
 
@@ -82,7 +88,14 @@ public class ConfigHandler
     }
 
     public LlmProvider CurrentProvider => FindProvider(Get(AppSettings.Provider));
-    public LlmProvider EmbeddingsProvider => FindProvider(Get(AppSettings.EmbeddingsProvider));
+    public LlmProvider EmbeddingsProvider
+    {
+        get
+        {
+            var provider = FindProvider(Get(AppSettings.EmbeddingsProvider));
+            return provider?.IsChatGPT == true ? null : provider;
+        }
+    }
 
     private LlmProvider FindProvider(string name)
     {

@@ -62,6 +62,7 @@ namespace SimpleLLMChatGUI
             _processHandler = processHandler;
             _setupMode = setupMode;
             InitializeComponent();
+            UsageLink.Click += (sender, e) => System.Diagnostics.Process.Start("https://chatgpt.com/settings/usage");
             DataContext = this;
 
             // Setup hides the tree, so it does not need the extra width.
@@ -200,22 +201,13 @@ namespace SimpleLLMChatGUI
 
         internal string PickModel(string providerName, string currentModel)
         {
-            var provider = FindProvider(providerName);
-            return ModelChooserDialog.Pick(
-                this,
-                provider?.ServerUrl.Trim(),
-                provider?.ApiKey,
-                currentModel,
-                "A provider must be selected before listing models.");;
+            return ModelChooserDialog.Pick(this, FindProvider(providerName), currentModel);
         }
 
         private void JevModelListButton_Click(object sender, RoutedEventArgs e)
         {
-            string baseUrl = JevModelsBaseUrl(JevBaseUrl);
-            string picked = ModelChooserDialog.Pick(
-                this,
-                baseUrl,
-                JevApiKeyPasswordBox.Password,
+            string picked = ModelChooserDialog.Pick(this,
+                new LlmProvider { ServerUrl = JevModelsBaseUrl(JevBaseUrl), ApiKey = JevApiKeyPasswordBox.Password },
                 JevModel,
                 "Enter a Jev-compatible URL before listing models.");
             if (picked != null)
@@ -224,7 +216,7 @@ namespace SimpleLLMChatGUI
 
         private void EmbeddingsModelListButton_Click(object sender, RoutedEventArgs e)
         {
-            string picked = PickModel(SelectedEmbeddingsProvider?.Name, EmbeddingsModel);
+            string picked = ModelChooserDialog.Pick(this, SelectedEmbeddingsProvider, EmbeddingsModel);
             if (picked != null)
                 EmbeddingsModel = picked;
         }
@@ -594,6 +586,7 @@ namespace SimpleLLMChatGUI
 
         private void Options_Closed(object sender, EventArgs e)
         {
+            _accountAction?.Cancel();
             signIn?.Cancel();
             IndexingStatusHub.Updated -= OnIndexingStatusUpdated;
         }

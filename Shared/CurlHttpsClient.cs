@@ -29,7 +29,7 @@ public static class CurlHttpsClient
             };
 
             exitCode = jsonBody == null
-                ? Run("-s -X GET -H \"Accept: application/json\"" + AuthHeader(apiKey) + " \"" + url + "\"", consume)
+                ? Run("-X GET -H \"Accept: application/json\" \"" + url + "\"", apiKey, consume)
                 : Post(url, apiKey, Encoding.UTF8.GetBytes(jsonBody), noBuffer: false, consume);
 
             if (exitCode != 0 && string.IsNullOrEmpty(output))
@@ -53,18 +53,16 @@ public static class CurlHttpsClient
             body = new byte[0];
 
         string pipeName = "llmcurl_" + Guid.NewGuid().ToString("N");
-        string args = "-s"
-            + (noBuffer ? " -N" : "")
+        string args = (noBuffer ? "-N" : "")
             + " -X POST"
             + " -H \"Content-Type: application/json\""
-            + AuthHeader(apiKey)
             + " --data-binary \"@\\\\.\\pipe\\" + pipeName + "\""
             + " \"" + url + "\"";
 
         using (NamedPipeServerStream pipeServer = new NamedPipeServerStream(
             pipeName, PipeDirection.Out, 1, PipeTransmissionMode.Byte))
         {
-            return Run(args, process =>
+            return Run(args, apiKey, process =>
             {
                 Thread pipeThread = new Thread(() =>
                 {
@@ -88,19 +86,17 @@ public static class CurlHttpsClient
         }
     }
 
-    private static string AuthHeader(string apiKey)
+    private static int Run(string args, string apiKey, Action<Process> consume)
     {
-        return string.IsNullOrEmpty(apiKey)
-            ? ""
-            : " -H \"Authorization: Bearer " + apiKey + "\"";
-    }
-
-    private static int Run(string args, Action<Process> consume)
-    {
+        // Pass credentials via stdin, separately from the named pipe carrying JSON.
+        bool authenticated = !string.IsNullOrEmpty(apiKey);
+        if (authenticated && apiKey.IndexOfAny(new[] { '\r', '\n', '\0' }) >= 0)
+            throw new ArgumentException("Invalid authorization header.");
         ProcessStartInfo psi = new ProcessStartInfo
         {
             FileName = TlsCurlFallback.DefaultCurlPath,
-            Arguments = args,
+            Arguments = "-q -s " + (authenticated ? "-H @- " : "") + args,
+            RedirectStandardInput = authenticated,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
@@ -111,6 +107,11 @@ public static class CurlHttpsClient
 
         using (Process process = Process.Start(psi))
         {
+            if (authenticated)
+            {
+                byte[] header = Encoding.UTF8.GetBytes("Authorization: Bearer " + apiKey + "\n");
+                using (var input = process.StandardInput.BaseStream) input.Write(header, 0, header.Length);
+            }
             if (consume != null)
                 consume(process);
             process.WaitForExit();
