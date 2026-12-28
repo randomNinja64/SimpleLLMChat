@@ -16,6 +16,7 @@ namespace SimpleLLMChatCLI.Tests
 
         public static void Run()
         {
+            ResponsesTests();
             ParserTests();
             OutputTests();
         }
@@ -150,6 +151,95 @@ namespace SimpleLLMChatCLI.Tests
                 Ws.Dispose();
                 Server.Dispose();
             }
+        }
+
+        private static void ResponsesTests()
+        {
+            TestRunner.Run("sse.responses_history", () =>
+            {
+                using (Rig rig = new Rig())
+                {
+                    rig.Ini("[Providers]\r\nprovider.Local.type=responses\r\n");
+                    string reply = Line(new JObject { ["type"] = "response.output_text.delta", ["delta"] = "hello" }) +
+                        Line(new JObject { ["type"] = "response.completed" });
+                    rig.Server.EnqueueRawSse(reply);
+                    rig.Server.EnqueueRawSse(reply);
+                    var run = CliProcess.Run(Program.CliExe(rig.Ws), "--no-banners", rig.Ws.Path, "ping\nagain\n", 20000);
+                    TestAssert.Equal(0, run.ExitCode, "exit");
+                    TestAssert.Equal(2, rig.Server.ChatBodies.Count, "two turns");
+                    var input = (JArray)JObject.Parse(rig.Server.ChatBodies[1])["input"];
+                    TestAssert.Equal(3, input.Count, "full local history");
+                    foreach (var item in input)
+                        TestAssert.Equal("message", (string)item["type"], "explicit message type");
+                    TestAssert.Equal("assistant", (string)input[1]["role"], "previous reply");
+                    TestAssert.Equal("hello", (string)input[1]["content"], "reply text");
+                    TestAssert.Equal("again", (string)input[2]["content"], "next prompt");
+                }
+            });
+
+            TestRunner.Run("sse.responses_tools", () =>
+            {
+                using (Rig rig = new Rig("fix_echo"))
+                {
+                    rig.Ini("[Providers]\r\nprovider.Local.type=responses\r\n");
+                    string completed = Line(new JObject { ["type"] = "response.completed" });
+                    var call = new JObject { ["type"] = "function_call", ["call_id"] = "call_1",
+                        ["id"] = "fc_1", ["name"] = "fix_echo" };
+                    string args = "{\"text\":\"hi\"}";
+                    rig.Server.EnqueueRawSse(
+                        Line(new JObject { ["type"] = "response.output_item.done", ["item"] =
+                            new JObject { ["type"] = "reasoning", ["encrypted_content"] = "opaque" } }) +
+                        Line(new JObject { ["type"] = "response.output_item.added", ["output_index"] = 1, ["item"] = call }) +
+                        Line(new JObject { ["type"] = "response.function_call_arguments.delta", ["output_index"] = 1, ["delta"] = args }) +
+                        Line(new JObject { ["type"] = "response.function_call_arguments.done", ["output_index"] = 1, ["arguments"] = args }) +
+                        completed);
+                    string output = rig.Prompt(Line(new JObject { ["type"] = "response.output_text.delta", ["delta"] = "reply-ok" }) + completed);
+                    TestAssert.Contains(output, "reply-ok", "streamed reply");
+                    TestAssert.Equal(2, rig.Server.ChatBodies.Count, "tool round");
+                    JObject body = JObject.Parse(rig.Server.ChatBodies[1]);
+                    TestAssert.True(!(bool)body["store"] && body["messages"] == null, "stateless Responses");
+                    TestAssert.Equal("fix_echo", (string)body["tools"][0]["name"], "flat function");
+                    var input = body["input"];
+                    TestAssert.Equal("opaque", (string)input[1]["encrypted_content"], "reasoning replay");
+                    TestAssert.Equal(args, (string)input[2]["arguments"], "arguments once");
+                    TestAssert.Equal("call_1", (string)input[3]["call_id"], "call id");
+                    TestAssert.Contains((string)input[3]["output"], "echo-ok", "tool output");
+                }
+            });
+
+            TestRunner.Run("sse.responses_image_summary", () =>
+            {
+                using (Rig rig = new Rig())
+                {
+                    rig.Ini("[Providers]\r\nprovider.Local.type=responses\r\n[Appearance]\r\nthinkingdisplay=shown\r\n");
+                    string path = Path.Combine(rig.Ws.Path, "sample.png");
+                    File.WriteAllBytes(path, new byte[] { 1, 2, 3, 4 });
+                    string stream = Line(new JObject { ["type"] = "response.reasoning_summary_text.delta", ["delta"] = "summary" }) +
+                        Line(new JObject { ["type"] = "response.completed", ["response"] = new JObject {
+                            ["output"] = new JArray(new JObject { ["type"] = "message",
+                                ["content"] = new JArray(new JObject { ["type"] = "output_text", ["text"] = "answer" }) }) } });
+                    string output = rig.Prompt(stream, "--no-banners --reasoning-effort low --image \"" + path + "\"");
+                    TestAssert.Contains(output, "[thinking]\nsummary\n[/thinking]\n\nanswer", "summary and final text");
+                    var body = JObject.Parse(rig.Server.ChatBodies[0]);
+                    TestAssert.Equal("auto", (string)body["reasoning"]["summary"], "summary requested");
+                    TestAssert.Equal("low", (string)body["reasoning"]["effort"], "effort");
+                    var parts = body["input"][0]["content"];
+                    TestAssert.Equal("input_text", (string)parts[0]["type"], "prompt");
+                    TestAssert.Equal("data:image/png;base64,AQIDBA==", (string)parts[1]["image_url"], "image");
+                }
+            });
+
+            TestRunner.Run("sse.responses_truncated", () =>
+            {
+                using (Rig rig = new Rig("fix_echo"))
+                {
+                    rig.Ini("[Providers]\r\nprovider.Local.type=responses\r\n");
+                    string output = rig.Prompt(Line(new JObject { ["type"] = "response.output_item.added",
+                        ["item"] = new JObject { ["type"] = "function_call", ["name"] = "fix_echo", ["call_id"] = "a" } }));
+                    TestAssert.Contains(output, "Stream ended", "early EOF");
+                    TestAssert.Equal(1, rig.Server.ChatBodies.Count, "no partial tool round");
+                }
+            });
         }
 
         // ---- Parsing ----

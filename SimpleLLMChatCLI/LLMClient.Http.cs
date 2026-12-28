@@ -16,21 +16,27 @@ public partial class LLMClient
         StreamSink sink,
         bool includeContextInjections = true)
     {
-        return SendHttpRequest(BuildRequestPayload(conversation, enabledTools, includeContextInjections), sink);
-    }
-
-    private LLMCompletionResponse SendHttpRequest(JObject payload, StreamSink sink)
-    {
         var provider = config.CurrentProvider;
         if (provider == null)
             return new LLMCompletionResponse("Select a provider for this mode.", null, "request_failed");
+
+        ILLMProvider api;
+        switch ((provider.Type ?? "").Trim().ToLowerInvariant())
+        {
+            case "":
+            case "chat-completions": api = new ChatCompletionsProvider(); break;
+            case "responses": api = new ResponsesProvider(); break;
+            default: return new LLMCompletionResponse("Unknown provider type: " + provider.Type, null, "request_failed");
+        }
+        string url = provider.ServerUrl.Trim().TrimEnd('/') + api.Endpoint;
+        JObject payload = BuildRequestPayload(api, sink.ShowsReasoning, conversation, enabledTools, includeContextInjections);
 
         // Set once the server answers: TLS worked, and output may already have streamed,
         // so a failure after this is not retried through curl (it would stream it again).
         bool responded = false;
         try
         {
-            var request = (HttpWebRequest)WebRequest.Create(provider.ServerUrl.Trim().TrimEnd('/') + "/chat/completions");
+            var request = (HttpWebRequest)WebRequest.Create(url);
             request.Method = "POST";
             request.ContentType = "application/json";
             request.Headers.Add("Authorization", "Bearer " + provider.ApiKey);
@@ -50,7 +56,7 @@ public partial class LLMClient
                 using (var responseStream = httpResponse.GetResponseStream())
                 using (var reader = new StreamReader(responseStream, Encoding.UTF8))
                 {
-                    return new SseStreamParser(sink).Read(reader);
+                    return api.ReadResponse(reader, sink);
                 }
             }
         }
@@ -61,7 +67,7 @@ public partial class LLMClient
 
             string reason = JsonHttpClient.ErrorText(ex);
             if (!responded && TlsCurlFallback.CanAttempt(provider.ServerUrl, ex))
-                return CurlClient.SendRequest(provider.ServerUrl, provider.ApiKey, payload, sink);
+                return CurlClient.SendRequest(api, url, provider.ApiKey, payload, sink);
 
             return new LLMCompletionResponse(reason, null, "request_failed");
         }

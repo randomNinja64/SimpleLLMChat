@@ -7,14 +7,13 @@ using System.Threading;
 namespace SimpleLLMChatCLI
 {
     /// <summary>
-    /// Chat-completions curl fallback: SSE parse over <see cref="CurlHttpsClient.Post"/>.
+    /// Streaming curl fallback: SSE parse over <see cref="CurlHttpsClient.Post"/>.
     /// </summary>
     internal static class CurlClient
     {
         public static LLMClient.LLMCompletionResponse SendRequest(
-            string serverUrl, string apiKey, JObject payload, StreamSink sink)
+            ILLMProvider api, string url, string apiKey, JObject payload, StreamSink sink)
         {
-            string url = serverUrl.TrimEnd('/') + "/chat/completions";
             try
             {
                 LLMClient.LLMCompletionResponse result = new LLMClient.LLMCompletionResponse(
@@ -32,7 +31,7 @@ namespace SimpleLLMChatCLI
                     });
                     errThread.IsBackground = true;
                     errThread.Start();
-                    result = new SseStreamParser(sink).Read(process.StandardOutput);
+                    result = api.ReadResponse(process.StandardOutput, sink);
                     parsed = true;
                     errThread.Join(5000);
                 });

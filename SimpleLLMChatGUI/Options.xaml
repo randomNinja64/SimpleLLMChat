@@ -229,6 +229,7 @@
                         <Label x:Name="ProviderTypeLabel" Content="Provider Type:"/>
                         <ComboBox Height="23" SelectedValuePath="Tag" SelectedValue="{Binding Type}">
                             <ComboBoxItem Tag="chat-completions" Content="OpenAI-compatible Chat Completions"/>
+                            <ComboBoxItem Tag="responses" Content="OpenAI-compatible Responses"/>
                         </ComboBox>
                         <Label x:Name="ProviderUrlLabel" Content="LLM Server URL (http://ip:port/v1):"/>
                         <TextBox x:Name="ServerTextBox" Text="{Binding ServerUrl, UpdateSourceTrigger=PropertyChanged}" Height="23"/>

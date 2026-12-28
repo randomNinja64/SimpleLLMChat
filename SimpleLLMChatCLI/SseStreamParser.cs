@@ -5,25 +5,16 @@ using System.Text;
 
 namespace SimpleLLMChatCLI
 {
-    /// <summary>
-    /// Reads one streamed chat completion, sending output to a sink as it arrives.
-    /// </summary>
-    internal sealed class SseStreamParser
+    internal abstract class StreamParser
     {
-        private readonly StreamSink _sink;
-        private readonly StringBuilder _output = new StringBuilder();
-        private readonly Dictionary<int, ToolRegistry.ToolCall> _toolCalls = new Dictionary<int, ToolRegistry.ToolCall>();
-        private readonly Dictionary<int, int> _streamedArgumentLength = new Dictionary<int, int>();
-        private string _finishReason = string.Empty;
+        protected readonly StreamSink _sink;
+        protected readonly StringBuilder _output = new StringBuilder();
         private bool _inReasoning;
         private bool _firstContent = true;
 
-        public SseStreamParser(StreamSink sink)
-        {
-            _sink = sink;
-        }
+        protected StreamParser(StreamSink sink) { _sink = sink; }
 
-        public LLMClient.LLMCompletionResponse Read(TextReader reader)
+        protected static IEnumerable<JObject> Events(TextReader reader)
         {
             string line;
             while (true)
@@ -48,12 +39,74 @@ namespace SimpleLLMChatCLI
                     continue;
                 }
 
+                yield return obj;
+            }
+        }
+
+        protected void Reasoning(string reasoningChunk)
+        {
+            if (!string.IsNullOrEmpty(reasoningChunk))
+            {
+                if (!_inReasoning)
+                {
+                    _inReasoning = true;
+                    _sink.ReasoningStarted();
+                }
+                _sink.Reasoning(reasoningChunk);
+            }
+        }
+
+        protected void Content(string content)
+        {
+            if (!string.IsNullOrEmpty(content))
+            {
+                // Content after a shown thinking block starts a new block of its own.
+                if (_inReasoning && _sink.ShowsReasoning)
+                    _firstContent = true;
+                CloseReasoningIfOpen();
+
+                if (_firstContent)
+                    content = content.TrimStart('\n');
+                if (content.Length > 0)
+                {
+                    if (_firstContent)
+                    {
+                        _firstContent = false;
+                        _sink.ContentStart();
+                    }
+                    _sink.Content(content);
+                    _output.Append(content);
+                }
+            }
+        }
+
+        protected void CloseReasoningIfOpen()
+        {
+            if (!_inReasoning)
+                return;
+
+            _inReasoning = false;
+            _sink.ReasoningEnded();
+        }
+    }
+
+    internal sealed class SseStreamParser : StreamParser
+    {
+        private readonly Dictionary<int, ToolRegistry.ToolCall> _toolCalls = new Dictionary<int, ToolRegistry.ToolCall>();
+        private readonly Dictionary<int, int> _streamedArgumentLength = new Dictionary<int, int>();
+        private string _finishReason = string.Empty;
+        public SseStreamParser(StreamSink sink) : base(sink) { }
+
+        public LLMClient.LLMCompletionResponse Read(TextReader reader)
+        {
+            foreach (JObject obj in Events(reader))
+            {
                 // A content delta whose text is "error" also contains that substring.
                 // Only a real error property is an API failure.
                 JToken errorToken = obj["error"];
                 if (errorToken != null && errorToken.Type != JTokenType.Null)
                 {
-                    _sink.Error("[API Error] " + jsonPart.Trim());
+                    _sink.Error("[API Error] " + obj.ToString(Newtonsoft.Json.Formatting.None));
                     continue;
                 }
 
@@ -81,37 +134,8 @@ namespace SimpleLLMChatCLI
         {
             string reasoningChunk = (string)choice["delta"]?["reasoning_content"]
                 ?? (string)choice["delta"]?["reasoning"];
-            if (!string.IsNullOrEmpty(reasoningChunk))
-            {
-                if (!_inReasoning)
-                {
-                    _inReasoning = true;
-                    _sink.ReasoningStarted();
-                }
-                _sink.Reasoning(reasoningChunk);
-            }
-
-            string content = (string)choice["delta"]?["content"];
-            if (!string.IsNullOrEmpty(content))
-            {
-                // Content after a shown thinking block starts a new block of its own.
-                if (_inReasoning && _sink.ShowsReasoning)
-                    _firstContent = true;
-                CloseReasoningIfOpen();
-
-                if (_firstContent)
-                    content = content.TrimStart('\n');
-                if (content.Length > 0)
-                {
-                    if (_firstContent)
-                    {
-                        _firstContent = false;
-                        _sink.ContentStart();
-                    }
-                    _sink.Content(content);
-                    _output.Append(content);
-                }
-            }
+            Reasoning(reasoningChunk);
+            Content((string)choice["delta"]?["content"]);
 
             string finishReason = (string)choice["finish_reason"];
             if (!string.IsNullOrEmpty(finishReason))
@@ -170,15 +194,6 @@ namespace SimpleLLMChatCLI
                     }
                 }
             }
-        }
-
-        private void CloseReasoningIfOpen()
-        {
-            if (!_inReasoning)
-                return;
-
-            _inReasoning = false;
-            _sink.ReasoningEnded();
         }
     }
 }

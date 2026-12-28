@@ -36,10 +36,13 @@ public partial class LLMClient
         /// see the user's words alone. Null when nothing was retrieved.
         /// </summary>
         public string Context;
+        internal string PromptContent => string.IsNullOrEmpty(Context)
+            ? Content : AutoRagContext.MergeIntoPrompt(Context, Content);
 
         public string Image;
         public string ImageMime;
         public List<ToolRegistry.ToolCall> ToolCalls;
+        internal Newtonsoft.Json.Linq.JArray ReasoningItems;
         public string ToolCallId;
 
         internal void RemoveImage()
@@ -70,6 +73,7 @@ public partial class LLMClient
     {
         public string Content;
         public List<ToolRegistry.ToolCall> ToolCalls;
+        internal Newtonsoft.Json.Linq.JArray ReasoningItems;
         public string FinishReason;
 
         public LLMCompletionResponse(string content, List<ToolRegistry.ToolCall> toolCalls, string finishReason)
@@ -77,6 +81,7 @@ public partial class LLMClient
             Content = content;
             ToolCalls = toolCalls ?? new List<ToolRegistry.ToolCall>();
             FinishReason = finishReason;
+            ReasoningItems = null;
         }
     }
 
@@ -234,6 +239,11 @@ public partial class LLMClient
             break;
         }
 
+        // Encrypted reasoning is only needed between calls within this turn.
+        // Never carry it into another mode, provider or saved transcript.
+        foreach (var message in conversation)
+            message.ReasoningItems = null;
+
         // Stop drops what was sent to steer this turn; it never becomes the next prompt.
         // It also kills the background jobs still running.
         if (Cancel.Requested)
@@ -341,6 +351,7 @@ public partial class LLMClient
             Role = "assistant",
             // Keep any text the model sent alongside the calls so it stays in history.
             Content = response.Content ?? string.Empty,
+            ReasoningItems = response.ReasoningItems,
             ToolCalls = response.ToolCalls
         });
 
@@ -465,7 +476,7 @@ public partial class LLMClient
         return true;
     }
 
-    private static bool IsRole(ChatMessage message, string role)
+    internal static bool IsRole(ChatMessage message, string role)
     {
         return string.Equals(message.Role, role, StringComparison.OrdinalIgnoreCase);
     }

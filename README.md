@@ -113,7 +113,7 @@ The options available within the INI files are as follows:
 - `ragretrievemode` *(mode)*: When to retrieve information from knowledge (`everyturn` or `newchat`) (default: `newchat`)
 
 **Providers**
-- `provider.<name>.type`: API type (types: **OpenAI-compatible Chat Completions** (`chat-completions`); default `chat-completions`)
+- `provider.<name>.type`: API type (types: **OpenAI-compatible Chat Completions** (`chat-completions`), **OpenAI-compatible Responses** (`responses`); default `chat-completions`)
 - `provider.<name>.llmserver`: Server URL (e.g. `http://127.0.0.1:8080/v1`)
 - `provider.<name>.apikey`: API key (if required)
 

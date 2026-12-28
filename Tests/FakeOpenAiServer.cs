@@ -472,7 +472,8 @@ public sealed class FakeOpenAiServer : IDisposable
             return;
         }
 
-        if (path.IndexOf("/v1/chat/completions", StringComparison.OrdinalIgnoreCase) >= 0)
+        if (path.Equals("/v1/responses", StringComparison.OrdinalIgnoreCase) ||
+            path.IndexOf("/v1/chat/completions", StringComparison.OrdinalIgnoreCase) >= 0)
         {
             if (body.IndexOf(TitleRequestMarker, StringComparison.Ordinal) >= 0)
             {
