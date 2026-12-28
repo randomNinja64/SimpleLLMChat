@@ -42,10 +42,10 @@
                   SelectedItemChanged="CategoryTree_SelectedItemChanged">
             <TreeViewItem x:Name="ApplicationItem" Header="Application" IsExpanded="True">
                 <TreeViewItem x:Name="AppearanceItem" Header="Appearance"/>
+                <TreeViewItem x:Name="ChatItem" Header="Chats"/>
                 <TreeViewItem x:Name="McpItem" Header="MCP"/>
                 <TreeViewItem x:Name="ProvidersItem" Header="Providers"/>
                 <TreeViewItem x:Name="RagItem" Header="RAG"/>
-                <TreeViewItem x:Name="SystemItem" Header="Chats"/>
                 <TreeViewItem x:Name="ToolsItem" Header="Tool Approvals"/>
             </TreeViewItem>
             <TreeViewItem x:Name="ModesItem" Header="Modes" IsExpanded="True"/>

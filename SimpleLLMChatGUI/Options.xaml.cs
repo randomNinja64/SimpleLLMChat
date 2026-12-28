@@ -75,7 +75,7 @@ namespace SimpleLLMChatGUI
 
             AppearanceItem.Tag = AppearancePage;
             RagItem.Tag = RagPage;
-            SystemItem.Tag = SystemPage;
+            ChatItem.Tag = SystemPage;
             ToolsItem.Tag = ToolsPage;
 
             string toolsDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "tools");
@@ -545,7 +545,7 @@ namespace SimpleLLMChatGUI
         private List<TreeViewItem> SetupSteps()
         {
             ModeEditor mode = DefaultEditor;
-            var steps = new List<TreeViewItem> { ProvidersItem, mode.Node, SystemItem, AppearanceItem, RagItem, mode.RagNode };
+            var steps = new List<TreeViewItem> { ProvidersItem, mode.Node, ChatItem, AppearanceItem, RagItem, mode.RagNode };
             if (_availableTools.Count > 0)
             {
                 steps.Add(mode.ToolsNode);
