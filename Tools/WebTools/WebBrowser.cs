@@ -522,8 +522,7 @@ namespace WebTools
             if (!string.IsNullOrWhiteSpace(searxngInstance))
                 output = SearchHandler.RunSearXNGSearch(query, searxngInstance, maxSearchResults);
 
-            if (string.IsNullOrWhiteSpace(output) && !string.IsNullOrWhiteSpace(firecrawlEndpoint) &&
-                !string.IsNullOrWhiteSpace(firecrawlApiKey))
+            if (string.IsNullOrWhiteSpace(output) && !string.IsNullOrWhiteSpace(firecrawlEndpoint))
                 output = SearchHandler.RunFirecrawlSearch(query, firecrawlEndpoint, firecrawlApiKey, maxSearchResults);
 
             if (string.IsNullOrWhiteSpace(output))
