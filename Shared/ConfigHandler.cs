@@ -81,15 +81,14 @@ public class ConfigHandler
         }
     }
 
-    public LlmProvider CurrentProvider
+    public LlmProvider CurrentProvider => FindProvider(Get(AppSettings.Provider));
+    public LlmProvider EmbeddingsProvider => FindProvider(Get(AppSettings.EmbeddingsProvider));
+
+    private LlmProvider FindProvider(string name)
     {
-        get
-        {
-            string name = Get(AppSettings.Provider);
-            if (name.Length != 0)
-                return providers.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (string.IsNullOrEmpty(name))
             return providers.Count == 1 ? providers[0] : null;
-        }
+        return providers.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
     }
 
     // Typed access to the core settings declared in AppSettings.

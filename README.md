@@ -105,8 +105,7 @@ The options available within the INI files are as follows:
   - Allowed formats: `.md`, `.markdown`, `.txt`, `.rst`, `.csv`, `.json`, `.xml`, `.yaml`, `.yml`, `.toml`, `.ini`, `.html`, `.htm`, `.css`, `.cs`, `.py`, `.js`, `.ts`, `.tsx`, `.jsx`, `.java`, `.go`, `.rs`, `.c`, `.h`, `.cpp`, `.hpp`, `.rb`, `.php`, `.sql`, `.sh`, `.ps1`, `.bat`
 - `indexchunkoverlap`: Chunk overlap in lines (default `10`)
 - `indexchunklines`: Chunk size in lines (default `60`)
-- `embeddingsapikey`: Embeddings API key (`apikey` if blank)
-- `embeddingsendpoint`: Embeddings API base URL (`llmserver` if blank)
+- `embeddingsprovider`: Provider to use for embeddings (see [Providers](#providers)).
 - `embeddingsmodel`: Embeddings model name (required)
 - `ragknowledgepath` *(mode)*: Knowledge folder path (`<mode folder>\knowledge` by default)
 - `ragmaxsnippetlength`: Max characters per chunk for embedding/injection (default `2000`)

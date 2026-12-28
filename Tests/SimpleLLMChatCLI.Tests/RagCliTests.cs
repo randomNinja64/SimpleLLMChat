@@ -16,13 +16,14 @@ namespace SimpleLLMChatCLI.Tests
             TestRunner.Run("cli.rag_injects_whole_chunk", () =>
             {
                 using (FakeOpenAiServer server = new FakeOpenAiServer())
+                using (FakeOpenAiServer vectors = new FakeOpenAiServer())
                 using (TempWorkspace ws = Program.PackageCliWorkspace())
                 {
                     server.StreamDelayMs = 0;
                     server.EnqueueContent("rag-reply-ok");
                     Program.WriteCliIni(ws.Path, server.BaseUrl + "/v1", "", "");
-                    // Later keys win: turn RAG on, embeddings on the same fake server.
-                    Program.AppendCliIni(ws.Path, "ragenabled=1\r\nembeddingsmodel=test-embed\r\n");
+                    Program.AppendCliIni(ws.Path, "provider=Local\r\nragenabled=1\r\nembeddingsmodel=test-embed\r\n" +
+                        "provider.Store.apikey=store-key\r\nprovider.Store.llmserver=" + vectors.BaseUrl + "/v1\r\nembeddingsprovider=Store\r\n");
 
                     // One 30-line file is a single chunk under the default 60-line chunk size.
                     StringBuilder notes = new StringBuilder();
@@ -43,7 +44,10 @@ namespace SimpleLLMChatCLI.Tests
                         cli.WriteLine("what do the notes say");
                         TestAssert.True(Program.WaitStdoutContains(cli, "rag-reply-ok", 30000), "reply");
                         TestAssert.Contains(cli.Stdout, "[reading notes.txt]", "status line");
-                        TestAssert.True(server.EmbeddingsRequestCount >= 2, "index and query embedded");
+                        TestAssert.True(server.EmbeddingsRequestCount == 0, "chat server received no embeddings");
+                        TestAssert.True(vectors.EmbeddingsRequestCount >= 2, "index and query embedded");
+
+                        TestAssert.Equal("Bearer store-key", vectors.LastAuthorization, "dedicated provider credentials");
 
                         // The chat request carries the whole chunk, not just its opening lines.
                         string chatBody = server.LastBody;

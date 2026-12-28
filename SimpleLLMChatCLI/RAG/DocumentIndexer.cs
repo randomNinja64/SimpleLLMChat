@@ -89,6 +89,7 @@ namespace SimpleLLMChatCLI.RAG
             if (!ReconcileFiles(index, files, embeddings, fullRebuild, chunker, Report, out changed))
                 return;
 
+            index.Manifest.EmbeddingsEndpoint = _config.EmbeddingsProvider.ServerUrl;
             index.Manifest.EmbeddingsModel = _config.Get(AppSettings.EmbeddingsModel);
             index.Manifest.IndexChunkLines = chunkLines;
             index.Manifest.IndexChunkOverlap = overlap;

@@ -27,6 +27,7 @@ namespace SimpleLLMChatCLI.RAG
         public Guid Revision;
         public string KnowledgePath;
         public string EmbeddingsModel;
+        public string EmbeddingsEndpoint;
         public int IndexChunkLines;
         public int IndexChunkOverlap;
         public int RagMaxSnippetLength;
@@ -267,6 +268,8 @@ namespace SimpleLLMChatCLI.RAG
         public bool ParamsMismatch(ConfigHandler config)
         {
             if (config == null)
+                return true;
+            if (Manifest.EmbeddingsEndpoint != config.EmbeddingsProvider?.ServerUrl)
                 return true;
             string model = config.Get(AppSettings.EmbeddingsModel);
             if (!string.Equals(Manifest.EmbeddingsModel ?? string.Empty, model, StringComparison.Ordinal))

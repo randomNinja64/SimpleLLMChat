@@ -321,13 +321,8 @@
                              Text="{Binding IndexChunkLines, UpdateSourceTrigger=PropertyChanged}"
                              Height="23"/>
 
-                    <Label Content="Embeddings API Key (optional, blank = API key):"/>
-                    <PasswordBox x:Name="EmbeddingsApiKeyPasswordBox" Height="23"/>
-
-                    <Label Content="Embeddings Endpoint (optional, blank = LLM server):"/>
-                    <TextBox x:Name="EmbeddingsEndpointTextBox"
-                             Text="{Binding EmbeddingsEndpoint, UpdateSourceTrigger=PropertyChanged}"
-                             Height="23"/>
+                    <Label Content="Embeddings Provider:"/>
+                    <ComboBox x:Name="EmbeddingsProviderBox" DisplayMemberPath="Name"/>
 
                     <Label Content="Embeddings Model:"/>
                     <Grid>

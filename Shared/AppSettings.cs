@@ -90,8 +90,7 @@ public static class AppSettings
     public static readonly Setting<string> RagAllowedExtensions = Def(SectionRag, "ragallowedextensions", Mode, AppConstants.DefaultRagAllowedExtensions);
     public static readonly Setting<int> IndexChunkOverlap = Def(SectionRag, "indexchunkoverlap", Global, 10);
     public static readonly Setting<int> IndexChunkLines = Def(SectionRag, "indexchunklines", Global, 60);
-    public static readonly Setting<string> EmbeddingsApiKey = Def(SectionRag, "embeddingsapikey", Global, "");
-    public static readonly Setting<string> EmbeddingsEndpoint = Def(SectionRag, "embeddingsendpoint", Global, "");
+    public static readonly Setting<string> EmbeddingsProvider = Def(SectionRag, "embeddingsprovider", Global, "");
     public static readonly Setting<string> EmbeddingsModel = Def(SectionRag, "embeddingsmodel", Global, "");
     public static readonly Setting<string> RagKnowledgePath = Def(SectionRag, "ragknowledgepath", Mode, "");
     public static readonly Setting<int> RagMaxSnippetLength = Def(SectionRag, "ragmaxsnippetlength", Global, 2000);

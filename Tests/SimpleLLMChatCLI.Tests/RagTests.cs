@@ -318,6 +318,15 @@ namespace SimpleLLMChatCLI.Tests
                     requests = rag.Server.EmbeddingsRequestCount;
                     TestAssert.Equal("done", rag.Reconcile("indexchunklines=100\r\nembeddingsmodel=other-embed\r\n").Phase, "model change");
                     TestAssert.True(rag.Server.EmbeddingsRequestCount > requests, "new model embeds the documents again");
+
+                    using (var otherServer = new FakeOpenAiServer())
+                    {
+                        string options = "indexchunklines=100\r\nembeddingsmodel=other-embed\r\n" +
+                            "provider=Local\r\nembeddingsprovider=Store\r\nprovider.Store.llmserver=" + otherServer.BaseUrl + "/v1\r\n";
+                        TestAssert.Equal("done", rag.Reconcile(options).Phase, "endpoint change");
+                        TestAssert.True(otherServer.EmbeddingsRequestCount > 0, "new endpoint rebuilds index");
+                        TestAssert.True(string.IsNullOrEmpty(otherServer.LastAuthorization), "no chat key sent to other server");
+                    }
                 }
             });
 

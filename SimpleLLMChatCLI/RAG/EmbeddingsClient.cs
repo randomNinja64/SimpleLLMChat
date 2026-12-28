@@ -32,16 +32,11 @@ namespace SimpleLLMChatCLI.RAG
         {
             if (config == null)
                 return null;
-            string endpoint = config.Get(AppSettings.EmbeddingsEndpoint);
-            if (string.IsNullOrWhiteSpace(endpoint))
-                endpoint = config.Get(AppSettings.LlmServer);
-            string apiKey = config.Get(AppSettings.EmbeddingsApiKey);
-            if (string.IsNullOrWhiteSpace(apiKey))
-                apiKey = config.Get(AppSettings.ApiKey);
+            var provider = config.EmbeddingsProvider;
             string model = config.Get(AppSettings.EmbeddingsModel);
-            if (string.IsNullOrWhiteSpace(endpoint) || string.IsNullOrWhiteSpace(model))
+            if (string.IsNullOrWhiteSpace(provider?.ServerUrl) || string.IsNullOrWhiteSpace(model))
                 return null;
-            return new EmbeddingsClient(endpoint, apiKey, model);
+            return new EmbeddingsClient(provider.ServerUrl.Trim(), provider.ApiKey, model);
         }
 
         public float[] Embed(string text)

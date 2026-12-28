@@ -25,9 +25,7 @@ namespace SimpleLLMChatGUI
         private int _indexChunkLines;
         private int _indexChunkOverlap;
         private int _ragMaxSnippetLength;
-        private string _embeddingsEndpoint;
         private string _embeddingsModel;
-        private string _embeddingsApiKey;
         private string _jevBaseUrl;
         private string _jevApiKey;
         private string _jevModel;
@@ -58,9 +56,7 @@ namespace SimpleLLMChatGUI
         public int IndexChunkLines { get => _indexChunkLines; set => Set(ref _indexChunkLines, value, nameof(IndexChunkLines)); }
         public int IndexChunkOverlap { get => _indexChunkOverlap; set => Set(ref _indexChunkOverlap, value, nameof(IndexChunkOverlap)); }
         public int RagMaxSnippetLength { get => _ragMaxSnippetLength; set => Set(ref _ragMaxSnippetLength, value, nameof(RagMaxSnippetLength)); }
-        public string EmbeddingsEndpoint { get => _embeddingsEndpoint; set => Set(ref _embeddingsEndpoint, value, nameof(EmbeddingsEndpoint)); }
         public string EmbeddingsModel { get => _embeddingsModel; set => Set(ref _embeddingsModel, value, nameof(EmbeddingsModel)); }
-        public string EmbeddingsApiKey { get => _embeddingsApiKey; set => Set(ref _embeddingsApiKey, value, nameof(EmbeddingsApiKey)); }
         public string JevBaseUrl { get => _jevBaseUrl; set => Set(ref _jevBaseUrl, value, nameof(JevBaseUrl)); }
         public string JevApiKey { get => _jevApiKey; set => Set(ref _jevApiKey, value, nameof(JevApiKey)); }
         public string JevModel { get => _jevModel; set => Set(ref _jevModel, value, nameof(JevModel)); }
@@ -92,9 +88,7 @@ namespace SimpleLLMChatGUI
             IndexChunkLines = AppSettings.IndexChunkLines.Default;
             IndexChunkOverlap = AppSettings.IndexChunkOverlap.Default;
             RagMaxSnippetLength = AppSettings.RagMaxSnippetLength.Default;
-            EmbeddingsEndpoint = AppSettings.EmbeddingsEndpoint.Default;
             EmbeddingsModel = AppSettings.EmbeddingsModel.Default;
-            EmbeddingsApiKey = AppSettings.EmbeddingsApiKey.Default;
             JevBaseUrl = AppSettings.JevBaseUrl.Default;
             JevApiKey = AppSettings.JevApiKey.Default;
             JevModel = AppSettings.JevModel.Default;
@@ -121,16 +115,13 @@ namespace SimpleLLMChatGUI
             IndexChunkLines = config.Get(AppSettings.IndexChunkLines);
             IndexChunkOverlap = config.Get(AppSettings.IndexChunkOverlap);
             RagMaxSnippetLength = config.Get(AppSettings.RagMaxSnippetLength);
-            EmbeddingsEndpoint = config.Get(AppSettings.EmbeddingsEndpoint);
             EmbeddingsModel = config.Get(AppSettings.EmbeddingsModel);
-            EmbeddingsApiKey = config.Get(AppSettings.EmbeddingsApiKey);
             JevBaseUrl = config.Get(AppSettings.JevBaseUrl);
             JevApiKey = config.Get(AppSettings.JevApiKey);
             JevModel = config.Get(AppSettings.JevModel);
             ShowJevConfidence = config.Get(AppSettings.ShowJevConfidence);
 
             LoadProviders(config);
-            EmbeddingsApiKeyPasswordBox.Password = EmbeddingsApiKey;
             JevApiKeyPasswordBox.Password = JevApiKey;
             LoadMcp();
         }
@@ -138,7 +129,6 @@ namespace SimpleLLMChatGUI
         /// <summary>Writes globalsettings.ini from the Application pages.</summary>
         private void SaveGlobalSettings()
         {
-            EmbeddingsApiKey = EmbeddingsApiKeyPasswordBox.Password;
             JevApiKey = JevApiKeyPasswordBox.Password;
 
             var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -156,8 +146,7 @@ namespace SimpleLLMChatGUI
 
             values[AppSettings.IndexChunkOverlap.Key] = Number(IndexChunkOverlap);
             values[AppSettings.IndexChunkLines.Key] = Number(IndexChunkLines);
-            values[AppSettings.EmbeddingsApiKey.Key] = EmbeddingsApiKey;
-            values[AppSettings.EmbeddingsEndpoint.Key] = EmbeddingsEndpoint;
+            values[AppSettings.EmbeddingsProvider.Key] = SelectedEmbeddingsProvider?.Name ?? "";
             values[AppSettings.EmbeddingsModel.Key] = EmbeddingsModel;
             values[AppSettings.RagMaxSnippetLength.Key] = Number(RagMaxSnippetLength);
 

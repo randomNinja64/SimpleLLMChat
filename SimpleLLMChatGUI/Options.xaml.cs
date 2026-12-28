@@ -224,23 +224,7 @@ namespace SimpleLLMChatGUI
 
         private void EmbeddingsModelListButton_Click(object sender, RoutedEventArgs e)
         {
-            var provider = FindProvider(ActiveEditor?.Provider);
-            string baseUrl = EmbeddingsEndpoint;
-            if (string.IsNullOrEmpty(baseUrl))
-                baseUrl = provider?.ServerUrl;
-            if (baseUrl != null)
-                baseUrl = baseUrl.Trim();
-
-            string apiKey = EmbeddingsApiKeyPasswordBox.Password;
-            if (string.IsNullOrEmpty(apiKey))
-                apiKey = provider?.ApiKey ?? "";
-
-            string picked = ModelChooserDialog.Pick(
-                this,
-                baseUrl,
-                apiKey,
-                EmbeddingsModel,
-                "Enter an embeddings endpoint (or configure an LLM server) before listing models.");
+            string picked = PickModel(SelectedEmbeddingsProvider?.Name, EmbeddingsModel);
             if (picked != null)
                 EmbeddingsModel = picked;
         }

@@ -16,6 +16,8 @@ namespace SimpleLLMChatGUI
             ProvidersItem.Tag = ProvidersPage;
             _providers = new ObservableCollection<LlmProvider>(config.ReadProviders());
             ProviderList.ItemsSource = _providers;
+            EmbeddingsProviderBox.ItemsSource = _providers;
+            EmbeddingsProviderBox.SelectedItem = FindProvider(config.EmbeddingsProvider?.Name);
             ProviderList.SelectedItem = _providers.FirstOrDefault();
         }
 
@@ -23,6 +25,8 @@ namespace SimpleLLMChatGUI
         {
             return _providers.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
         }
+
+        private LlmProvider SelectedEmbeddingsProvider => EmbeddingsProviderBox.SelectedItem as LlmProvider;
 
         private void RefreshProviders(LlmProvider selected)
         {
@@ -64,6 +68,8 @@ namespace SimpleLLMChatGUI
         {
             var provider = new LlmProvider { Name = name };
             _providers.Add(provider);
+            if (_providers.Count == 1)
+                EmbeddingsProviderBox.SelectedItem = provider;
             RefreshProviders(provider);
         }
 
@@ -89,6 +95,8 @@ namespace SimpleLLMChatGUI
             }
 
             provider.Name = name;
+            EmbeddingsProviderBox.Items.Refresh();
+            EmbeddingsProviderBox.SelectedItem = provider;
             DefaultEditor.RefreshProviders(_providers, name);
             return true;
         }
@@ -99,6 +107,8 @@ namespace SimpleLLMChatGUI
             if (provider == null) return;
             var affected = _modes.Where(m => string.Equals(m.Provider, provider.Name, StringComparison.OrdinalIgnoreCase)).Select(m => m.Name).ToArray();
             string warning = "Delete provider '" + provider.Name + "'?";
+            if (SelectedEmbeddingsProvider == provider)
+                warning += "\n\nRAG uses this provider. Select another embeddings provider after deletion.";
             if (affected.Length > 0)
                 warning += "\n\nThis provider is currently used in the following modes:\n" + string.Join(", ", affected);
             if (MessageBox.Show(this, warning, "Delete Provider", MessageBoxButton.YesNo,

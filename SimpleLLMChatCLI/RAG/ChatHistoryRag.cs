@@ -78,6 +78,7 @@ namespace SimpleLLMChatCLI.RAG
                 _cached = index;
                 if (changed)
                 {
+                    index.Manifest.EmbeddingsEndpoint = config.EmbeddingsProvider.ServerUrl;
                     index.Manifest.EmbeddingsModel = config.Get(AppSettings.EmbeddingsModel);
                     index.Manifest.IndexChunkLines = config.Get(AppSettings.IndexChunkLines);
                     index.Manifest.IndexChunkOverlap = config.Get(AppSettings.IndexChunkOverlap);
