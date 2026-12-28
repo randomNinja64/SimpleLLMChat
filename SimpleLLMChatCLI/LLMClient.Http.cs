@@ -39,7 +39,7 @@ public partial class LLMClient
         string credentials = null;
         try
         {
-            credentials = provider.IsChatGPT ? OAuthChatGPT.Token() : provider.ApiKey ?? "";
+            credentials = provider.IsChatGPT ? provider.ChatGPT.Token() : provider.ApiKey ?? "";
             var request = (HttpWebRequest)WebRequest.Create(url);
             request.Method = "POST";
             request.ContentType = "application/json";

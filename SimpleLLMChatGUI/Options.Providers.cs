@@ -70,13 +70,14 @@ namespace SimpleLLMChatGUI
 
         private void RefreshProviderPanel()
         {
-            bool account = (ProviderForm.DataContext as LlmProvider)?.IsChatGPT == true;
+            var provider = ProviderForm.DataContext as LlmProvider;
+            bool account = provider?.IsChatGPT == true;
             EndpointPanel.Visibility = account ? Visibility.Collapsed : Visibility.Visible;
             AccountPanel.Visibility = account ? Visibility.Visible : Visibility.Collapsed;
             if (!account || _accountAction != null) return;
             try
             {
-                string identity = OAuthChatGPT.Account();
+                string identity = provider.ChatGPT.Account();
                 AccountStatus.Text = identity == null ? "Signed out" : "Signed in as " + identity;
                 AccountButton.Content = identity == null ? "Sign In" : "Sign Out";
                 AccountButton.IsEnabled = true;
@@ -93,6 +94,7 @@ namespace SimpleLLMChatGUI
         private void AccountClick(object sender, RoutedEventArgs e)
         {
             if (_accountAction != null) { _accountAction.Cancel(); return; }
+            var account = ((LlmProvider)ProviderForm.DataContext).ChatGPT;
             bool login = PlanUsage.Visibility != Visibility.Visible;
             PlanUsage.Visibility = Visibility.Collapsed;
             var action = _accountAction = new CancellationTokenSource();
@@ -100,8 +102,8 @@ namespace SimpleLLMChatGUI
             AccountButton.IsEnabled = login;
             AccountStatus.Text = login ? "Complete sign-in in your browser." : "Signing out...";
             Task.Factory.StartNew(() => {
-                if (login) OAuthChatGPT.SignIn(url => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }), action.Token);
-                else OAuthChatGPT.SignOut();
+                if (login) account.SignIn(url => Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }), action.Token);
+                else account.SignOut();
             }).ContinueWith(task => {
                 var error = task.Exception?.GetBaseException();
                 _accountAction = null;

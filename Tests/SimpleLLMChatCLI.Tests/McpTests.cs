@@ -62,6 +62,9 @@ namespace SimpleLLMChatCLI.Tests
                 provider.ServerUrl = "old-url";
                 provider.ApiKey = "old-key";
                 provider.AddLines(lines);
+                TestAssert.True(lines.Contains("provider.Plan.accountid=" + provider.ChatGPT.Id), "persist account ID");
+                TestAssert.True(provider.ChatGPT.Id != new LlmProvider().ChatGPT.Id, "independent accounts");
+                TestAssert.Equal(provider.ChatGPT.Id, new OAuthChatGPT(provider.ChatGPT.Id).Id, "reuse saved account");
                 provider.Type = "responses";
                 TestAssert.Equal("old-url", provider.ServerUrl, "restore custom URL when switching back");
                 TestAssert.True(!string.Join(" ", lines).Contains("old-"), "exclude hidden provider fields");

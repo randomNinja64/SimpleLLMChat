@@ -66,7 +66,7 @@ namespace SimpleLLMChatGUI
             try
             {
                 var labels = new Dictionary<string,string>();
-                _modelIds = _provider.IsChatGPT ? OAuthChatGPT.Models(labels) : ModelsClient.ListModels(_provider.ServerUrl, _provider.ApiKey);
+                _modelIds = _provider.IsChatGPT ? _provider.ChatGPT.Models(labels) : ModelsClient.ListModels(_provider.ServerUrl, _provider.ApiKey);
                 ModelsListBox.Items.Clear();
                 foreach (string id in _modelIds)
                     ModelsListBox.Items.Add(_provider.IsChatGPT ? labels[id] : id);

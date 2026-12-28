@@ -7,6 +7,7 @@ using System.Text.RegularExpressions;
 public sealed class LlmProvider
 {
     public string Name { get; set; }
+    internal OAuthChatGPT ChatGPT { get; set; } = new OAuthChatGPT();
     public string Type { get; set; } = "chat-completions";
     private string _serverUrl = "";
     public string ServerUrl
@@ -23,7 +24,8 @@ public sealed class LlmProvider
     {
         lines.Add(Prefix + "type=" + Type);
         lines.Add(Prefix + AppSettings.LlmServer.Line(ServerUrl.Trim()));
-        if (!IsChatGPT) lines.Add(Prefix + AppSettings.ApiKey.Line(ApiKey.Trim()));
+        if (IsChatGPT) lines.Add(Prefix + "accountid=" + ChatGPT.Id);
+        else lines.Add(Prefix + AppSettings.ApiKey.Line(ApiKey.Trim()));
     }
 }
 
@@ -83,6 +85,7 @@ public class ConfigHandler
             provider.ServerUrl = globalMap[key];
             provider.ApiKey = Value(globalMap, provider.Prefix + AppSettings.ApiKey.Key, "");
             provider.Type = Value(globalMap, provider.Prefix + "type", provider.Type);
+            if (provider.IsChatGPT) provider.ChatGPT = new OAuthChatGPT(Value(globalMap, provider.Prefix + "accountid", ""));
             yield return provider;
         }
     }

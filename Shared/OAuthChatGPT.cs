@@ -10,38 +10,45 @@ using System.Text;
 using System.Threading;
 
 // One registration per Windows user, shared by the GUI and CLI.
-internal static class OAuthChatGPT
+internal sealed class OAuthChatGPT
 {
     internal const string Resource = "https://api.openai.com/v1";
     private const string Issuer = "https://auth.openai.com";
     private const string Dynamic = "dynamic_agent_client";
     private const string Permission = "chatgpt.tokens.use.direct";
-    private static readonly string FileName = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SimpleLLMChat", "chatgpt.dat");
+    internal readonly string Id;
+    private readonly string FileName;
 
-    private static JObject Load()
+    internal OAuthChatGPT(string id = null)
+    {
+        Id = System.Text.RegularExpressions.Regex.IsMatch(id ?? "", @"\A[0-9a-f]{32}\z") ? id : Guid.NewGuid().ToString("N");
+        FileName = Path.Combine(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "SimpleLLMChat"), "chatgpt-" + Id + ".dat");
+    }
+
+    private JObject Load()
     {
         if (!File.Exists(FileName)) return new JObject();
         var bytes = ProtectedData.Unprotect(File.ReadAllBytes(FileName), null, DataProtectionScope.CurrentUser);
         return JObject.Parse(Encoding.UTF8.GetString(bytes));
     }
 
-    private static void Save(JObject data)
+    private void Save(JObject data)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FileName));
         AtomicFile.WriteAllBytes(FileName, ProtectedData.Protect(
             Encoding.UTF8.GetBytes(data.ToString()), null, DataProtectionScope.CurrentUser));
     }
 
-    internal static string Account()
+    internal string Account()
     {
         var data = Load();
         return data["access_token"] == null ? null : (string)data["email"] ?? (string)data["sub"];
     }
 
-    private static string Locked(Func<JObject,string> action)
+    private string Locked(Func<JObject,string> action)
     {
-        using (var mutex = new Mutex(false, @"Local\SimpleLLMChat-ChatGPT"))
+        using (var mutex = new Mutex(false, @"Local\SimpleLLMChat-ChatGPT-" + Id))
         {
             try { if (!mutex.WaitOne(30000)) throw new IOException("ChatGPT sign-in is busy."); }
             catch (AbandonedMutexException) { }
@@ -96,7 +103,7 @@ internal static class OAuthChatGPT
 
     private static long Now => (long)(DateTime.UtcNow - new DateTime(1970,1,1)).TotalSeconds;
 
-    private static string Exchange(JObject data, Dictionary<string,string> fields, string nonce = null)
+    private string Exchange(JObject data, Dictionary<string,string> fields, string nonce = null)
     {
         string client = (string)data["client_id"];
         fields["client_id"] = client;
@@ -123,7 +130,7 @@ internal static class OAuthChatGPT
         return (string)data["access_token"];
     }
 
-    internal static IList<string> Models(Dictionary<string,string> labels)
+    internal IList<string> Models(Dictionary<string,string> labels)
     {
         return VisibleModels(Request("/models", bearer: Token()), labels);
     }
@@ -142,7 +149,7 @@ internal static class OAuthChatGPT
         return ids;
     }
 
-    internal static string Token()
+    internal string Token()
     {
         return Locked(data => {
             if ((long?)data["expires"] > Now + 60) return (string)data["access_token"];
@@ -153,7 +160,7 @@ internal static class OAuthChatGPT
         });
     }
 
-    internal static void SignOut()
+    internal void SignOut()
     {
         Locked(data => {
             try
@@ -166,9 +173,7 @@ internal static class OAuthChatGPT
             }
             finally
             {
-                foreach (string name in new[] { "access_token", "refresh_token", "id_token", "expires", "scope", "email" })
-                    data.Remove(name);
-                Save(data);
+                File.Delete(FileName);
             }
             return null;
         });
@@ -182,7 +187,7 @@ internal static class OAuthChatGPT
         return Guid.TryParse(saved, out id) ? "urn:uuid:" + id : saved;
     }
 
-    internal static void SignIn(Action<string> open, CancellationToken cancel)
+    internal void SignIn(Action<string> open, CancellationToken cancel)
     {
         Locked(data => {
             string host = HostId((string)data["host"]);
