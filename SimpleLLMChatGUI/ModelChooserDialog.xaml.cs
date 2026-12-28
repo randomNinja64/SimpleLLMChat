@@ -32,7 +32,7 @@ namespace SimpleLLMChatGUI
         /// or the base URL was empty (a warning is shown in that case).
         /// </summary>
         public static string Pick(Window owner, LlmProvider provider, string currentModel,
-            string emptyUrlMessage = "A provider must be selected before listing models.")
+            string emptyUrlMessage = "Select a provider with a valid server URL.")
         {
             if (string.IsNullOrWhiteSpace(provider?.ServerUrl))
             {
