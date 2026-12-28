@@ -12,20 +12,20 @@ internal sealed class McpServer
 {
     [JsonProperty("name")] public string Name;
     [JsonProperty("type")] public string Transport = "stdio";
-    [JsonProperty("command")] public string Command;
+    [JsonProperty("command")] public string Command = null;
     [JsonProperty("args")] public string[] Arguments = new string[0];
     [JsonProperty("env")] public Dictionary<string,string> Environment = new Dictionary<string,string>();
-    [JsonProperty("url")] public string Url;
+    [JsonProperty("url")] public string Url = null;
     [JsonProperty("headers")] public Dictionary<string,string> Headers = new Dictionary<string,string>();
     [JsonProperty("bearer")] public string Bearer;
-    [JsonProperty("oauth")] public bool OAuth;
+    [JsonProperty("oauth")] public bool OAuth = false;
     [JsonProperty("clientId")] public string ClientId;
     [JsonProperty("clientSecret")] public string ClientSecret;
     [JsonProperty("scope")] public string Scope;
-    [JsonProperty("callbackPort")] public int CallbackPort;
+    [JsonProperty("callbackPort")] public int CallbackPort = 0;
     public string DirectoryPath;
 
-    [JsonExtensionData] public IDictionary<string,JToken> Extra;
+    [JsonExtensionData] public IDictionary<string,JToken> Extra = null;
 
     public void Validate(string root)
     {
