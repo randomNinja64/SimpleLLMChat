@@ -309,7 +309,7 @@ SimpleLLMChat includes the following 7 tool packages:
     - `download_video`: Downloads an online video using YT-DLP and saves it to an optional `directory` (defaults to the user's desktop)
     - `read_website`: Reads a webpage as Title/Description, body text (image alt+src kept), and a Links section with a configurable cap
     - `get_image`: Fetches a PNG, JPG, or GIF image file (up to 10 MiB) by URL to display in chat or send to model for analysis
-    - `run_web_search`: Searches the web using SearXNG, with Firecrawl, DDG, and Wiby as fallbacks
+    - `run_web_search`: Searches the web using SearXNG, with Firecrawl (self-hosted then official), DDG, and Wiby as fallbacks
   - Configuration Options
     - `maxSearchResults`: Maximum number of search results to retrieve (default: `20`)
     - `maxWebContentLength`: Maximum number of characters to return when reading a webpage (default: `10000`; `0` = no limit)

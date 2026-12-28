@@ -518,12 +518,16 @@ namespace WebTools
         {
             string output = "";
 
-            // SearXNG > Firecrawl > DDG > Wiby
+            // SearXNG > configured Firecrawl > keyless Firecrawl > DDG > Wiby
             if (!string.IsNullOrWhiteSpace(searxngInstance))
                 output = SearchHandler.RunSearXNGSearch(query, searxngInstance, maxSearchResults);
 
-            if (string.IsNullOrWhiteSpace(output) && !string.IsNullOrWhiteSpace(firecrawlEndpoint))
+            if (string.IsNullOrWhiteSpace(output) && !string.IsNullOrWhiteSpace(firecrawlEndpoint) &&
+                !string.IsNullOrWhiteSpace(firecrawlApiKey))
                 output = SearchHandler.RunFirecrawlSearch(query, firecrawlEndpoint, firecrawlApiKey, maxSearchResults);
+
+            if (string.IsNullOrWhiteSpace(output))
+                output = SearchHandler.RunFirecrawlSearch(query, "https://api.firecrawl.dev", null, maxSearchResults);
 
             if (string.IsNullOrWhiteSpace(output))
                 output = SearchHandler.RunDDGSearch(query, maxSearchResults);
